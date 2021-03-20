@@ -15,7 +15,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-set -euo pipefail
+set -xeu
 
 if [[ ! -d $PWD/.git ]]; then
   echo "must run in git root path"
@@ -33,4 +33,5 @@ licenseheaders \
   --projurl=$GitURL \
   --settings=$HOME/dotbox/config/licenseheaders/license-settings.json \
   --exclude '*.yaml' '.md' \
+  --dir ${1:-.} \
   --years="$FirstCommitYear-$CurrentYear"
