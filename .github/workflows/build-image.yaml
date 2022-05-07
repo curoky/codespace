@@ -29,7 +29,7 @@ jobs:
         with:
           username: curoky
           password: ${{ secrets.DOCKER_TOKEN }}
-      - uses: docker/build-push-action@v5
+      - uses: docker/build-push-action@v6
         with:
           context: .
           file: docker/base/Dockerfile
@@ -47,6 +47,7 @@ jobs:
         name:
           - conda
           - nixpkg
+          - prebuilt
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -54,7 +55,7 @@ jobs:
         with:
           username: curoky
           password: ${{ secrets.DOCKER_TOKEN }}
-      - uses: docker/build-push-action@v5
+      - uses: docker/build-push-action@v6
         with:
           context: docker/stage/${{ matrix.name }}
           build-contexts: |
@@ -65,6 +66,45 @@ jobs:
           cache-to: type=registry,ref=curoky/dotbox:__cache_stage_${{ matrix.name }},mode=max
           no-cache: ${{ github.event_name == 'workflow_dispatch' && inputs.disable_docker_cache == true }}
           tags: curoky/dotbox:stage-${{ matrix.name }}
+
+  stage-cuda:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - name: cu11.0.3-cudnn8.1.0
+            CUDA_VERSION: '11.0.3'
+            CUDA_DRIVER_VERSION: '450.51.06'
+            CUDNN_VERSION: '8.1.0.77_cuda11'
+          - name: cu11.4.0-cudnn8.1.0
+            CUDA_VERSION: '11.4.0'
+            CUDA_DRIVER_VERSION: '470.42.01'
+            CUDNN_VERSION: '8.1.0.77_cuda11'
+          - name: cu12.3.2-cudnn8.9.7
+            CUDA_VERSION: '12.3.2'
+            CUDA_DRIVER_VERSION: '545.23.08'
+            CUDNN_VERSION: '8.9.7.29_cuda12'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          username: curoky
+          password: ${{ secrets.DOCKER_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: docker/stage/cuda
+          file: docker/stage/cuda/Dockerfile
+          push: true
+          cache-from: type=registry,ref=curoky/dotbox:__cache_stage_cuda_${{ matrix.name }}
+          cache-to: type=registry,ref=curoky/dotbox:__cache_stage_cuda_${{ matrix.name }},mode=max
+          no-cache: ${{ github.event_name == 'workflow_dispatch' && inputs.disable_docker_cache == true }}
+          build-args: |
+            CUDA_VERSION=${{ matrix.CUDA_VERSION }}
+            CUDA_DRIVER_VERSION=${{ matrix.CUDA_DRIVER_VERSION }}
+            CUDNN_VERSION=${{ matrix.CUDNN_VERSION }}
+          tags: curoky/dotbox:stage-cuda-${{ matrix.name }}
+
   dist:
     runs-on: ubuntu-latest
     strategy:
@@ -76,9 +116,6 @@ jobs:
           - name: default
             base_image: 'ubuntu:24.04'
             saved_image: default-ubuntu24.04
-          - name: tf-gpu
-            base_image: 'debian:11'
-            saved_image: tf-gpu
           - name: gcc
             base_image: 'debian:11'
             saved_image: gcc
@@ -87,14 +124,12 @@ jobs:
       - stage
     steps:
       - uses: actions/checkout@v4
-      - run: tools/free-github-action-disk-space.sh
-        if: ${{ matrix.name == 'tf-gpu' }}
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
           username: curoky
           password: ${{ secrets.DOCKER_TOKEN }}
-      - uses: docker/build-push-action@v5
+      - uses: docker/build-push-action@v6
         with:
           context: docker/dist/${{ matrix.name }}
           file: docker/dist/${{ matrix.name }}/Dockerfile
@@ -104,3 +139,32 @@ jobs:
           no-cache: ${{ github.event_name == 'workflow_dispatch' && inputs.disable_docker_cache == true }}
           build-args: BASE_IMAGE=${{ matrix.base_image }}
           tags: curoky/dotbox:${{ matrix.saved_image }}
+
+  dist-tf:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - name: tf2.5-cu11.0.3-cudnn8.1.0-gcc10-py3.7
+          - name: tf2.5-cu11.4.0-cudnn8.1.0-gcc10-py3.7
+          - name: tf2.16-cu12.3.2-cudnn8.9.7-gcc10-py3.11
+    needs:
+      - base
+      - stage
+    steps:
+      - uses: actions/checkout@v4
+      - run: tools/free-github-action-disk-space.sh
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          username: curoky
+          password: ${{ secrets.DOCKER_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: docker/dist/tf
+          file: docker/dist/tf/Dockerfile.${{ matrix.name }}
+          push: true
+          cache-from: type=registry,ref=curoky/dotbox:__cache_dist_${{ matrix.name }}
+          cache-to: type=registry,ref=curoky/dotbox:__cache_dist_${{ matrix.name }},mode=max
+          no-cache: ${{ github.event_name == 'workflow_dispatch' && inputs.disable_docker_cache == true }}
+          tags: curoky/dotbox:${{ matrix.name }}
