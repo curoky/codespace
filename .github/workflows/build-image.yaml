@@ -2,6 +2,11 @@ name: Build images
 
 on:
   push:
+    paths:
+      - '.github/workflows/build-image.yaml'
+      - 'docker/**'
+      - 'config/**'
+      - 'third-party/**'
   workflow_dispatch:
     inputs:
       disable_docker_cache:
@@ -22,8 +27,12 @@ jobs:
             saved_image: 'debian10'
           - base_image: 'debian:11'
             saved_image: 'debian11'
+          - base_image: 'debian:12'
+            saved_image: 'debian12'
           - base_image: 'ubuntu:24.04'
             saved_image: 'ubuntu24.04'
+    needs:
+      - stage
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -128,12 +137,14 @@ jobs:
         include:
           - name: llvm18
           - name: base
+          - name: base-big
           - name: rust
           - name: perl
           - name: go
           - name: py3
           - name: haskell
           - name: mac
+          - name: experimental
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -154,86 +165,22 @@ jobs:
           no-cache: ${{ github.event_name == 'workflow_dispatch' && inputs.disable_docker_cache == true }}
           tags: curoky/dotbox:stage-prebuilt-${{ matrix.name }}
 
-  pack-prebuilt:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    needs:
-      - stage
-    steps:
-      - uses: actions/checkout@v4
-      - run: docker pull curoky/dotbox:stage-prebuilt
-      - run: |
-          id=$(docker create curoky/dotbox:stage-prebuilt)
-          docker cp $id:/output - > output.tar
-          docker rm -v $id
-          tar -xvf output.tar
-          tar -czvf output.tar.gz ./output
-
-      - name: pack minimal
-        run: |
-          cp -r ./output ./output-minimal
-          rm -rf ./output-minimal/extra
-          rm -rf ./output-minimal/experimental
-          tar -czvf output-minimal.tar.gz ./output-minimal
-
-      - name: pack osx
-        run: |
-          id=$(docker create curoky/dotbox:stage-prebuilt-mac)
-          docker cp $id:/output - > output-mac.tar
-          gzip output-mac.tar
-
-      - uses: actions/upload-artifact@v4
-        # if: ${{ github.event_name == 'workflow_dispatch' }}
-        with:
-          name: output
-          path: |
-            output.tar.gz
-            output-minimal.tar.gz
-            output-mac.tar.gz
-
-      - uses: svenstaro/upload-release-action@v2
-        with:
-          file: output.tar.gz
-          asset_name: output.tar.gz
-          tag: 'v1.0.0'
-          overwrite: true
-
-      - uses: svenstaro/upload-release-action@v2
-        with:
-          file: output-minimal.tar.gz
-          asset_name: output-minimal.tar.gz
-          tag: 'v1.0.0'
-          overwrite: true
-
-      - uses: svenstaro/upload-release-action@v2
-        with:
-          file: output-mac.tar.gz
-          asset_name: output-mac.tar.gz
-          tag: 'v1.0.0'
-          overwrite: true
-
-      - name: test
-        run: ./host/linux/installer/install-prebuilt.sh
-
   dist:
     runs-on: ubuntu-latest
     strategy:
       matrix:
         include:
           - name: default
-            base_image: 'debian:11'
+            base_image: 'debian11'
             saved_image: default-debian11
           - name: default
-            base_image: 'ubuntu:24.04'
+            base_image: 'ubuntu24.04'
             saved_image: default-ubuntu24.04
           - name: gcc
-            base_image: 'debian:11'
+            base_image: 'debian12'
             saved_image: gcc
     needs:
       - base
-      - stage
-      - stage-cuda
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -259,12 +206,14 @@ jobs:
       matrix:
         include:
           - name: tf2.5-cu11.0.3-cudnn8.1.0-gcc10-py3.7
+          - name: tf2.5-cu11.0.3-cudnn8.1.0-gcc10-py3.7-abi0
           - name: tf2.5-cu11.4.0-cudnn8.1.0-gcc10-py3.7
+          - name: tf2.5-cu11.4.0-cudnn8.1.0-gcc10-py3.7-abi0
           - name: tf2.16-cu12.3.2-cudnn8.9.7-gcc10-py3.12
           - name: tf2.17-cu12.3.2-cudnn8.9.7-gcc10-py3.12
     needs:
       - base
-      - stage
+      - stage-cuda
     steps:
       - uses: actions/checkout@v4
       - run: tools/free-github-action-disk-space.sh
