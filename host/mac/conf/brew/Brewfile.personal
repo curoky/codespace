@@ -1,6 +1,4 @@
 tap 'ecopastehub/ecopaste'
-# tap 'homebrew/cask-fonts'
-# tap 'curoky/dotbox', 'https://github.com/curoky/dotbox'
 
 # brew list --cask | xargs -n 1 | sort -u | awk '{ print "\x27"$1"\x27""," }'
 casks = [
@@ -45,12 +43,12 @@ casks.each do |b|
 end
 
 brews = [
-  'pre-commit', 'prettier',  'eslint', 'clang-format', 'openjdk',
-  'wget', 'dotdrop', 'smartmontools',  'krb5', 'parallel', 'git',
-  'exiftool', 'git-extras', 'git-filter-repo',
+  'pre-commit', 'prettier', 'eslint', 'clang-format', # 'openjdk',
+  'wget', 'smartmontools', 'parallel', 'git',
+  'exiftool', 'git-filter-repo',
 
   # rust
-  'eza', 'bat', 'atuin', 'ruff', 'fd', 'git-absorb', 'starship',
+  'ruff', # 'eza', 'bat', 'atuin',  'fd', 'git-absorb', 'starship',
 
   # go
   # 'git-lfs', 'gost', 'fzf', 'shfmt', 'go-task',
