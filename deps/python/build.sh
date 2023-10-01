@@ -15,13 +15,11 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-
 set -xeuo pipefail
-cd "$(dirname $0)" || exit 1
 
-base_image=${1:-'debian:12'}
-
-docker buildx build ../.. --network=host --file Dockerfile "${@:2}" \
-  --build-arg="BASE_IMAGE=${base_image}" \
-  --no-cache \
-  --tag curoky/devspace:base-${base_image//:/}
+version=${1:-3.13.7}
+docker build . \
+  --file Dockerfile \
+  --network=host \
+  --build-arg="PYTHON_VERSION=${version}" \
+  --tag curoky/devspace:deps-python-${version}
