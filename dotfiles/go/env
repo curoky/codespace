@@ -1,0 +1,5 @@
+CC=gcc
+CXX=g++
+GO111MODULE=on
+# GOPROXY=http://proxy.example.invalid:3101
+# GOPROXY=https://goproxy.cn,direct
