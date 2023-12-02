@@ -19,8 +19,9 @@
 set -xeuo pipefail
 cd "$(dirname $0)" || exit 1
 
-# --cache-to=type=inline \
-# --cache-from=type=registry,ref=curoky/devspace:${base_image} \
-docker buildx build . --network=host --file Dockerfile "${@:2}" \
-  --tag curoky/devspace:pytorch
-# --output type=local,dest=$PWD/temp
+base_image=${1:-'debian:10'}
+
+# --no-cache \
+docker build ../../.. --network=host --file Dockerfile "${@:2}" \
+  --build-arg="BASE_IMAGE=${base_image}" \
+  --tag curoky/devspace:base-${base_image//:/}
