@@ -2,14 +2,14 @@
 ARG BASE_IMAGE=debian:12
 
 ################################ stage/static tools ################################
-FROM debian:latest AS stage_tools
+FROM debian:latest AS stage_sbt
 RUN apt-get update -y && apt-get install -y curl zstd
 
-COPY images/base/script/install-pkgs.sh /tmp/install-pkgs.sh
-RUN /tmp/install-pkgs.sh
+COPY images/base/script/install-sbt-pkgs.sh /tmp/install-sbt-pkgs.sh
+RUN /tmp/install-sbt-pkgs.sh
 
 # ################################ stage/conda environ ################################
-FROM debian:stable-slim as stage_conda
+FROM debian:stable-slim AS stage_conda
 
 RUN apt-get update -y \
   && apt-get install -y curl gcc g++ git pkg-config \
@@ -21,7 +21,7 @@ COPY images/base/stage/conda/setup-conda-env.sh /opt/conda/condabin/setup-conda-
 ################################ main ################################
 FROM $BASE_IMAGE
 
-ENV PATH=${PATH}:/opt/tools/bin \
+ENV PATH=${PATH}:/opt/sbt/bin \
   DEBIAN_FRONTEND=noninteractive
 
 ARG BASE_IMAGE
@@ -35,11 +35,11 @@ RUN /tmp/setup-user.sh
 USER x
 
 # setup tools
-COPY --chown=5230:5230 --link --from=stage_tools /opt/tools /opt/tools
-RUN sudo ln -s /opt/tools/store/zsh-bundle/bin/zsh /usr/bin \
-  && sudo ln -s /opt/tools/store/wget/bin/wget /usr/bin \
-  && sudo ln -s /opt/tools/store/curl/bin/curl /usr/bin \
-  && sudo ln -s /opt/tools/store/openssh_gssapi/bin/ssh /usr/bin
+COPY --chown=5230:5230 --link --from=stage_sbt /opt/sbt /opt/sbt
+RUN sudo ln -s /opt/sbt/store/zsh-bundle/bin/zsh /usr/bin \
+  && sudo ln -s /opt/sbt/store/wget/bin/wget /usr/bin \
+  && sudo ln -s /opt/sbt/store/curl/bin/curl /usr/bin \
+  && sudo ln -s /opt/sbt/store/openssh_gssapi/bin/ssh /usr/bin
 
 # setup nixpkgs
 ENV PATH=${PATH}:/nix/var/nix/profiles/default/bin:/home/x/.nix-profile/bin
