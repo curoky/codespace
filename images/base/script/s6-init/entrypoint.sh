@@ -18,15 +18,20 @@
 
 set -xeuo pipefail
 
-/opt/devspace/images/base/script/start-sshd.sh $SSHD_PORT
-sudo -u x bash /opt/devspace/tools/profile-installer.sh --ssl-pass-src pass:$PROFILE_PASS
-sudo -u x bash /home/x/.config/atuin/login-and-sync.sh &
+ln -sf /home/x/.vscode-server/data/Machine/settings.json /workspace/.vscode-server/data/Machine/settings.json
 
-sudo -u x bash /opt/devspace/images/base/script/backgroup-task.sh &
+/opt/devspace/tools/profile-installer.sh --ssl-pass-src pass:$(cat /var/run/s6/container_environment/PROFILE_PASS)
+/home/x/.config/atuin/login-and-sync.sh &
+
+# export PATH=$PATH:/opt/rust/cargo/bin:/opt/sbt/bin
+# /opt/devspace/images/base/stage/uv/conda/install.sh py3 &
 
 # clean cache
 rm -rf /home/x/.cache/starship.plugin.zsh \
   /home/x/.cache/conda.plugin.zsh \
   /home/x/.cache/atuin.plugin.zsh
 
-while true; do sleep 86400; done
+# ollama pull llama3:8b &
+# ollama pull mistral &
+
+wait

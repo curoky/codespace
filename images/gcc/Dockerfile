@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.9.0
-FROM curoky/devspace:base-ubuntu25.10
+FROM ghcr.io/curoky/devspace:base-ubuntu25.10
 
 RUN apt-get update -y \
   && apt-get install -y --no-install-recommends \
@@ -19,4 +19,4 @@ USER x
   # && sudo ln -s /opt/conda/envs/py3/bin/python3 /usr/bin/python3
 
 USER root
-ENTRYPOINT ["/opt/devspace/images/base/script/entrypoint.sh"]
+ENTRYPOINT ["/opt/s6-overlay/init"]

@@ -18,12 +18,26 @@
 
 set -xeuo pipefail
 
+function link() {
+  local src_dir=$1
+  local dst_dir=$2
+  find "$src_dir" \( -type f -o -type l \) | while read -r file; do
+    rel_path="${file#$src_dir/}"
+    dest_file="$dst_dir/$rel_path"
+    mkdir -p "$(dirname "$dest_file")"
+    if [[ -L $dest_file ]] || [[ -f $dest_file ]]; then
+      rm "$dest_file"
+    fi
+    ln -s -r "$file" "$dest_file"
+  done
+}
+
 pkgs=(
   bzip2
-  clang-format_18
-  clang-format_19
-  clang-format_20
-  clang-format_21
+  # clang-format_18
+  # clang-format_19
+  # clang-format_20
+  # clang-format_21
   connect
   dool
   ethtool
@@ -55,15 +69,17 @@ pkgs=(
   zlib-ng
   zstd
   tmux
-  tmux-extra
+  tmux-plugs
   vim
-  vim-extra
+  vim-plugs
   ripgrep
   cmake
   git
   lefthook
   uv
   yazi
+  sqlite
+  gh
 
   ####  too basic tool
   cacert
@@ -108,7 +124,7 @@ pkgs=(
   git-filter-repo
   git-lfs
   glibcLocales
-  gnupg-minimal
+  gnupg
   ninja
   openssh_gssapi
   procs
@@ -121,10 +137,12 @@ pkgs=(
   shfmt
   starship
   tzdata
-  zsh-bundle
+  zsh
+  zsh-plugs
   cronie
   p7zip
   parallel
+  nixfmt
 
   ##### unneeded
   # aria2
@@ -150,15 +168,45 @@ pkgs=(
   perl
 )
 
+pkgs_nolink=(
+  python311
+
+  s6
+  s6-rc
+  s6-linux-init
+  s6-linux-utils
+  s6-portable-utils
+  s6-networking
+  s6-dns
+  execline
+)
+
 mkdir -p /opt/sbt/bin
-curl https://raw.githubusercontent.com/curoky/static-binaries/refs/heads/master/tools/sbt >/opt/sbt/bin/sbt
+curl https://raw.githubusercontent.com/curoky/static-binaries/refs/heads/dev/tools/sbt >/opt/sbt/bin/sbt
 chmod +x /opt/sbt/bin/sbt
 for pkg in "${pkgs[@]}"; do
   /opt/sbt/bin/sbt install $pkg &
 done
-/opt/sbt/bin/sbt install python311 --nolink &
+for pkg in "${pkgs_nolink[@]}"; do
+  /opt/sbt/bin/sbt install --nolink $pkg &
+done
 wait
 
 ln -s -r /opt/sbt/bin/bazelisk /opt/sbt/bin/bazel
 ln -s -r /opt/sbt/bin/clang-format-21 /opt/sbt/bin/clang-format
 rm -rf /opt/sbt/store/nettools/bin/hostname
+
+link /opt/sbt/store/s6 /opt/sbt/profile/s6-overlay
+link /opt/sbt/store/s6-rc /opt/sbt/profile/s6-overlay
+link /opt/sbt/store/s6-dns /opt/sbt/profile/s6-overlay
+link /opt/sbt/store/s6-linux-init /opt/sbt/profile/s6-overlay
+link /opt/sbt/store/s6-linux-utils /opt/sbt/profile/s6-overlay
+link /opt/sbt/store/s6-networking /opt/sbt/profile/s6-overlay
+link /opt/sbt/store/s6-portable-utils /opt/sbt/profile/s6-overlay
+link /opt/sbt/store/execline /opt/sbt/profile/s6-overlay
+
+# option
+rm -rf /opt/sbt/store/cmake/share/cmake*/Help
+rm -rf /opt/sbt/store/cmake/share/doc
+rm -rf /opt/sbt/store/vim/share/vim/vim*/doc
+rm -rf /opt/sbt/store/protobuf*/lib

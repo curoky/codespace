@@ -2,14 +2,14 @@
 ARG BASE_IMAGE=debian:12
 
 ################################ stage/static tools ################################
-FROM debian:latest AS stage_sbt
+FROM docker.io/debian:latest AS stage_sbt
 RUN apt-get update -y && apt-get install -y curl zstd
 
 COPY images/base/script/install-sbt-pkgs.sh /tmp/install-sbt-pkgs.sh
 RUN /tmp/install-sbt-pkgs.sh
 
 ################################# stage/conda environ ################################
-FROM debian:stable-slim AS stage_conda
+FROM docker.io/debian:stable-slim AS stage_conda
 
 RUN apt-get update -y \
   && apt-get install -y curl gcc g++ git pkg-config \
@@ -19,7 +19,7 @@ RUN apt-get update -y \
 COPY images/base/stage/conda/setup-conda-env.sh /opt/conda/condabin/setup-conda-env.sh
 
 ################################ main ################################
-FROM $BASE_IMAGE
+FROM docker.io/$BASE_IMAGE
 
 ENV PATH=${PATH}:/opt/sbt/bin \
   DEBIAN_FRONTEND=noninteractive \
@@ -40,13 +40,21 @@ COPY --chown=5230:5230 --link --from=stage_sbt /opt/sbt /opt/sbt
 RUN sudo ln -s /opt/sbt/store/zsh/bin/zsh /usr/bin \
   && sudo ln -s /opt/sbt/store/wget/bin/wget /usr/bin \
   && sudo ln -s /opt/sbt/store/curl/bin/curl /usr/bin \
-  && sudo ln -s /opt/sbt/store/openssh_gssapi/bin/ssh /usr/bin
+  && sudo ln -s /opt/sbt/store/openssh_gssapi/bin/ssh /usr/bin \
+  && sudo ln -s /opt/sbt/store/xz/bin/xz /usr/bin \
+  && sudo ln -s /opt/sbt/store/openssl/bin/openssl /usr/bin
 
 # setup nixpkgs
 ENV PATH=${PATH}:/nix/var/nix/profiles/default/bin:/home/x/.nix-profile/bin
 RUN curl -L https://nixos.org/nix/install | sh -s -- --no-daemon \
   && nix-channel --add https://nixos.org/channels/nixpkgs-unstable nixpkgs \
-  && nix-channel --update
+  && nix-channel --update \
+  && nix-env -iA nixpkgs.ollama-cpu \
+  && nix-env -iA nixpkgs.opencommit \
+  && nix-env -iA nixpkgs.markdownlint-cli2 \
+  && nix-env -iA nixpkgs.prettier \
+  && nix-collect-garbage -d \
+  && nix-store --optimise
 
 # setup rust
 ENV CARGO_HOME=/opt/rust/cargo RUSTUP_HOME=/opt/rust/rustup
@@ -67,6 +75,10 @@ ENV PATH=${PATH}:/opt/conda/condabin
 RUN conda tos accept --override-channels --channel https://repo.anaconda.com/pkgs/main \
   && conda tos accept --override-channels --channel https://repo.anaconda.com/pkgs/r
 
+# setup overlay
+COPY images/base/script/install-s6-overlay.sh /tmp/install-s6-overlay.sh
+RUN /tmp/install-s6-overlay.sh
+
 # setup devspace
 COPY --chown=5230:5230 ./ /opt/devspace
 RUN bash /opt/devspace/dotfiles/setup.sh docker /opt/devspace/dotfiles \
@@ -81,4 +93,8 @@ RUN bash /opt/devspace/images/base/script/setup-sysconf.sh /opt/devspace/dotfile
   && bash /opt/devspace/dotfiles/setup.sh docker /opt/devspace/dotfiles \
   && ln -s /opt/devspace ~/devspace
 
-ENTRYPOINT ["/opt/devspace/images/base/script/entrypoint.sh"]
+RUN /opt/devspace/images/base/script/s6-init/setup.sh
+
+# ENTRYPOINT ["/opt/devspace/images/base/script/legacy-init/entrypoint.sh"]
+
+ENTRYPOINT ["/opt/s6-overlay/init"]
