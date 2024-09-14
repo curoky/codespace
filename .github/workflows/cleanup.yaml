@@ -1,4 +1,4 @@
-name: Build images
+name: Cleanup
 
 on:
   push:
@@ -9,7 +9,7 @@ on:
     - cron: '0 0 * * 0'
 
 jobs:
-  clean:
+  ghcr-cleanup:
     runs-on: ubuntu-latest
     permissions:
       contents: read
