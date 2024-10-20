@@ -6,18 +6,20 @@ casks = [
   'font-lxgw-wenkai',
   'font-ubuntu-mono-nerd-font',
 
-  'cap',
-  'clash-verge-rev',
+  # 'cap',
+  # 'clash-verge-rev',
   'freefilesync',
-  'gimp',
+  # 'gimp',
   'iina',
   'istat-menus@6',
   'keepingyouawake',
-  'finetune',
+  # 'finetune',
   'snipaste',
-  'sloth',
-  'localsend',
+  # 'sloth',
+  # 'localsend',
   'resilio-sync',
+  'input-source-pro',
+
   # 'flameshot',
 
   # 'obs',
@@ -27,7 +29,6 @@ casks = [
   # 'dupeguru',
   # 'adrive',
   # 'kap',
-  # 'input-source-pro',
   # 'keycastr',
   # 'pika',
   # 'miniconda',
@@ -50,6 +51,7 @@ casks = [
   # 'visual-studio-code',
   # 'warp',
   # 'google-chrome',
+  # 'lyricsx', # https://github.com/ddddxxx/LyricsX
 ]
 
 casks.each do |b|
@@ -58,8 +60,17 @@ end
 
 brews = [
   # 'pre-commit', 'prettier', 'eslint', # 'openjdk',#'git', #'yazi',
-  'python@3', 'clang-format', 'wget', 'smartmontools', 'parallel', 'exiftool',
-  'prettier', 'node', 'go', 'ffmpeg',
+  'clang-format',
+  'wget',
+  'smartmontools',
+  'parallel',
+  'exiftool',
+  'python@3',
+  'go',
+  'prettier',
+  'node',
+  'pnpm',
+  'ffmpeg',
 
   # 'krb5',
   # 'colima', 'docker', 'qemu',
