@@ -64,7 +64,7 @@
     "editor.defaultFormatter": "vscode.json-language-features"
   },
   "[markdown]": {
-    "editor.defaultFormatter": "yzhang.markdown-all-in-one",
+    "editor.defaultFormatter": "DavidAnson.vscode-markdownlint",
     // "editor.defaultFormatter": "esbenp.prettier-vscode",
     "editor.quickSuggestions": {
       "comments": "on",
@@ -214,7 +214,6 @@
   "git-graph.date.format": "ISO Date & Time",
   "git-graph.maxDepthOfRepoSearch": 4,
   "git.autofetch": true,
-  "git.blame.editorDecoration.enabled": true,
   "git.blame.statusBarItem.enabled": true,
   "git.confirmSync": false,
   "git.mergeEditor": false,
@@ -318,11 +317,15 @@
   "remote.SSH.experimental.chat": false,
   "remote.SSH.localServerDownload": "off",
   "remote.SSH.maxReconnectionAttempts": 8,
-  "remote.SSH.reconnectionGraceTime": 36000,
+  "remote.SSH.reconnectionGraceTime": 360000,
   "remote.SSH.serverInstallPath": {
-    "my_h20_comp": "/workspace",
-    "my_h20_simp": "/workspace",
-    "sg_t4_simp": "/workspace"
+    "my2_h100_comp": "/workspace",
+    "my2_h100_simp": "/workspace",
+    "my3_h20_comp": "/workspace",
+    "my3_h20_simp": "/workspace",
+    "sg_t4_simp": "/workspace",
+    "sg_t4_comp": "/workspace",
+    "cn_boe_simp": "/workspace"
   },
   "remote.autoForwardPortsSource": "output",
   "remote.downloadExtensionsLocally": true,
@@ -427,7 +430,8 @@
   "workbench.startupEditor": "none",
   "workbench.view.alwaysShowHeaderActions": true,
   "xml.server.binary.trustedHashes": [
-    "3d9e771126ecadc94e645d7d2fa1ea98c50c9c283ffa9ddf39be665bd6cef445"
+    "3d9e771126ecadc94e645d7d2fa1ea98c50c9c283ffa9ddf39be665bd6cef445",
+    "0ba0adb68115248e110be22bfbdc79cb970ec5e6f62e9d69732ce68d15beecb6"
   ],
   "xml.server.vmargs": "-Xmx1024M",
   "xml.symbols.maxItemsComputed": 400000,
@@ -437,5 +441,16 @@
   "python-envs.terminal.showActivateButton": true,
   "remote.SSH.logLevel": "trace",
   "excalidraw.theme": "light",
-  "ruff.logLevel": "info"
+  "ruff.logLevel": "info",
+  "search.exclude": {
+    "**/node_modules": true,
+    "**/bower_components": true,
+    "**/*.code-search": true,
+    "**/.eden-mono": true
+  },
+  "xml.server.preferBinary": true,
+  "workbench.editor.useModal": "off",
+  "update.showReleaseNotes": false,
+  "AI.toolcall.v2.command.allowList": "[\"python\"]",
+  "AI.rules.importClaudeMd": true
 }
