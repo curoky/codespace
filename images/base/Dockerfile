@@ -40,6 +40,7 @@ COPY --chown=5230:5230 --link --from=stage_sbt /opt/sbt /opt/sbt
 RUN sudo ln -s /opt/sbt/store/zsh/bin/zsh /usr/bin \
   && sudo ln -s /opt/sbt/store/wget/bin/wget /usr/bin \
   # && sudo ln -s /opt/sbt/store/curl/bin/curl /usr/bin \
+  && sudo ln -s /opt/sbt/store/less/bin/less /usr/bin \
   && sudo ln -s /opt/sbt/store/xz/bin/xz /usr/bin \
   # && sudo ln -s /opt/sbt/store/openssl/bin/openssl /usr/bin \
   && sudo ln -s /opt/sbt/store/openssh_gssapi/bin/ssh /usr/bin
@@ -70,10 +71,31 @@ RUN nix-env -iA nixpkgs.maven \
   && nix-collect-garbage -d \
   && nix-store --optimise
 
-# setup uv
-ENV PATH=${PATH}:/opt/pipx/bin
-COPY images/base/stage/uv/pipx /tmp/uv-pipx
-RUN /tmp/uv-pipx/install.sh && pipx install licenseheaders
+# setup nodejs
+RUN nix-env -iA nixpkgs.nodejs_24 -p /nix/var/nix/profiles/nodejs-24 \
+  && nix-env -iA nixpkgs.nodejs_24 \
+  && nix-collect-garbage -d \
+  && nix-store --optimise
+
+# setup go
+RUN nix-env -iA nixpkgs.go_1_26 -p /nix/var/nix/profiles/go-1_26 \
+  && nix-env -iA nixpkgs.go_1_26 \
+  && nix-collect-garbage -d \
+  && nix-store --optimise
+
+# setup python & tools
+RUN uv python install --no-bin 3.9 3.10 3.11 3.12 3.13 3.14
+RUN uv tool install licenseheaders \
+  && uv tool install tensorboard --python 3.12 --with tensorboard-plugin-profile --with "setuptools==81.0.0"
+
+# setup pipx
+# ENV PATH=${PATH}:/opt/pipx/bin
+# COPY images/base/stage/uv/pipx /tmp/uv-pipx
+# RUN /tmp/uv-pipx/install.sh \
+#   && pipx install licenseheaders \
+#   && pipx install --python=3.12 tensorboard \
+#     && pipx inject tensorboard tensorboard-plugin-profile 'setuptools==81.0.0'
+
 # COPY images/base/stage/uv/conda /tmp/uv-conda
 # RUN /tmp/uv-conda/install.sh py3
 

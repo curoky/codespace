@@ -18,20 +18,32 @@
 
 set -xeuo pipefail
 
+# clean cache
+rm -rf /home/x/.cache/starship.plugin.zsh \
+  /home/x/.cache/conda.plugin.zsh \
+  /home/x/.cache/atuin.plugin.zsh
+
+sudo /opt/devspace/images/base/script/setup-proxy.sh
+
 mkdir -p /workspace/.vscode-server/data/Machine
 ln -sf /home/x/.vscode-server/data/Machine/settings.json /workspace/.vscode-server/data/Machine/settings.json
+
+if [[ ! -d /workspace/.trae-server ]]; then
+  mkdir -p /workspace/.trae-server
+fi
+rm -rf /home/x/.trae-server
+ln -sf /workspace/.trae-server /home/x/.trae-server
+
+mkdir -p /home/x/.trae-server/data/Machine
 ln -sf /home/x/.vscode-server/data/Machine/settings.json /home/x/.trae-server/data/Machine/settings.json
 
-/opt/devspace/tools/profile-installer.sh --ssl-pass-src pass:$(cat /var/run/s6/container_environment/PROFILE_PASS)
+# /opt/devspace/tools/profile-installer.sh --ssl-pass-src pass:$(cat /var/run/s6/container_environment/PROFILE_PASS)
+/opt/devspace/dotfiles/passkey/profile.gzip.sh --ssl-pass-src pass:$(cat /var/run/s6/container_environment/PROFILE_PASS)
 /home/x/.config/atuin/login-and-sync.sh &
 
 # export PATH=$PATH:/opt/rust/cargo/bin:/opt/sbt/bin
 # /opt/devspace/images/base/stage/uv/conda/install.sh py3 &
 
-# clean cache
-rm -rf /home/x/.cache/starship.plugin.zsh \
-  /home/x/.cache/conda.plugin.zsh \
-  /home/x/.cache/atuin.plugin.zsh
 
 # ollama pull llama3:8b &
 # ollama pull mistral &
