@@ -70,7 +70,7 @@ ENV PATH=${PATH}:/nix/var/nix/profiles/default/bin:/home/x/.nix-profile/bin
 RUN curl -L https://nixos.org/nix/install | sh -s -- --no-daemon \
   && nix-channel --add https://nixos.org/channels/nixpkgs-unstable nixpkgs \
   && nix-channel --update \
-  && nix-env -iA nixpkgs.ollama-cpu nixpkgs.lemminx \
+  && nix-env -iA nixpkgs.ollama-cpu nixpkgs.lemminx nixpkgs.codex \
   # setup java
   && nix-env -iA nixpkgs.maven \
   && nix-env -iA nixpkgs.jdk8_headless -p /nix/var/nix/profiles/jdk8 \
@@ -103,10 +103,7 @@ RUN bash /opt/devspace/dotfiles/setup.sh docker /opt/devspace/dotfiles \
   && ln -s /opt/devspace ~/devspace
 
 # setup Trae user rules
-RUN git clone --depth=1 https://github.com/curoky/agent-playbook /tmp/agent-playbook \
-  && bash /tmp/agent-playbook/install.sh \
-  && cp /opt/devspace/codespace/images/dev/dev-environment.md /home/x/.trae/user_rules/ \
-  && rm -rf /tmp/agent-playbook
+RUN git clone --depth=1 https://github.com/curoky/agent-playbook /opt/agent-playbook
 
 USER root
 RUN bash /opt/devspace/dotfiles/setup.sh docker /opt/devspace/dotfiles \
