@@ -1,11 +1,12 @@
-# sb package manifest for the devspace base image.
-# Consumed by install-sb-pkgs.sh via `sb sync`.
+# binman package manifest for the devspace base image.
+# Consumed by install-sb-pkgs.sh via `bm sync`.
 #
 #   packages.link:   linked into the prefix root (/opt/sb/{bin,lib,...}).
 #   packages.unlink: installed into the store only, not linked into the root.
 #   profiles:        installed into the store and aggregated under
 #                    /opt/sb/profile/<name>/ via relative symlinks.
 prefix: /opt/sb
+arch: linux-arm64
 packages:
   link:
     # shell & terminal
@@ -121,7 +122,7 @@ packages:
     - getopt
     - bison
     - flex
-    - patchelf
+    # - patchelf
     - go-task
     - clang-tools-22
     # - binutils
@@ -132,11 +133,6 @@ packages:
     - pnpm
     - bazelisk
     - buildifier
-    - protobuf_24
-    - protobuf_25
-    - protobuf_28
-    - protobuf_3_8_0
-    - protobuf_3_9_2
 
     # linters & formatters
     - ruff
@@ -146,7 +142,7 @@ packages:
     - markdownlint-cli2
     - scc
     - cloc
-    - biome
+    # - biome
     # - opencommit
 
     # databases
@@ -155,7 +151,7 @@ packages:
 
     # languages & debuggers
     - perl
-    - gdb
+    # - gdb
 
     # misc
     - nil
@@ -164,7 +160,7 @@ packages:
     # - dive
 
   unlink:
-    - python311
+    # - python311
     - python314
     - nodejs-slim24
     - nodejs-slim26
@@ -173,6 +169,12 @@ packages:
     - clang-tools-19
     - clang-tools-20
     - clang-tools-21
+
+    - protobuf_24
+    - protobuf_25
+    - protobuf_28
+    - protobuf_3_8_0
+    - protobuf_3_9_2
 
 profiles:
   s6:
