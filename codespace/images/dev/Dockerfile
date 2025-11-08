@@ -6,9 +6,15 @@ FROM docker.io/debian:latest AS stage_sb
 RUN apt-get update -y && apt-get install -y curl zstd
 
 COPY codespace/images/dev/script/binman.yaml /tmp/binman.yaml
-RUN curl -fsSL https://raw.githubusercontent.com/curoky/standalone-binaries/refs/heads/master/cmd/binman/install.sh \
-    | bash -s -- --prefix /opt/sb/bin \
-  && /opt/sb/bin/bm sync /tmp/binman.yaml \
+ARG TARGETARCH
+RUN case "${TARGETARCH}" in \
+    amd64) binman_arch=linux-x86_64 ;; \
+    arm64) binman_arch=linux-arm64 ;; \
+    *) echo "unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
+  esac \
+  && curl -fsSL https://raw.githubusercontent.com/curoky/standalone-binaries/refs/heads/master/cmd/binman/install.sh \
+    | bash -s -- --prefix /opt/sb/bin --arch "${binman_arch}" \
+  && /opt/sb/bin/bm --arch "${binman_arch}" sync /tmp/binman.yaml \
   && ln -s -r /opt/sb/bin/bazelisk /opt/sb/bin/bazel \
   && rm -rf /opt/sb/store/nettools/bin/hostname \
   && rm -rf /opt/sb/store/cmake/share/cmake*/Help \
@@ -37,8 +43,8 @@ COPY codespace/images/dev/script/setup-conda-env.sh /opt/conda/condabin/setup-co
 FROM docker.io/$BASE_IMAGE
 
 ENV PATH=${PATH}:/opt/sb/bin \
-  DEBIAN_FRONTEND=noninteractive \
-  SSL_CERT_FILE=/opt/sb/store/cacert/etc/ssl/certs/ca-certificates.crt
+  DEBIAN_FRONTEND=noninteractive
+  # SSL_CERT_FILE=/opt/sb/store/cacert/etc/ssl/certs/ca-certificates.crt
 
 ARG BASE_IMAGE
 COPY codespace/images/dev/script/patch-apt.sh /tmp/patch-apt.sh
@@ -74,7 +80,10 @@ RUN curl https://sh.rustup.rs -sSf | sh -s -- -y --profile default --no-modify-p
 
 # setup nixpkgs
 ENV PATH=${PATH}:/nix/var/nix/profiles/default/bin:/home/x/.nix-profile/bin
-RUN curl -L https://nixos.org/nix/install | sh -s -- --no-daemon \
+# Nix's seccomp BPF filter cannot load under buildx's QEMU arm64 emulation.
+# Keep the override local to this build layer rather than the final image.
+RUN export NIX_CONFIG='filter-syscalls = false' \
+  && curl -fsSL https://nixos.org/nix/install | sh -s -- --no-daemon \
   && nix-channel --add https://nixos.org/channels/nixpkgs-unstable nixpkgs \
   && nix-channel --update \
   && nix-env -iA nixpkgs.ollama-cpu nixpkgs.lemminx nixpkgs.codex \
