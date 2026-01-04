@@ -18,6 +18,10 @@ echo "x:x123456" | chpasswd
 usermod -aG sudo x
 echo "x ALL=(ALL:ALL) NOPASSWD:ALL" >>/etc/sudoers.d/nopasswd_user
 
+chown -R 5230:5230 /home/x
+chmod 700 /home/x/.ssh
+chmod 600 /home/x/.ssh/authorized_keys
+
 # change login shell
 echo "/opt/sb/bin/zsh" >>/etc/shells
 chsh -s /opt/sb/bin/zsh root
