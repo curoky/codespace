@@ -1,2 +1,0 @@
-Acquire::http::Proxy "http://proxy.example.invalid:3128";
-Acquire::https::Proxy "http://proxy.example.invalid:3128";
