@@ -7,8 +7,8 @@ fdmove -c 2 1
 
 s6-setuidgid x
 s6-env HOME=/home/x
-exec /opt/bm/store/rclone/bin/rclone serve webdav webdav:
-  --config /etc/rclone-webdav.conf
+exec /opt/bm/store/rclone/bin/rclone serve webdav files:
+  --config /etc/rclone.conf
   --addr 127.0.0.1:8004
   --disable-dir-list
   --disable-zip
