@@ -1,6 +1,6 @@
 prefix: /usr/local
-packages:
-  link:
+installs:
+  - packages:
     - 7zz
     - atuin
     - autoconf
@@ -35,6 +35,7 @@ packages:
     - git-absorb
     - git-extras
     - git-lfs
+    - glab
     - glibcLocales
     - gnugrep
     - gnumake
@@ -120,7 +121,9 @@ packages:
     - s6-dns
     - execline
 
-  unlink:
+    link-to: .
+
+  - packages:
     - clang-tools-18
     - clang-tools-19
     - clang-tools-20

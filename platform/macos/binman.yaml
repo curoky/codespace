@@ -1,7 +1,6 @@
 prefix: /opt/bm
-arch: darwin-arm64
-packages:
-  link:
+installs:
+  - packages:
     - zsh-plugins
     - smartmontools
     - starship
@@ -51,11 +50,16 @@ packages:
     - cloc
     - exiftool
     - bats
+    - ghostscript
+    - poppler
+    - qpdf
 
-  unlink:
+    link-to: .
+
+  - packages:
     - perl
-profiles:
-  go:
+
+  - packages:
     - gopls
     - delve
     - go-tools
@@ -65,3 +69,4 @@ profiles:
     - gotests
     - gotools
     - impl
+    link-to: profile/go
