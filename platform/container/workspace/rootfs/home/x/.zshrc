@@ -30,6 +30,10 @@ fpath=(
   /usr/local/share/zsh/site-functions
   /usr/local/store/zsh-plugins/share/oh-my-zsh/custom/plugins/zsh-completions/src
   /usr/local/store/zsh-plugins/share/oh-my-zsh/custom/plugins/conda-zsh-completion
+  /home/x/.nix-profile/share/zsh/site-functions
+  /usr/local/profile/go/share/zsh/site-functions
+  /usr/local/store/radare2/share/zsh/site-functions
+  /opt/rust/rustup/toolchains/stable-x86_64-unknown-linux-gnu/share/zsh/site-functions
   $fpath
 )
 typeset -U fpath FPATH
@@ -57,8 +61,8 @@ source "$ZSH/plugins/extract/extract.plugin.zsh"
 source "$ZSH/plugins/git/git.plugin.zsh"
 
 source "/opt/conda/etc/profile.d/conda.sh"
-source "/usr/local/store/starship/share/starship/init.zsh"
-source "/usr/local/store/atuin/share/atuin/init.zsh"
+source "/usr/local/store/zsh-plugins/share/oh-my-zsh/custom/plugins/starship/starship.plugin.zsh"
+source "/usr/local/store/zsh-plugins/share/oh-my-zsh/custom/plugins/atuin/atuin.plugin.zsh"
 
 # User definitions take precedence over framework aliases and functions.
 source "$XDG_CONFIG_HOME/zsh/aliases.zsh"
