@@ -28,7 +28,7 @@ ifelse { eltest "${CODESPACE_ENCRYPTED}" != true }
   exec s6-pause
 }
 
-# gocryptfs 以 x 挂载：FUSE 守护进程用 x 身份读写密文根，落盘密文属主即 5230:5230。
+# gocryptfs 以 x 挂载：密文根与 FUSE 明文视图都保持 5230:5230。
 if { eltest -r /run/secrets/codespace_workspace_key }
 
 # 首次启动时初始化密文根；init 是一次性命令，放进 if 块内既隔离降权又能跑完后继续。

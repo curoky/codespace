@@ -73,6 +73,21 @@ def test_find_container_returns_none_only_for_not_found() -> None:
     assert container.find_container(client, "missing", labels={}) is None  # type: ignore[arg-type]
 
 
+def test_remove_container_stops_before_forced_removal() -> None:
+    calls: list[tuple[str, dict[str, object]]] = []
+    actual = SimpleNamespace(
+        stop=lambda **kwargs: calls.append(("stop", kwargs)),
+        remove=lambda **kwargs: calls.append(("remove", kwargs)),
+    )
+
+    container.remove_container(actual)  # type: ignore[arg-type]
+
+    assert calls == [
+        ("stop", {"timeout": 10, "ignore": True}),
+        ("remove", {"force": True}),
+    ]
+
+
 @pytest.mark.parametrize("model", [ContainerLayer, ContainerSpec])
 def test_container_models_accept_standard_compose_service_fields(
     model: type[ContainerLayer] | type[ContainerSpec],

@@ -121,6 +121,31 @@ def test_workspace_root_password_tools_support_system_authentication() -> None:
     assert "x ALL=(ALL:ALL) ALL" in sudoers
 
 
+def test_workspace_gocryptfs_uses_workspace_identity() -> None:
+    workspace = _CONTAINER / "workspace"
+    configure = (workspace / "scripts/configure-system.sh").read_text()
+    service = (workspace / "rootfs/etc/s6/s6-rc.d/gocryptfs-workspace/run").read_text()
+    config = yaml.safe_load(Path("config.example.yaml").read_text())
+    workspace_key = next(
+        secret
+        for secret in config["project_defaults"]["container"]["secrets"]
+        if secret["source"] == "codespace_workspace_key"
+    )
+
+    assert "user-group --shell /usr/sbin/nologin gocryptfs" not in configure
+    assert workspace_key == {
+        "source": "codespace_workspace_key",
+        "uid": "5230",
+        "gid": "5230",
+        "mode": 0o400,
+    }
+    assert "install -d -o 5230 -g 5230 -m 0700 -- /workspace /workspace.enc" in service
+    assert 's6-applyuidgid -u 5230 -g 5230 -G ""' in service
+    assert "s6-setuidgid x" in service
+    assert "-allow_other" in service
+    assert "-force_owner" not in service
+
+
 def test_workspace_image_packages_are_root_owned_and_user_installs_use_local() -> None:
     dockerfile = (_CONTAINER / "workspace/Dockerfile").read_text()
     manifest = (_CONTAINER / "workspace/config/binman.yaml").read_text()

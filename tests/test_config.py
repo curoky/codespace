@@ -365,6 +365,22 @@ def test_encrypted_workspace_uses_configured_ciphertext_target(config: Config) -
     ] == "/workspace.enc"
 
 
+def test_example_uses_direct_encrypted_workspace_bind() -> None:
+    config = load_config(Path("config.example.yaml"))
+    volume = next(
+        volume
+        for volume in config.project_defaults.container.volumes
+        if volume.target == "/workspace.enc"
+    )
+
+    assert volume.model_dump() == {
+        "type": "bind",
+        "source": "${RESOURCE_DATA}/workspace",
+        "target": "/workspace.enc",
+        "read_only": False,
+    }
+
+
 def test_service_resolves_data_without_mutating_config(config: Config) -> None:
     data = config.model_dump()
     data["services"]["vllm"]["container"]["volumes"] = [

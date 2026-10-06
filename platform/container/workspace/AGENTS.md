@@ -25,12 +25,14 @@ platform/container/workspace/build.sh --resource
 
 ## Runtime Contract
 
-- 固定用户是 `x`（UID/GID `5230`）。image-owned system 文件位于 root-owned `/usr/local`、
-  `/etc` 或只读 resource payload；runtime 软件安装到用户 Nix profile。不要在启动时重建
-  immutable image 内容。
+- 交互用户是 `x`（UID/GID `5230`）。image-owned system 文件位于 root-owned
+  `/usr/local`、`/etc` 或只读 resource payload；runtime 软件安装到用户 Nix profile。
+  不要在启动时重建 immutable image 内容。
 - PID 1 是 `/etc/s6/init/bin/init`，service graph 只在 image build 时编译。依赖
   `/workspace` 的 service 必须依赖 `gocryptfs-workspace`；runtime 不重跑 graph compile 或
   image-build oneshot。
+- 加密 Workspace 的 `/workspace.enc` 由 Host bind 提供，Host 与容器内都保持
+  `5230:5230`；gocryptfs 以 `x` 运行，并通过 `allow_other` 提供明文读写视图。
 - `/workspace`、`/workspace.enc`、IDE cache、`/run/codespace-control` 和
   `/opt/podman/data` 是外部状态边界。初始化只准备挂载根，不能递归 chown、迁移或清除已有
   持久数据。

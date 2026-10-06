@@ -417,6 +417,7 @@ def remove_data_directory(
 
 
 def remove_container(container: Container) -> None:
+    container.stop(timeout=10, ignore=True)
     container.remove(force=True)
 
 
