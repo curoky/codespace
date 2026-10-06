@@ -112,6 +112,8 @@ def install_tool(
     node_root: Path,
     pnpm_path: Path,
     root: Path,
+    registry: str | None = None,
+    allow_build: tuple[str, ...] = (),
 ) -> tuple[str, str, tuple[str, ...]]:
     node = resolve_executable(node_root / "bin" / "node", "Node.js")
     pnpm = resolve_executable(pnpm_path, "pnpm")
@@ -122,19 +124,20 @@ def install_tool(
     with tempfile.TemporaryDirectory(prefix=".node-tool-", dir=root) as temporary_name:
         temporary = Path(temporary_name)
         (temporary / "package.json").write_text('{"private":true}\n', encoding="utf-8")
-        run_pnpm(
-            [
-                str(pnpm),
-                "--dir",
-                str(temporary),
-                "--store-dir",
-                str(root / "store"),
-                "add",
-                "--save-exact",
-                requested,
-            ],
-            node.parent,
-        )
+        command = [
+            str(pnpm),
+            "--dir",
+            str(temporary),
+            "--store-dir",
+            str(root / "store"),
+        ]
+        if registry is not None:
+            command.extend(["--registry", registry])
+        command.extend(["add", "--save-exact"])
+        for package in allow_build:
+            command.extend(["--allow-build", package])
+        command.append(requested)
+        run_pnpm(command, node.parent)
         package, version, bins = installed_package(temporary)
         environment = root / "envs" / quote(package, safe="")
         if environment.exists():
@@ -180,6 +183,17 @@ def install(
         Path,
         typer.Option("--root", help="Root for isolated environments and launchers"),
     ] = DEFAULT_ROOT,
+    registry: Annotated[
+        str | None,
+        typer.Option("--registry", help="npm registry URL passed to pnpm"),
+    ] = None,
+    allow_build: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--allow-build",
+            help="Package allowed to run lifecycle scripts; repeat for multiple packages",
+        ),
+    ] = None,
 ) -> None:
     """Install one npm CLI package."""
     try:
@@ -188,6 +202,8 @@ def install(
             node_root=node,
             pnpm_path=pnpm,
             root=root,
+            registry=registry,
+            allow_build=tuple(allow_build or ()),
         )
     except NodeToolError as error:
         typer.echo(f"error: {error}", err=True)
