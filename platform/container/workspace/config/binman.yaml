@@ -2,7 +2,6 @@ prefix: /usr/local
 installs:
   - packages:
     - 7zz
-    # - aardvark-dns
     - age
     - aria2
     - atuin
@@ -15,23 +14,21 @@ installs:
     # - binman
     # - binutils
     - bison
+    - buildah
     - buildifier
     # - busybox
     - bzip2
     - cacert
-    # - catatonit
     - cloc
     - cmake
     # - cmake_3_27_9
     # - cmake_4_1_2
     # - codex
-    # - conmon
     # - connect
     # - copyparty
     # - coreutils
     - croc
     - cronie
-    # - crun
     - curl
     - diffutils
     - dive
@@ -44,7 +41,7 @@ installs:
     - eza
     # - eza-ls
     - fd
-    # - ffmpeg
+    - ffmpeg
     - file
     - findutils
     # - fira-code
@@ -76,9 +73,9 @@ installs:
     - go-task
     - gocryptfs
     # - gost
-    # - gpgme
     - graphviz
     - gzip
+    - imagemagick
     # - indent
     # - inetutils
     - iproute2
@@ -91,6 +88,7 @@ installs:
     - less
     - libarchive
     - libcap
+    - libjpeg
     - libtool
     - lsb-release
     - lsof
@@ -128,7 +126,7 @@ installs:
     - podman5-rootless
     # - podman6
     # - podman6-rootless
-    # - poppler
+    - poppler
     - postgresql
     # - prettier
     - procps
@@ -140,13 +138,10 @@ installs:
     - ripgrep
     - rsync
     - ruff
-    # - runc
     - scc
     - shadow
     - shellcheck
     - shfmt
-    # - skalibs
-    - snappy
     - sops
     - sqlite
     - starship
@@ -171,8 +166,6 @@ installs:
     - yazi
     - zellij
     - zip
-    - zlib
-    - zlib-ng
     - zsh
     - zsh-plugins
     - zstd
