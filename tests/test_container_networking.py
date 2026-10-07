@@ -86,7 +86,7 @@ def test_workspace_gh_login_defaults_to_public_read_token() -> None:
 def test_workspace_agents_share_codex_skills() -> None:
     home = _CONTAINER / "workspace/rootfs/home/x"
 
-    for skill in ("debug-github", "manage-services", "manage-software", "use-podman"):
+    for skill in ("debug-github", "manage-services", "manage-software"):
         target = f"../../.codex/skills/{skill}"
         assert (home / ".trae/skills" / skill).readlink() == Path(target)
         assert (home / ".trae-cn/skills" / skill).readlink() == Path(target)
@@ -163,8 +163,9 @@ def test_workspace_image_packages_are_root_owned_and_user_installs_use_local() -
     assert "bm download" not in dockerfile
 
 
-def test_workspace_java_and_node_split_read_only_runtimes_from_writable_tools() -> None:
+def test_workspace_separates_read_only_runtimes_from_writable_tools() -> None:
     workspace = _CONTAINER / "workspace"
+    workspace_dockerfile = (workspace / "Dockerfile").read_text()
     resource_dockerfile = (workspace / "resource.Dockerfile").read_text()
     profile = (_CONTAINER / "workspace/rootfs/etc/profile.d/app.sh").read_text()
     settings = yaml.safe_load(
@@ -179,14 +180,13 @@ def test_workspace_java_and_node_split_read_only_runtimes_from_writable_tools() 
             f"java/{runtime}": Path(f"/opt/resource/opt/java/{runtime}")
             for runtime in {"openjdk8", "openjdk27"}
         },
-        **{
-            f"node/{runtime}": Path(f"/opt/resource/opt/node/{runtime}")
-            for runtime in {"nodejs24", "nodejs26"}
-        },
+        "node/nodejs26": Path("/opt/resource/opt/node/nodejs26"),
+        "nvidia/nsight-compute": Path("/opt/resource/opt/nvidia/nsight-compute"),
+        "nvidia/nsight-systems-cli": Path("/opt/resource/opt/nvidia/nsight-systems-cli"),
     }
     actual_links = {
         str(path.relative_to(rootfs_opt)): path.readlink()
-        for family in (rootfs_opt / "java", rootfs_opt / "node")
+        for family in (rootfs_opt / "java", rootfs_opt / "node", rootfs_opt / "nvidia")
         for path in family.rglob("*")
         if path.is_symlink()
     }
@@ -195,6 +195,10 @@ def test_workspace_java_and_node_split_read_only_runtimes_from_writable_tools() 
     assert 'export PATH="$PATH:/opt/resource/opt/java/tools/bin"' in profile
     assert 'export PATH="$PATH:/opt/node/tools/bin"' in profile
     assert 'export PATH="$PATH:/opt/resource/opt/node/tools/bin"' in profile
+    assert (
+        "COPY --link --chown=5230:5230 --from=stage_node /opt/node /opt/node"
+        in workspace_dockerfile
+    )
     assert "--java /opt/java/openjdk27" in resource_dockerfile
     assert "--node /opt/node/nodejs24" in resource_dockerfile
     assert "--pnpm /usr/local/bin/pnpm" in resource_dockerfile
@@ -416,12 +420,32 @@ def test_workspace_podman_separates_image_files_from_user_data() -> None:
     assert "--network-config-dir=/opt/podman/network" in server
     assert "/opt/podman/conf" not in server
     assert 'export PATH="$PATH:/opt/podman/bin"' in profile
+    assert "export BUILDAH_ISOLATION=chroot" in profile
+    assert "export BUILDAH_ISOLATION=chroot" in server
     assert "exec /opt/podman/bin/podman-server" in run
     assert "exec /opt/podman/bin/podman-server --stop-all" in finish
     assert not (workspace / "rootfs/usr/local/bin/podman").exists()
     assert not (workspace / "rootfs/usr/local/bin/podman-server").exists()
     assert "chown -R 5230:5230 /home/x /opt" in configure
     assert "/usr/local/libexec/codespace" not in configure
+
+
+def test_workspace_podman_generates_nvidia_cdi_from_runtime_driver() -> None:
+    workspace = _CONTAINER / "workspace"
+    dockerfile = (workspace / "Dockerfile").read_text()
+    generator = (workspace / "rootfs/opt/podman/bin/generate-nvidia-cdi").read_text()
+    run = (workspace / "rootfs/etc/s6/s6-rc.d/podman/run").read_text()
+
+    assert "nvidia-container-toolkit-base_1.20.1-1_amd64.deb" in dockerfile
+    assert "--strip-components=3" in dockerfile
+    assert "./usr/bin/nvidia-ctk" in dockerfile
+    assert "./usr/bin/nvidia-cdi-hook" in dockerfile
+    assert "/opt/nvidia-container-toolkit/" in dockerfile
+    assert "/opt/nvidia/nvidia-container-toolkit/" in dockerfile
+    assert "[[ ! -c /dev/nvidiactl ]]" in generator
+    assert "/opt/nvidia/nvidia-container-toolkit/nvidia-ctk" in generator
+    assert "cdi generate --output=/var/run/cdi/nvidia.yaml" in generator
+    assert "foreground { /opt/podman/bin/generate-nvidia-cdi }" in run
 
 
 def test_s6_services_do_not_load_shared_environment_directories() -> None:
