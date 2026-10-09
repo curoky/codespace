@@ -16,6 +16,7 @@ image 视图统一放在 [DESIGN.md](DESIGN.md)；本文件只保留实现维护
 | 能力、时长与显存预算 | `models/catalog.py`；instance / port / placement 在 `server/server.yaml` |
 | HTTP 边界与请求编排 | `server/api.py`、`transcribe.py`、`recipes.py`、`transcript.py` |
 | 文件并发与本地产物 | `client/asr.py` |
+| 长音频回归语料、标准答案、实测结果与质量指标 | `regression/AGENTS.md`、`regression/manifest.yaml` |
 | GPU 映射、s6 状态切换与进程退出 | `ops/`、`rootfs/etc/s6/s6-rc.d/` |
 | image、用户、目录与环境安装 | `Dockerfile`、`install-model-environments.sh`、`rootfs/` |
 | 正常部署输入 | repository root 的 `config.example.yaml` |
@@ -55,7 +56,11 @@ VibeVoice 原版 / HF、FireRed 原始 / 转换权重不能互换；FunASR 的 `
   `<|AUDIO_DURATION|>`，因此固定 chat template，并由 client 传真实 WAV 时长；audio data
   URL、输出字段、生成预算与总上下文预算必须成套维护。
 - FireRed 中文请求必须显式传 `language=zh`；Whisper 固定中文 transcription。所有 vLLM
-  流都必须收到 `[DONE]` 且 finish reason 全为 `stop`，长度截断一律失败。
+  流都必须收到 `[DONE]` 且 finish reason 全为 `stop`，长度截断一律失败。正常调用保持模型
+  原始 greedy 参数；只有流式输出确认进入至少 64 字符、周期 1–8、重复至少 8 次的短周期
+  循环后，才依次用 repetition penalty 1.1 / 1.2 / 1.3 重试。明确到达 length 上限时改用
+  固定 `temperature=0.5`、`top_p=0.9`、`seed=2` 重试；成功响应必须在 evidence 记录实际参数
+  与 retry warning，重试后仍不完整则失败。
 - SDK 服务只接受 `/data/asr` 内真实文件；vLLM client 发送音频内容。SDK 中的 `cuda:0`
   表示当前进程可见的第一张卡，不是 Host 物理卡 0。
 - 修改 tensor parallel、精度、显存比例、上下文或模型时长后，同步 `models/catalog.py`、
@@ -80,7 +85,9 @@ VibeVoice 原版 / HF、FireRed 原始 / 转换权重不能互换；FunASR 的 `
   Markdown、索引、可视化或客户端文件名。`client/asr.py` 严格校验 JSON，在临时目录生成
   全部文件后原子发布，并给五份方案 JSON 添加 `evidence.json` 引用。`client/trace.html`
   是无外部依赖的离线模板，流程聚合、方案对比、时间线、火焰图和 Chrome Trace export
-  全部在浏览器执行；`trace.json` 仍是唯一原始 trace 产物。
+  GPU 利用率曲线、流程聚合、方案对比、时间线、火焰图和 Chrome Trace export 全部在浏览器
+  执行；`trace.json` 仍是唯一原始 trace 产物。Server 只按秒采集自身 placement 使用的 GPU
+  compute / HBM I/O busy、显存与功耗原始值，不生成聚合结论或展示层。
 - Server 必须单进程，不增加 uvicorn workers。上传与 options 是不可信 HTTP 输入，由
   Pydantic 校验；模型完成状态、结构、截断和时间边界也在 server 校验。
 - 顺序固定为 prepare、四路 first pass、整批 review，随后 01–04 并行；05 只等待 01。prepare 先跑全文件
@@ -88,11 +95,19 @@ VibeVoice 原版 / HF、FireRed 原始 / 转换权重不能互换；FunASR 的 `
 - first pass 的四个模型并行处理各自完整批次，同模型逐窗串行。候选不能互喂答案。只对
   分歧、空识别或异常重复扩窗复听；Qwen / FireRed / Whisper 三批并行，全部结束后才决定
   是否调用 MOSS-Audio。
-- 文字替换要求主模型复听也改变且至少一个独立家族支持；数值、热词、英文专名启发式与
-  多人窗口受保护。同家族和重复采样不增加独立票数，两份融合稿不能读取对方定稿。
+- FireRedPunc 是最终句读的唯一 owner。送入标点模型前删除全部 Unicode punctuation，只保留
+  数字内部的小数点、千分位逗号和时间冒号；输出改变非标点内容时拒绝。不在正文与标点层
+  叠加句读，也不用重复标点正则修补模型输出。
+- 整窗复听替换要求主模型改变且独立家族精确支持，窗口不能含敏感内容。Qwen 才允许局部
+  edit-span：左右各至少四个稳定 content-character 锚点，且同一 edit 必须由两个独立模型家族
+  在首轮候选或复听中精确支持。数值、热词和英文专名只保护各自 span，多人窗口仍整窗禁止
+  替换；同家族和重复采样不增加独立票数，两份融合稿不能读取对方定稿。
 - 联合模型保留自身正文、时间与局部 speaker；pyannote 只把无歧义的单人活动映射到全文件
   身份。结构、时间范围与活动尾部要校验，失败最多缩窗两层；无法按字词时间安全裁剪边界
-  时失败，不做平均插值。
+  时先用无 padding 的 exact core 最后重跑，不做猜测裁剪、平均插值或伪造时间；exact core
+  仍失败才使方案失败。
+- forced alignment 的零时长 token 保留原始时间点，按落入的半开 speaker span 归属身份；
+  不得为规避 `speaker_unknown` 人工扩展 token 时长或伪造边界。
 - 第五稿复用第一稿正文和时间，仅用 Nemotron 重标 speaker。已知超过 8 人时失败，未知
   人数标 `unverified_max_8`，pyannote 观察超限标 `suspected_out_of_scope`。
 - 同一请求按逻辑模型、切片路径与有效参数缓存并 single-flight；失败调用不缓存，取消
@@ -100,7 +115,9 @@ VibeVoice 原版 / HF、FireRed 原始 / 转换权重不能互换；FunASR 的 `
 - Aligner review 固定走 `qwen3-aligner-review`，recipe finalize 固定走
   `qwen3-aligner-recipe`。VibeVoice 长窗并发投递到 A / B 副本，必须按原窗口顺序合并。
 - 原始响应与参数只在 evidence 出现一次。trace 记录关键 phase、实际模型调用、cache hit、
-  GPU UUID / index、模型锁、CPU 排队和推理时间，不复制正文或完整部署清单。
+  GPU UUID / index、模型锁、CPU 排队、推理时间，以及请求全程每秒 GPU 利用率采样；不复制
+  正文或完整部署清单。`utilization.memory` 表示 HBM 读写活跃时间，不得解释为显存占用率或
+  PCIe copy throughput。
 
 ## Static Placement And Process Control
 
@@ -200,6 +217,7 @@ podman build \
 | download / uv / Dockerfile | image 无权重且包含全部环境；run / download 不 sync；检查两轮 hardlink 去重与最新 image size |
 | 权重 / SDK / vLLM | 锁文件与 import 版本、实际协议响应、截断、时间边界与模型 table |
 | 融合 / speaker / 时间 | 行为测试与对应真实音频，不能以模拟响应宣称质量提升 |
+| regression corpus / baseline | `prepare.py --check`、`evaluate.py`、fixture tests；音频 cache 不提交，raw results 提交 |
 | CUDA / placement | 五卡同时驻留、真实余量、kernel、TP / NCCL 与跨模型并发；其余可见卡空闲，不停止外部任务 |
 
 已验证 CPU FireRedVAD / FireRedPunc、H100 Nemotron、s6 服务链路、异常退出清理、停止超时，
@@ -214,3 +232,29 @@ podman build \
 模型重启；容器 exit 0 后八卡全部回到 0 MiB。这证明当前 placement 与并发时序在该 Host
 可运行，不代表其他 GPU 容量、driver 或 revision。真实 GPU 验证必须遵循 repository 的
 `test-asr` skill。
+
+2026-10-09 在同一 Host 以新的 `audio_verbatim` 《狂人日记》参考做五卡质量复验：
+01 / 05 的 CER 从局部融合前 2.6420% 降到 2.4938%，接受 10 个 local-consensus 窗口；
+02 / 03 / 04 分别为 2.2222% / 2.9136% / 2.2716%。最终 trace 为 140.894 秒、1660 个事件、
+1650 个模型事件和 0 failure，只使用 GPU index 0–4；01–04 在 112.935–112.937 秒启动，
+05 在 01 完成的 123.764 秒启动。全量去标点输入后，真实文本中已无上游引号诱发的组合句读。
+
+2026-10-10 用 schema v2 在同一 Host 复跑 meeting `R8004_M8006_MS805-first20m.wav`：
+trace 为 1070.531 秒、863 个事件和 995 组请求全程 GPU 采样，sampling error 为空。GPU 0 / 1
+平均 compute busy 为 96.2% / 81.9%，GPU 2 / 3 / 4 仅 5.4% / 3.6% / 1.8%；CPU queue
+为 0，model queue 仅 0.318 秒，upload + decode 为 0.293 秒。89 次模型失败中 FireRed-LLM
+有 67 次生成到 length 上限，失败调用累计 855.961 秒；MOSS-Audio、Qwen3-ASR 与 Whisper
+另有 27 次 length failure，全部失败调用累计约 1023 秒。该样本的瓶颈是异常长生成把 GPU 0 / 1
+打满，同时其他卡受 DAG 与静态 placement 限制长期空闲，不是 CPU 并发或输入 copy；降低耗时应
+先修复生成长度与失败窗口，再评估跨卡并发，不能仅提高 `cpu_requests`。
+
+同日应用异常生成重试和 joint exact-core 边界回退后，以同一 meeting 音频完成五卡复验：
+五份方案全部 completed，trace 为 276.738 秒、2318 个事件、2308 个模型事件、2255 次非缓存
+调用、53 次 cache hit 和 255 组 GPU 采样。保存到 evidence 的 358 个 completion finish reason
+全部为 `stop`；短周期循环在 repetition penalty 1.1 / 1.2 / 1.3 下分别恢复 66 / 21 / 1 次，
+另有 1 次 length 由固定采样恢复。trace 中保留 3 个被严格检测提前取消的 VibeVoice 内部失败
+尝试，上层缩窗后 04 仍 completed，不应误报为零失败事件。CPU queue 仍为 0；model queue
+为 16.383 秒，其中 Qwen Aligner 占 15.313 秒，来自 exact-core 安全对齐。GPU 0–4 平均
+compute busy 为 53.5% / 37.8% / 33.9% / 30.9% / 22.7%，峰值均为 100%。相对修复前
+1070.531 秒，端到端耗时下降 74.2%；剩余耗时主要在 review 与 joint 质量恢复 / 对齐，不是
+CPU 或输入 copy。

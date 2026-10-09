@@ -9,7 +9,7 @@ from unittest.mock import patch
 import httpx2
 from fastapi.testclient import TestClient
 
-from ops.processes import GPU
+from ops.processes import GPU, GPUUtilization
 from ops.scheduler import Scheduler
 from protocol import InferenceRequest, InferenceResult, Span, Token
 from server.api import create_app
@@ -28,6 +28,20 @@ async def control(action: str, model: str) -> None:
 
 async def inventory() -> list[GPU]:
     return [GPU(id=f"GPU-{i}", index=str(i), total_mib=80000, free_mib=80000) for i in range(5)]
+
+
+async def utilization(device_ids: list[str]) -> list[GPUUtilization]:
+    return [
+        GPUUtilization(
+            id=device_id,
+            index=device_id.removeprefix("GPU-"),
+            gpu_percent=50,
+            memory_percent=25,
+            memory_used_mib=40000,
+            power_watts=300,
+        )
+        for device_id in device_ids
+    ]
 
 
 def wav(seconds: int = 2) -> bytes:
@@ -51,7 +65,11 @@ async def decode(source: Path, work: Path, *, channel: int | None = None) -> tup
 def runtime(tmp_path: Path, *, broken: str | None = None) -> Scheduler:
     config = read_config(Path(__file__).resolve().parents[1] / "server/server.yaml")
     scheduler = Scheduler(
-        config, runtime_dir=tmp_path / "run", control=control, inventory=inventory
+        config,
+        runtime_dir=tmp_path / "run",
+        control=control,
+        inventory=inventory,
+        utilization=utilization,
     )
 
     def respond(request: httpx2.Request) -> httpx2.Response:
@@ -87,6 +105,7 @@ def runtime(tmp_path: Path, *, broken: str | None = None) -> Scheduler:
                     ]
                 )
             elif request.url.path == "/punctuate":
+                assert not any(mark in payload["text"] for mark in "，。\uff01\uff1f；：、,.!?;…")
                 result = InferenceResult(text=payload["text"].rstrip("。") + "。")
             else:
                 result = InferenceResult(text="你好世界。")
@@ -129,9 +148,18 @@ def test_one_request_returns_five_results_and_shared_evidence(tmp_path: Path) ->
         keys = [(r["model"], json.dumps(r["request"], sort_keys=True)) for r in records]
         assert len(keys) == len(set(keys))
         trace = payload["trace"]
-        assert trace["schema_version"] == 1
+        assert trace["schema_version"] == 2
         assert trace["status"] == "completed"
         assert trace["duration_ms"] >= 0
+        assert trace["gpu_sample_interval_ms"] == 1000
+        assert trace["gpu_samples"]
+        assert [device["index"] for device in trace["gpu_samples"][0]["devices"]] == [
+            "0",
+            "1",
+            "2",
+            "3",
+            "4",
+        ]
         assert {event["name"] for event in trace["events"] if event["kind"] == "phase"} >= {
             "upload",
             "decode",
@@ -426,6 +454,48 @@ def test_joint_windows_run_concurrently_and_merge_in_time_order(tmp_path: Path) 
     assert maximum == 2
     assert [segment.start_ms for segment in result.segments] == sorted(
         segment.start_ms for segment in result.segments
+    )
+
+
+def test_joint_alignment_failure_retries_without_boundary_padding(tmp_path: Path) -> None:
+    scheduler = runtime(tmp_path)
+    audio = tmp_path / "audio.wav"
+    audio.write_bytes(b"")
+    pipeline = Pipeline(scheduler.config, Inference(scheduler, tmp_path), audio, 400000, Options())
+    pipeline.activity = [Span(start_ms=0, end_ms=400000)]
+    seen: list[Window] = []
+
+    async def recognize(model: str, window: Window, *, step: str) -> InferenceResult:
+        seen.append(window)
+        return InferenceResult(
+            spans=[
+                Span(
+                    start_ms=0,
+                    end_ms=window.end_ms - window.start_ms,
+                    text="完整原文",
+                    speaker="0",
+                )
+            ]
+        )
+
+    async def align(text: str, window: Window, *, step: str, instance_id: str) -> list[Token]:
+        return [Token(text=text, start_ms=None, end_ms=None)]
+
+    pipeline.recognize = recognize  # type: ignore[method-assign]
+    pipeline.align = align  # type: ignore[method-assign]
+
+    async def run() -> Transcript:
+        result = await pipeline.joint(RECIPE_IDS[3], "vibevoice")
+        await scheduler.close()
+        return result
+
+    result = asyncio.run(run())
+    assert result.status == "completed"
+    assert result.segments
+    assert all("alignment_failed" in segment.flags for segment in result.segments)
+    assert any(
+        window.start_ms == window.core_start_ms and window.end_ms == window.core_end_ms
+        for window in seen
     )
 
 
