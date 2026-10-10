@@ -48,12 +48,12 @@ RUN chmod 0440 /etc/sudoers.d/asr \
 
 RUN rm -f /etc/s6/s6-rc.d/default/contents.d/miniserve-logs \
     /etc/s6/s6-rc.d/default/contents.d/supercronic \
-  && mkdir -p /data/asr /model-data /run/asr \
+  && mkdir -p /data/asr /model-data /run/asr /home/x/.cache \
   && for script in /opt/asr/models/*/download_model.sh; do \
     model_dir="${script%/*}"; \
     ln -s "/model-data/${model_dir##*/}" "$model_dir/weights"; \
   done \
-  && chown x:x /data/asr /model-data /run/asr /opt/asr/server /opt/asr/models/*/
+  && chown x:x /data/asr /model-data /run/asr /home/x/.cache /opt/asr/server /opt/asr/models/*/
 
 USER x
 RUN export HOME=/home/x \

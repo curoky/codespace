@@ -22,12 +22,12 @@ from server.transcribe import run_recipes
 from server.transcript import Segment, Transcript
 
 
-async def control(action: str, model: str) -> None:
+async def control(action: str, models: list[str]) -> None:
     return None
 
 
 async def inventory() -> list[GPU]:
-    return [GPU(id=f"GPU-{i}", index=str(i), total_mib=80000, free_mib=80000) for i in range(5)]
+    return [GPU(id=f"GPU-{i}", index=str(i), total_mib=80000, free_mib=80000) for i in range(8)]
 
 
 async def utilization(device_ids: list[str]) -> list[GPUUtilization]:
@@ -159,6 +159,9 @@ def test_one_request_returns_five_results_and_shared_evidence(tmp_path: Path) ->
             "2",
             "3",
             "4",
+            "5",
+            "6",
+            "7",
         ]
         assert {event["name"] for event in trace["events"] if event["kind"] == "phase"} >= {
             "upload",
@@ -222,31 +225,43 @@ def test_failed_asr_keeps_joint_documents_and_returns_partial_failure(tmp_path: 
 
 def test_static_placement_starts_all_models_on_configured_devices(tmp_path: Path) -> None:
     scheduler = runtime(tmp_path)
-    actions: list[tuple[str, str]] = []
+    actions: list[tuple[str, list[str]]] = []
+    in_flight = 0
+    peak_in_flight = 0
 
-    async def control(action: str, model: str) -> None:
-        actions.append((action, model))
+    async def control(action: str, models: list[str]) -> None:
+        actions.append((action, models))
+
+    async def respond(request: httpx2.Request) -> httpx2.Response:
+        nonlocal in_flight, peak_in_flight
+        assert request.url.path == "/health"
+        in_flight += 1
+        peak_in_flight = max(peak_in_flight, in_flight)
+        await asyncio.sleep(0.01)
+        in_flight -= 1
+        return httpx2.Response(200, json={"status": "ready"})
 
     scheduler.control = control
 
     async def run() -> None:
+        await scheduler.http.aclose()
+        scheduler.http = httpx2.AsyncClient(transport=httpx2.MockTransport(respond))
         await scheduler.initialize()
         assert scheduler.instances["firered-llm"].devices == ["GPU-0", "GPU-1"]
-        assert scheduler.instances["moss-audio"].devices == ["GPU-0"]
-        assert scheduler.instances["moss-td"].devices == ["GPU-2"]
-        assert scheduler.instances["vibevoice-a"].devices == ["GPU-3"]
-        assert scheduler.instances["vibevoice-b"].devices == ["GPU-4"]
-        assert scheduler.instances["qwen3-aligner-review"].devices == ["GPU-4"]
-        assert scheduler.instances["qwen3-aligner-recipe"].devices == ["GPU-0"]
+        assert scheduler.instances["moss-audio"].devices == ["GPU-2"]
+        assert scheduler.instances["moss-td"].devices == ["GPU-3"]
+        assert scheduler.instances["vibevoice-a"].devices == ["GPU-5"]
+        assert scheduler.instances["vibevoice-b"].devices == ["GPU-6"]
+        assert scheduler.instances["qwen3-aligner-review"].devices == ["GPU-6"]
+        assert scheduler.instances["qwen3-aligner-recipe"].devices == ["GPU-7"]
         assert all(instance.running for instance in scheduler.instances.values())
         await scheduler.close()
         assert all(instance.running for instance in scheduler.instances.values())
 
     asyncio.run(run())
     models = list(scheduler.instances)
-    assert actions == (
-        [("stop", model) for model in models] + [("start", model) for model in models]
-    )
+    assert actions == [("stop", models), ("start", models)]
+    assert peak_in_flight == len(models)
 
 
 def test_separate_channels_still_produces_five_documents(tmp_path: Path) -> None:
@@ -292,18 +307,49 @@ def test_failed_request_cleans_temporary_audio(tmp_path: Path) -> None:
         assert list(work.iterdir()) == []
 
 
-def test_instance_pool_runs_two_replicas_and_queues_the_third_call(tmp_path: Path) -> None:
+def test_instance_pool_fills_replica_capacity_and_queues_the_fifth_call(
+    tmp_path: Path,
+) -> None:
     scheduler = runtime(tmp_path)
 
     async def run() -> None:
         first = await scheduler.acquire("vibevoice")
         second = await scheduler.acquire("vibevoice")
-        assert {first.id, second.id} == {"vibevoice-a", "vibevoice-b"}
+        third = await scheduler.acquire("vibevoice")
+        fourth = await scheduler.acquire("vibevoice")
+        assert [first.id, second.id, third.id, fourth.id] == [
+            "vibevoice-a",
+            "vibevoice-a",
+            "vibevoice-b",
+            "vibevoice-b",
+        ]
         waiting = asyncio.create_task(scheduler.acquire("vibevoice"))
         await asyncio.sleep(0)
         other = await asyncio.wait_for(scheduler.acquire("firered-llm"), 0.2)
         assert not waiting.done()
         await scheduler.release(other)
+        await scheduler.release(first)
+        fifth = await waiting
+        assert fifth is first
+        await scheduler.release(fifth)
+        await scheduler.release(second)
+        await scheduler.release(third)
+        await scheduler.release(fourth)
+        await scheduler.close()
+
+    asyncio.run(run())
+
+
+def test_instance_capacity_runs_two_calls_and_queues_the_third_call(tmp_path: Path) -> None:
+    scheduler = runtime(tmp_path)
+
+    async def run() -> None:
+        first = await scheduler.acquire("firered-llm")
+        second = await scheduler.acquire("firered-llm")
+        assert first is second
+        waiting = asyncio.create_task(scheduler.acquire("firered-llm"))
+        await asyncio.sleep(0)
+        assert not waiting.done()
         await scheduler.release(first)
         third = await waiting
         assert third is first
@@ -410,6 +456,7 @@ def test_joint_windows_run_concurrently_and_merge_in_time_order(tmp_path: Path) 
     audio.write_bytes(wav(400))
     pipeline = Pipeline(scheduler.config, Inference(scheduler, tmp_path), audio, 400000, Options())
     pipeline.activity = [Span(start_ms=0, end_ms=400000)]
+    pipeline.speakers = [Span(start_ms=0, end_ms=400000, speaker="S01")]
     active = 0
     maximum = 0
 
@@ -455,6 +502,10 @@ def test_joint_windows_run_concurrently_and_merge_in_time_order(tmp_path: Path) 
     assert [segment.start_ms for segment in result.segments] == sorted(
         segment.start_ms for segment in result.segments
     )
+    assert result.speakers == [
+        Span(start_ms=segment.start_ms, end_ms=segment.end_ms, speaker="S01")
+        for segment in result.segments
+    ]
 
 
 def test_joint_alignment_failure_retries_without_boundary_padding(tmp_path: Path) -> None:
@@ -492,11 +543,99 @@ def test_joint_alignment_failure_retries_without_boundary_padding(tmp_path: Path
     result = asyncio.run(run())
     assert result.status == "completed"
     assert result.segments
-    assert all("alignment_failed" in segment.flags for segment in result.segments)
+    assert all(not segment.tokens for segment in result.segments)
     assert any(
         window.start_ms == window.core_start_ms and window.end_ms == window.core_end_ms
         for window in seen
     )
+
+
+def test_joint_only_aligns_segments_crossing_core_boundary(tmp_path: Path) -> None:
+    scheduler = runtime(tmp_path)
+    audio = tmp_path / "audio.wav"
+    audio.write_bytes(b"")
+    pipeline = Pipeline(scheduler.config, Inference(scheduler, tmp_path), audio, 400000, Options())
+    pipeline.activity = [Span(start_ms=0, end_ms=400000)]
+    pipeline.speakers = [Span(start_ms=0, end_ms=400000, speaker="S01")]
+    aligned: list[Window] = []
+
+    async def recognize(model: str, window: Window, *, step: str) -> InferenceResult:
+        duration = window.end_ms - window.start_ms
+        return InferenceResult(
+            spans=[
+                Span(start_ms=2000, end_ms=3000, text="内部原文", speaker="0"),
+                Span(
+                    start_ms=duration - 1500,
+                    end_ms=duration,
+                    text="边界原文",
+                    speaker="0",
+                ),
+            ]
+        )
+
+    async def finalize(
+        segment: Segment,
+        window: Window,
+        speakers: list[Span],
+        *,
+        step: str,
+        punctuate: bool = True,
+    ) -> list[Segment]:
+        aligned.append(window)
+        segment.end_ms = window.core_end_ms
+        return [segment]
+
+    pipeline.recognize = recognize  # type: ignore[method-assign]
+    pipeline.finalize_segment = finalize  # type: ignore[method-assign]
+
+    async def run() -> Transcript:
+        result = await pipeline.joint(RECIPE_IDS[3], "vibevoice")
+        await scheduler.close()
+        return result
+
+    result = asyncio.run(run())
+    assert any(segment.text == "内部原文" for segment in result.segments)
+    assert all(segment.speakers == ["S01"] for segment in result.segments)
+    assert aligned
+    assert all(window.core_end_ms < window.end_ms for window in aligned)
+    assert all(window.core_start_ms < window.end_ms for window in aligned)
+
+
+def test_joint_retries_failed_windows_to_eight_second_exact_cores(tmp_path: Path) -> None:
+    scheduler = runtime(tmp_path)
+    audio = tmp_path / "audio.wav"
+    audio.write_bytes(b"")
+    pipeline = Pipeline(scheduler.config, Inference(scheduler, tmp_path), audio, 178000, Options())
+    pipeline.activity = [Span(start_ms=0, end_ms=178000)]
+    seen: list[Window] = []
+
+    async def recognize(model: str, window: Window, *, step: str) -> InferenceResult:
+        seen.append(window)
+        if window.core_end_ms - window.core_start_ms > 8000:
+            raise ValueError("persistent generation failure")
+        return InferenceResult(
+            spans=[
+                Span(
+                    start_ms=window.core_start_ms - window.start_ms,
+                    end_ms=window.core_end_ms - window.start_ms,
+                    text="缩窗恢复",
+                    speaker="0",
+                )
+            ]
+        )
+
+    pipeline.recognize = recognize  # type: ignore[method-assign]
+
+    async def run() -> Transcript:
+        result = await pipeline.joint(RECIPE_IDS[3], "vibevoice")
+        await scheduler.close()
+        return result
+
+    result = asyncio.run(run())
+    assert result.status == "completed"
+    assert result.segments
+    assert any(window.core_end_ms - window.core_start_ms <= 8000 for window in seen)
+    assert all(segment.text == "缩窗恢复" for segment in result.segments)
 
 
 def test_review_processes_windows_by_model(tmp_path: Path) -> None:
@@ -526,6 +665,34 @@ def test_review_processes_windows_by_model(tmp_path: Path) -> None:
             "whisper-large-v3": "您好世界。",
             "moss-audio": "你好世界。",
         }
+
+
+def test_review_skips_multiple_speaker_windows(tmp_path: Path) -> None:
+    scheduler = runtime(tmp_path)
+    audio = tmp_path / "audio.wav"
+    audio.write_bytes(wav(30))
+    pipeline = Pipeline(scheduler.config, Inference(scheduler, tmp_path), audio, 30000, Options())
+    window = Window(start_ms=0, end_ms=30000, core_start_ms=0, core_end_ms=30000)
+    pipeline.chunks = [window]
+    pipeline.speakers = [
+        Span(start_ms=0, end_ms=15000, speaker="S01"),
+        Span(start_ms=15000, end_ms=30000, speaker="S02"),
+    ]
+    pipeline.candidates = {
+        window.model_dump_json(): {"qwen3-asr-1.7b": "你好", "firered-llm": "您好"}
+    }
+
+    async def recognize(model: str, window: Window, *, step: str) -> InferenceResult:
+        raise AssertionError(f"unexpected review call: {model}")
+
+    pipeline.recognize = recognize  # type: ignore[method-assign]
+
+    async def run() -> None:
+        await pipeline.review()
+        await scheduler.close()
+
+    asyncio.run(run())
+    assert pipeline.reviewed == {}
 
 
 def test_first_pass_runs_models_concurrently_but_windows_serially(tmp_path: Path) -> None:
@@ -568,7 +735,7 @@ def test_first_pass_runs_models_concurrently_but_windows_serially(tmp_path: Path
     }
 
 
-def test_review_runs_primary_models_before_moss_audio(tmp_path: Path) -> None:
+def test_review_speculates_moss_concurrently_but_only_keeps_needed_result(tmp_path: Path) -> None:
     scheduler = runtime(tmp_path)
     audio = tmp_path / "audio.wav"
     audio.write_bytes(wav(30))
@@ -582,15 +749,12 @@ def test_review_runs_primary_models_before_moss_audio(tmp_path: Path) -> None:
 
     async def recognize(model: str, window: Window, *, step: str) -> InferenceResult:
         nonlocal maximum
-        if model == "moss-audio":
-            assert not active
-            assert completed == {"qwen3-asr-1.7b", "firered-llm", "whisper-large-v3"}
         active.add(model)
         maximum = max(maximum, len(active))
         await asyncio.sleep(0.01)
         active.remove(model)
         completed.add(model)
-        return InferenceResult(text=model)
+        return InferenceResult(text="主复听一致" if model != "moss-audio" else "MOSS 不一致")
 
     async def align(text: str, window: Window, *, step: str, instance_id: str) -> list[Token]:
         assert instance_id == "qwen3-aligner-review"
@@ -604,10 +768,15 @@ def test_review_runs_primary_models_before_moss_audio(tmp_path: Path) -> None:
         await scheduler.close()
 
     asyncio.run(run())
-    assert maximum == 3
+    assert maximum == 4
     assert completed == {
         "qwen3-asr-1.7b",
         "firered-llm",
         "whisper-large-v3",
         "moss-audio",
+    }
+    assert pipeline.reviewed[window.model_dump_json()] == {
+        "qwen3-asr-1.7b": "主复听一致",
+        "firered-llm": "主复听一致",
+        "whisper-large-v3": "主复听一致",
     }

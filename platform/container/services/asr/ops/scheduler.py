@@ -15,6 +15,8 @@ from ops.processes import GPU, GPUUtilization, gpu_utilization, service, visible
 from protocol import InferenceRequest, InferenceResult
 from server.config import Config, ModelInstanceConfig
 
+ModelClient = Callable[[httpx2.AsyncClient, str, InferenceRequest], Awaitable[InferenceResult]]
+
 
 @dataclass
 class Instance:
@@ -23,11 +25,14 @@ class Instance:
     spec: ModelSpec
     url: str
     placement: list[int]
-    client: Callable[[httpx2.AsyncClient, str, InferenceRequest], Awaitable[InferenceResult]]
+    client: ModelClient
     devices: list[str] = field(default_factory=list)
     gpu_indices: list[str] = field(default_factory=list)
     running: bool = False
-    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    slots: asyncio.BoundedSemaphore = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.slots = asyncio.BoundedSemaphore(self.spec.max_inflight)
 
 
 @dataclass
@@ -41,7 +46,7 @@ class Scheduler:
         config: Config,
         *,
         runtime_dir: Path = Path("/run/asr"),
-        control: Callable[[str, str], Awaitable[None]] = service,
+        control: Callable[[str, list[str]], Awaitable[None]] = service,
         inventory: Callable[[], Awaitable[list[GPU]]] = visible_gpus,
         utilization: Callable[[list[str]], Awaitable[list[GPUUtilization]]] = gpu_utilization,
     ) -> None:
@@ -56,10 +61,7 @@ class Scheduler:
         self.http = httpx2.AsyncClient(timeout=10, trust_env=False)
         self.cpu = asyncio.Semaphore(config.cpu_requests)
         specs = {spec.id: spec for spec in MODELS}
-        clients: dict[
-            str,
-            Callable[[httpx2.AsyncClient, str, InferenceRequest], Awaitable[InferenceResult]],
-        ] = {}
+        clients: dict[str, ModelClient] = {}
         for spec in MODELS:
             directory = Path(__file__).resolve().parents[1] / "models" / spec.id
             module_spec = importlib.util.spec_from_file_location(
@@ -71,10 +73,7 @@ class Scheduler:
             module = importlib.util.module_from_spec(module_spec)
             sys.modules[module_spec.name] = module
             module_spec.loader.exec_module(module)
-            client = cast(
-                Callable[[httpx2.AsyncClient, str, InferenceRequest], Awaitable[InferenceResult]],
-                module.infer,
-            )
+            client = cast(ModelClient, module.infer)
             clients[spec.id] = client
         for configured in config.resources.instances:
             try:
@@ -108,7 +107,7 @@ class Scheduler:
     def _instance(
         configured: ModelInstanceConfig,
         spec: ModelSpec,
-        client: Callable[[httpx2.AsyncClient, str, InferenceRequest], Awaitable[InferenceResult]],
+        client: ModelClient,
     ) -> Instance:
         return Instance(
             configured.id,
@@ -125,8 +124,8 @@ class Scheduler:
     async def initialize(self) -> None:
         """把逻辑 placement 固定到可见 GPU，并在 HTTP ready 前启动全部模型。"""
         self.runtime_dir.mkdir(parents=True, exist_ok=True)
-        for instance_id in self.instances:
-            await self.control("stop", instance_id)
+        instance_ids = list(self.instances)
+        await self.control("stop", instance_ids)
 
         devices = await self.inventory()
         loads = [0.0] * len(devices)
@@ -156,32 +155,30 @@ class Scheduler:
 
         try:
             for instance in self.instances.values():
-                await self._start(instance)
+                self._write_runtime(instance)
+                instance.running = True
+            await self.control("start", instance_ids)
+            await asyncio.gather(
+                *(self._wait_ready(instance) for instance in self.instances.values())
+            )
         except BaseException:
+            with contextlib.suppress(Exception):
+                await self.control("stop", instance_ids)
             for instance in self.instances.values():
-                if instance.running:
-                    with contextlib.suppress(Exception):
-                        await self._stop(instance)
+                instance.running = False
             raise
 
     async def close(self) -> None:
         await self.http.aclose()
 
-    async def _stop(self, instance: Instance) -> None:
-        await self.control("stop", instance.id)
-        instance.running = False
-
-    async def _start(self, instance: Instance) -> None:
+    def _write_runtime(self, instance: Instance) -> None:
+        directory = self.runtime_dir / instance.id
+        directory.mkdir(parents=True, exist_ok=True)
         if instance.spec.gpus:
-            directory = self.runtime_dir / instance.id
-            directory.mkdir(parents=True, exist_ok=True)
             (directory / "CUDA_VISIBLE_DEVICES").write_text(",".join(instance.devices))
-        else:
-            directory = self.runtime_dir / instance.id
-            directory.mkdir(parents=True, exist_ok=True)
         (directory / "PORT").write_text(str(httpx2.URL(instance.url).port))
-        instance.running = True
-        await self.control("start", instance.id)
+
+    async def _wait_ready(self, instance: Instance) -> None:
         deadline = time.monotonic() + instance.spec.startup_seconds
         while time.monotonic() < deadline:
             try:
@@ -211,17 +208,16 @@ class Scheduler:
         async with condition:
             while True:
                 instance = next(
-                    (candidate for candidate in pool if not candidate.lock.locked()), None
+                    (candidate for candidate in pool if not candidate.slots.locked()), None
                 )
                 if instance is not None:
-                    await instance.lock.acquire()
+                    await instance.slots.acquire()
                     break
                 await condition.wait()
         metrics.model_queue_seconds = time.monotonic() - started
         return instance
 
     async def release(self, instance: Instance) -> None:
-        if instance.lock.locked():
-            instance.lock.release()
-            async with self.conditions[instance.model]:
-                self.conditions[instance.model].notify_all()
+        instance.slots.release()
+        async with self.conditions[instance.model]:
+            self.conditions[instance.model].notify_all()
