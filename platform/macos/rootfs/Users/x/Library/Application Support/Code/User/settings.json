@@ -94,6 +94,7 @@
   },
   "accessibility.signalOptions.volume": 10,
   "AI.agent.v2.browserBuiltinEnabled": "off",
+  "AI.ide.computerUse.everInstalled": true,
   "AI.rules.importClaudeMd": true,
   "AI.toolcall.v2.command.allowList": "[\"python\",\"npm\",\"npx\",\"bazel\",\"nix\",\"nix-env\",\"nix-shell\",\"nix-channel\",\"grep\",\"ls\",\"echo\",\"head\",\"touch\",\"rm\",\"sleep\",\"tail\",\"cd\",\"cat\",\"python3\",\"./result-wget/bin/wget\",\"mkdir\",\"cp\",\"chmod\",\"/tmp/ptest/parallel/bin/parallel\",\"uv\"]",
   "AI.toolcall.v2.fileOp.allowPaths": "[\"/workspace/tmp\"]",
@@ -121,7 +122,6 @@
   "chat.instructionsFilesLocations": {
     ".github/instructions": true
   },
-  "chat.mcp.access": "none",
   "chat.mcp.discovery.enabled": {
     "claude-desktop": false,
     "cursor-global": false,
@@ -146,7 +146,6 @@
   "debug.inlineValues": "on",
   "diffEditor.codeLens": true,
   "diffEditor.ignoreTrimWhitespace": false,
-  "diffEditor.maxComputationTime": 0,
   "diffEditor.renderSideBySide": true,
   "diffEditor.useInlineViewWhenSpaceIsLimited": false,
   "docker.extension.dockerEngineAvailabilityPrompt": false,
@@ -392,6 +391,8 @@
   "testMate.cpp.test.executables": "{_build,build,Build,BUILD,out,Out,OUT}/**/*{test,Test,TEST}*",
   "testMate.cpp.test.parallelExecutionLimit": 8,
   "thunder-client.saveToWorkspace": true,
+  "trae.floatingChat.buttonIcon": "ball",
+  "trae.floatingChat.enabled": false,
   "trae.network.proxy.effectiveMode": "system",
   "typescript.surveys.enabled": false,
   "update.showReleaseNotes": false,
@@ -433,6 +434,7 @@
   "yaml.disableSchemaDetection": [],
   "yaml.format.enable": true,
   "yaml.format.singleQuote": true,
-  "trae.floatingChat.buttonIcon": "ball",
-  "trae.floatingChat.enabled": false
+  "chat.inlineAttachments.enabled": true,
+  "diffEditor.experimental.showMoves": true,
+  "chat.agentHost.multipleChatProviders.enabled": true
 }
