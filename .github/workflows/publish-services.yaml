@@ -6,6 +6,8 @@ on:
       - '.github/workflows/publish-services.yaml'
       - 'platform/container/services/**'
       - 'platform/container/workspace/rootfs/etc/s6/skel/**'
+      - 'platform/container/workspace/rootfs/etc/s6/s6-rc.d/services/miniserve-logs/**'
+      - 'platform/container/workspace/rootfs/etc/s6/s6-rc.d/services/supercronic/**'
       - 'platform/container/workspace/scripts/install-s6.sh'
   schedule:
     - cron: '0 2 * * 0'
