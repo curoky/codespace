@@ -2,33 +2,33 @@
 
 ## Scope
 
-为主 image 构建、Workspace 运行期和 macOS maintenance 提供单向 npm CLI 安装。每个 package
-使用隔离的 pnpm project；依赖解析、registry 与 store 交给 pnpm，installer 不管理 Node.js、
-pnpm 或 package catalog。
+为 image、Workspace 与 macOS 安装隔离 npm CLI；pnpm 拥有依赖解析、registry/store，
+installer 只拥有安装布局、命令发现与 binding。入口与实现见
+[main.go](main.go)/[install.go](install.go)，不管理 runtime、manager 或 package catalog。
 
 ## Contracts
 
-- 默认绑定用户级 Node.js runtime，pnpm 从调用方 PATH 查找；runtime 覆盖只在确有需要时
-  显式传递。CLI 及其子进程固定使用安装时选定的 runtime，不受项目环境切换影响。
-- 从安装结果的 `package.json#bin` 发现命令，不维护 package-to-command 清单；launcher
-  相对 tools root 定位，使安装结果可在 image stage 间搬迁，但绑定的 Node.js 路径仍须可用。
-- 默认 tools root 从当前用户的 Home 派生；构建 stage 显式设置固定用户的 HOME。
-- lifecycle scripts 必须由调用方按 package 显式授权，不默认放行。
-- 目标或公开命令已存在时失败，不扩展 overwrite、upgrade、rollback 或并发写入能力。
-- installer 是独立 Go executable；无运行期
-  Python、uv 或编译器依赖，不提供 `init`。Bash launcher 通过 `text/template` 渲染，模板
-  由 `go:embed` 编译进 executable；路径使用 Shell quoting，不依赖外部模板文件。
+- package 使用隔离 pnpm project，命令从安装结果的 `package.json#bin` 发现。launcher
+  相对 tools root 定位，payload 可搬迁，但固定 Node.js binding 必须仍可用；CLI 与子进程
+  不随项目环境切换 runtime。
+- pnpm 从调用方 PATH 查找；lifecycle scripts 按 package 显式授权，不默认放行。
+- package 或公开命令存在时失败，不支持 overwrite/upgrade/rollback/并发写入。
+  executable 自包含，不依赖外部模板、Python/uv 或运行期 compiler；路径须 Shell quoting。
+
+## Runtime I/O
+
+- **Reads**：校验选定 Node/pnpm，读取安装后的 manifest/命令；package 可来自本地，
+  pnpm 配置与环境保持原生行为。
+- **Writes**：默认 `~/.local/opt/node/tools`，`--root` 可改目标；写 store、独立 environment
+  和 launcher。同 root 临时 project 退出时尝试清理，cache 可保留；不修改 profile/runtime。
+- **Network**：pnpm 按 registry 配置或 `--registry` 下载 package/依赖；授权的 lifecycle
+  scripts 以调用方权限执行，其网络/文件副作用不限制在 installer root。
+- **Results & Failure**：输出安装 package/version/命令；准备失败不覆盖已有安装，但
+  environment 发布后 launcher 失败可留下不完整安装，不自动回滚。
 
 ## Validation
 
-通用检查遵循根文档。修改 installer、依赖、预装 package、runtime binding 或 profile 后，
-按上层约定构建完整主 image，同时覆盖预装产物与运行期 helper。开发时可先构建 CLI stage：
-
-```bash
-/opt/podman/bin/podman build . --network=host \
-  --file platform/container/workspace/Dockerfile \
-  --target stage_node \
-  --tag codespace-node-tool-test
-```
-
-CLI stage 不覆盖最终 rootfs、权限与 installer 环境，不能替代完整主 image 验证。
+[install_test.go](install_test.go) 检查冲突、binding 与搬迁。安装逻辑/binding/依赖行为变化
+验证预装产物和运行期 helper；跨平台能力覆盖 macOS，仅 image 输入变化验证所属 image。
+Workspace 装配变化构建最终主 image，`stage_node` 不覆盖最终 rootfs/权限，不能替代；
+非行为修改使用根文档检查，不一律构建完整 image 或运行原生安装。

@@ -2,53 +2,54 @@
 
 ## Scope
 
-拥有当前用户的 Homebrew、用户级开发工具、macOS-specific home source、LaunchAgent、
-默认应用与 client SSH wiring。维护 Skill 按 actual state 编排独立脚本，不使用统一 installer。
+维护当前用户的软件、runtime/CLI、home source、LaunchAgent、默认应用与 client SSH。
+[维护 Skill](../../.agents/skills/manage-macos-environment/SKILL.md) 根据 actual state 选择
+独立脚本，不使用统一 installer，不创建 Podman machine 或构建 Workspace image。
 
 ## Contracts
 
-- `Brewfile` 声明完整 Homebrew state；`homebrew.sh` 执行 bootstrap 与
-  `brew bundle --force-cleanup`，manifest 外 formula/cask 会被删除。GNU GCC 由 Homebrew
-  管理，无后缀命令链接到用户 bin，不替换 Apple compiler。
-- `binman.yaml` 声明用户级 standalone tools；`binman.sh` bootstrap 并建立 alias。
-  runtime 与语言 CLI 分别维护，优先使用 package manager 原生能力，否则重建受管目录。
-- 每个 maintenance 脚本独立完成一个可重复操作，不 source/call 同目录其他脚本，不扫描
-  未声明路径。依赖缺失直接失败，顺序由 `manage-macos-environment` Skill 负责。
-- 默认 runtime、CLI binding、profile 与 editor 路径一致；可移植 Node/Python CLI 与
-  Workspace 对齐。切换 Shell PATH 不会改变已安装 CLI 的 binding，变更后重装对应 CLI。
-- Node/Java helper 来自本仓库 GHCR 的 macOS arm64 artifact，使用 ORAS 下载，不要求本地
-  compiler 或容器引擎。Java helper 本身不安装 distribution，也不要求预装 JDK。
-- Temurin archive 提取 `Contents/Home`，使用 Linux runtime 根布局，不注册系统 JDK。
-  Go/LLVM 保留精确版本目录，通过 minor/major 相对链接提供稳定入口，复用时也维护链接。
-- uv 管理 Python runtime 与隔离 CLI，使用原生默认选项提供 python/python3，CLI 显式绑定
-  同一 interpreter；不改 uv metadata，cache 与项目 virtualenv 保持原生位置。
-- rustup/SDK 根独立于运行期 `CARGO_HOME`；用户 `~/.cargo` 保留 CLI 与 cache。
-  archive 精确锁定并校验，Rust SDK 不使用浮动 channel，项目覆盖在 Shell 加载后设置。
-- macOS-specific source 位于 `rootfs/Users/x/`；共享 dotfile 与 SSH material 由
-  `home-links.sh` 链接 Workspace source。默认 source 权限为 0600，可执行内容显式 0755；
-  仅目标需要独立 inode、权限或运行期修改时 copy。
-- 容器与 macOS 的 AI 规则保持一致结构；使用约定变化同步对应规则，不额外安装软件管理 Skill。
-- 静态 client SSH config、key 与 known_hosts 来自声明 source；动态 Workspace route
-  由控制面发布，home links 只准备目录与 include。
-- LaunchAgent 由对应脚本 copy/reload，不隐式启用可选 service。维护不创建 Podman machine
-  或构建 Workspace image；macOS 本地 Podman 只属于用户显式操作。
+- [maintenance](maintenance/) 脚本各自完成一个可重复操作，不调用/source 同目录其他脚本
+  或扫描未声明路径，依赖缺失直接失败；顺序由维护 Skill 拥有。
+- [Brewfile](Brewfile)/[binman.yaml](binman.yaml) 拥有软件声明；runtime/CLI 独立维护，
+  用 manager 原生能力或重建受管目录。PATH 切换不改变 CLI binding，变更后重装对应 CLI。
+- Node/Java helper 从 GHCR/ORAS 获取，不要求本地 compiler/容器；Java helper 不安装
+  distribution，也不要求预装 JDK。Temurin 提取 `Contents/Home`，不注册系统 JDK；
+  Go/LLVM 保留精确版本与稳定相对链接，uv metadata/cache/virtualenv 保持原生布局。
+- [home-links](maintenance/home-links.sh) 将 [macOS source](rootfs/Users/x/) 与共享
+  Workspace source 装配到 Home；source 文件默认 `0600`、可执行内容 `0755`，仅需独立
+  inode/权限/运行期修改时 copy。静态 SSH material 来自声明，动态 route 属于控制面。
+- AI 规则与容器保持一致结构并同步使用约定，不额外安装软件管理 Skill；LaunchAgent/
+  默认应用是显式独立操作，不隐式启用可选 service。GNU GCC 用 Homebrew，用户 bin 提供
+  无后缀链接，不替换 Apple compiler。
+
+## Runtime I/O
+
+- **Reads**：读取 manifests、脚本参数、macOS/shared rootfs 与已安装状态；source 从
+  仓库定位，目标从当前 `$HOME` 派生。
+- **Writes**：Homebrew 维护 `/opt/homebrew`/声明应用，standalone tools 写 `~/.local`，
+  SDK/helper/CLI 写 `~/.local/opt`。Node tools 重建前删旧 root，自管 runtime 替换受管
+  版本目录；home-links 递归删除声明目标后 link/copy，调整 source 权限、准备 SSH 目录，
+  清理脚本声明的旧管理 skill 目录，不保留目标中的用户改动。
+- **Network**：Homebrew/binman 从声明上游下载；bootstrap 用 GitHub raw source，SDK 用
+  GitHub Releases/nodejs.org/go.dev/sh.rustup.rs，helper 用 ghcr.io/curoky/codespace，
+  Python/Node CLI 用原生 PyPI/npm registry；完整目标以声明为准，不上传业务文件。
+- **System Changes**：[Homebrew](maintenance/homebrew.sh) force-cleanup 删除 manifest 外
+  formula/cask/cache，bootstrap/应用安装可能需系统授权；[Atuin](maintenance/atuin-daemon.sh)
+  替换用户 LaunchAgent 并 reload，[默认应用](scripts/set-default-apps.swift) 修改用户关联。
+- **Results & Failure**：无整套事务/自动 rollback；archive 准备失败保留旧安装，发布或
+  manager/home 配置失败可留下部分新状态。临时清理由对应脚本拥有，下载/link 成功不代表
+  runtime/service 可用。维护只改变声明状态，不扩展到无关用户或 home 路径。
 
 ## Pitfalls
 
-- LLVM 官方最新 release 缺少 macOS arm64 artifact 时保留锁定版本，不换来源或自行构建。
-- Snipaste `last_save_folder` 的 tilde 展开未获官方说明或原生验证，保留绝对路径；
-  launchd 不展开变量，plist 路径也保留绝对值，不加 Shell wrapper。
-- CI 在 Apple Silicon 原生检查，并在工具发布成功后从空用户目录验证安装，避免下载旧产物。
-  macOS 环境与共享 home 的 push 先触发工具发布，再由成功事件触发安装验证；PR 仅做
-  contract 检查，不从 registry 安装工具。
-  CI 不安装 GUI cask 或修改默认应用；第三方 cask 的信任声明放 tap 的 `trusted.casks`，
-  因 Bundle 跳过 cask 时仍需应用。Bundle 的 cask list 只给短名，第三方 cask 必须声明 tap。
+LLVM 最新官方 release 缺 arm64 artifact 时保留锁定版本，不换来源/自行构建；Snipaste
+`last_save_folder` 缺原生 tilde 支持证明，launchd 不展开变量，均保留绝对路径，不加 wrapper。
+Bundle cask list 只给短名，第三方 cask 声明 tap，跳过安装时也须应用 tap 的 `trusted.casks`。
 
 ## Validation
 
-`bats platform/macos/tests` 使用隔离 HOME 检查操作、权限与 SSH 结构；不替代原生 macOS
-验证。plist 变化运行 `plutil -lint`，Swift setup 变化执行对应 script。
-macOS-only 变化不构建 Workspace；共享 source/artifact 变化按根索引联动。
-原生安装验证入口是 `.github/workflows/check-macos.yaml` 与维护 Skill。
-GitHub Actions step 的环境独立；切换 HOME 后须显式把该用户的安装期依赖加入 PATH，
-launcher 验证再通过项目 runtime 的 PATH 检查固定 binding。
+[bats tests](tests/) 隔离 HOME 检查操作/权限/SSH，不代替原生 macOS 验证；plist 用
+`plutil -lint`，Swift 变化验证对应脚本。原生安装入口见
+[check-macos](../../.github/workflows/check-macos.yaml)，先发布 helper 避免旧产物，CI 不装
+GUI cask/改默认应用。隔离 HOME 验证须显式设置工具 PATH 并检查 binding；macOS-only
+变化不构建 Workspace，共享输入按根索引联动，不为文档检查执行安装。
