@@ -77,6 +77,8 @@ projects:
     hosts: [cpu1, h100, cpu2]
     encrypted: false
     container:
+      ports:
+        - {target: 8030, published: 8030, host_ip: 0.0.0.0}
       volumes:
         - ${RESOURCE_DATA}/workspace:/workspace
 
