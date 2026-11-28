@@ -60,7 +60,6 @@ brew "gcc"
 # brew "node@24"
 # brew "node"
 # brew "podman"
-brew "shellcheck"
 # brew "shfmt"
 
 # Optional development tools
