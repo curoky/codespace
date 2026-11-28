@@ -28,6 +28,7 @@ description: 增量或全量安装并持续维护本项目的 macOS 开发环境
 | java-tool 缺失或发布产物变化 | `platform/macos/maintenance/java-tools.sh` |
 | home links 或 copied config 缺失 | `platform/macos/maintenance/home-links.sh` |
 | 默认应用关联需要重置 | `platform/macos/maintenance/default-apps.sh` |
+| 需要登录 Atuin 账户 | `platform/macos/maintenance/atuin-login.sh` |
 | Atuin daemon 缺失或需要重载 | `platform/macos/maintenance/atuin-daemon.sh` |
 
 新增软件时先确定 ownership：
@@ -50,6 +51,8 @@ description: 增量或全量安装并持续维护本项目的 macOS 开发环境
 - `node-tools.sh` 依赖 `binman.sh` 提供 ORAS、pnpm，以及 `node-runtime.sh`。
 - `java-tools.sh` 依赖 `binman.sh` 提供 ORAS；不默认安装 Java CLI package。
 - `atuin-daemon.sh` 依赖 `binman.sh` 提供 Atuin。
+- `atuin-login.sh` 依赖 `binman.sh` 提供 Atuin、GPG/jq/yq，以及 Codespace config 中的
+  csecret key；显式执行账户登录，不属于默认全量维护，不输出凭据或落地明文。
 
 不要用临时 `brew install`、全局 `npm install`、全局 `pnpm add` 或手工复制文件替代这些脚本。
 软件声明变化时先修改对应 manifest 或脚本，再运行该操作。
