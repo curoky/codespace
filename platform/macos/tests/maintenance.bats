@@ -65,6 +65,7 @@ file_mode() {
   local script
   for script in \
     atuin-daemon \
+    atuin-login \
     binman \
     default-apps \
     go \

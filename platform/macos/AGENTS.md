@@ -27,7 +27,10 @@
   与稳定相对链接，由项目选择 PATH，默认 Shell/编辑器配置不绑定该 SDK。
 - AI 装配只替换声明的单个 rule 或 skill；工具父目录及其它来源内容不受管。
 - [csecret](../container/workspace/tools/csecret/AGENTS.md) 直接使用仓库来源；
-  GPG/jq 由 binman 声明，YAML 解析复用控制面依赖。
+  GPG/jq/yq 由 binman 声明。
+- [Atuin login](maintenance/atuin-login.sh) 显式读取 `atuin_credentials` 的
+  `username/password/encryption-key`，前两个 `/` 分隔字段，其余内容属于 key；密码与 key
+  仅通过 Atuin 原生环境变量传入。账户登录独立于 daemon 安装，不在默认全量维护中执行。
 
 ## Runtime I/O
 
