@@ -2,19 +2,44 @@ version: '3'
 
 tasks:
   build:
-    desc: 构建 Gemini 额度浮窗
+    desc: 构建并更新 /Applications/Gemini Quota.app
     platforms: [darwin]
     vars:
-      APP: '{{.ROOT_DIR}}/dist/Gemini Quota.app'
       NATIVE_ARCH:
         sh: uname -m
     cmds:
-      - mkdir -p "{{.APP}}/Contents/MacOS" "{{.APP}}/Contents/Resources"
-      - >-
-        xcrun swiftc -O -target {{.NATIVE_ARCH}}-apple-macos15.0
-        -swift-version 6 -strict-concurrency=complete -warnings-as-errors
-        gemini-quota.swift -o "{{.APP}}/Contents/MacOS/gemini-quota"
-      - cp Info.plist "{{.APP}}/Contents/Info.plist"
-      - cp AppIcon.icns "{{.APP}}/Contents/Resources/AppIcon.icns"
-      - plutil -lint "{{.APP}}/Contents/Info.plist"
-      - codesign --force --sign - "{{.APP}}"
+      - |
+        set -eu
+        app='/Applications/Gemini Quota.app'
+        stage=$(mktemp -d "${app%/*}/.gemini-quota.XXXXXXXX")
+        trap 'rm -rf "$stage"' EXIT
+        bundle="$stage/${app##*/}"
+        mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
+        xcrun swiftc -O -target {{.NATIVE_ARCH}}-apple-macos15.0 \
+          -swift-version 6 -strict-concurrency=complete -warnings-as-errors \
+          gemini-quota.swift -o "$bundle/Contents/MacOS/gemini-quota"
+        cp Info.plist "$bundle/Contents/Info.plist"
+        cp AppIcon.icns "$bundle/Contents/Resources/AppIcon.icns"
+        plutil -lint "$bundle/Contents/Info.plist"
+        codesign --force --sign - "$bundle"
+        codesign --verify --strict "$bundle"
+
+        mode=install
+        if [ -e "$app" ] || [ -L "$app" ]; then
+          bundle_id=$(plutil -extract CFBundleIdentifier raw "$bundle/Contents/Info.plist")
+          if [ -L "$app" ] || [ "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" != "$bundle_id" ]; then
+            printf 'Cannot replace an unrelated app: %s\n' "$app" >&2
+            exit 1
+          fi
+          mode=replace
+        fi
+        xcrun swift -e '
+          import Darwin
+          let args = CommandLine.arguments
+          let flags = args[3] == "replace" ? RENAME_SWAP : RENAME_EXCL
+          if renameatx_np(AT_FDCWD, args[1], AT_FDCWD, args[2], UInt32(flags)) != 0 {
+              perror("Publish Gemini Quota")
+              exit(EXIT_FAILURE)
+          }
+        ' "$bundle" "$app" "$mode"
+        printf 'Updated %s\n' "$app"
