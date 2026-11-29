@@ -3,8 +3,8 @@
 ## Scope
 
 主 image 提供不依赖 Resource 即可启动的交互式环境、runtime/rootfs 与静态 s6 graph；
-只读 Resource 提供可选工具，实例配置由控制面拥有。[Dockerfile](Dockerfile) 拥有构建
-stage 和装配细节，Go executable 共用本目录 module，在构建期编译，运行期不安装依赖。
+只读 Resource 提供可选工具，实例配置由控制面拥有。Go executable 在构建期编译，
+运行期不安装依赖。
 
 ## Key Contracts
 
@@ -33,10 +33,12 @@ stage 和装配细节，Go executable 共用本目录 module，在构建期编�
 
 ### Runtime Environment
 
-- Shell 保持原生启动规则，工具环境集中于跨平台 [app.sh](rootfs/etc/profile.d/app.sh)；首次加载
-  受管工具优先，重复加载不改变 PATH 优先级。非登录 Bash 继承环境或显式加载 profile，
-  不增加 wrapper、BASH_ENV 或依赖主 runtime stage 的 OCI ENV。profile 只维护默认环境
-  与 PATH，不设置 XDG/TMPDIR；两端 `.zshrc` 拥有整组 XDG/TMPDIR 设置与目录创建。
+- Shell 保持原生启动规则；共享 [app.sh](rootfs/etc/profile.d/app.sh) 只维护默认环境与 PATH，
+  不执行启动操作。
+  PATH 按声明顺序补齐缺失目录，首次加载受管工具优先，重复加载保留调用方顺序。
+  平台差异留在原有工具分组，不建第二份 PATH 清单或 profile 运行模式，容器路径不进入 macOS。
+- 两端 `.zshrc` 拥有 XDG/TMPDIR 设置与目录创建。非登录 Bash 继承环境或显式加载 profile，
+  不增加 wrapper、BASH_ENV 或依赖主 runtime stage 的 OCI ENV。
 - 工具默认文件由 [home rootfs](rootfs/home/x/) 分发；s6 不自动加载 Shell profile，共享文件
   由消费者直接读取，启动专属设置留在 definition。WSL 继承文件/profile，不依赖控制面注入环境。
 - GCC 由 Nix、LLVM 由 Resource 提供，不改变 Framework/CUDA 兼容组合；Go/LLVM 精确
@@ -74,10 +76,11 @@ stage 和装配细节，Go executable 共用本目录 module，在构建期编�
 
 artifact 行为变化构建 Dockerfile 的最终 `workspace` target，验证无 Resource 也能启动。
 工具文件/环境声明与原生解析见 [test_tool_config.py](../../../tests/test_tool_config.py)；
-fixture 不代替真实 Shell、服务或平台验证。
+原生工具缺失会 skip，须记录并在所属平台补验证。共享 profile/home 变化同时检查
+[macOS 装配](../../macos/AGENTS.md)；fixture 不证明真实 GUI、服务或平台已生效。
 Paseo 变化运行 [tests](../../../tests/test_workspace_paseo.py)，追加主 image 的原生模块、
 daemon/Web UI、s6 readiness 与 Codex 验证；fixture 不证明真实 LLMBox 模型权限。
-AI 分发与正文一致性由 `platform/macos/tests/ai.bats` 检查；历史重写 helper 依赖 GNU
+AI 分发与正文一致性由 [ai.bats](../../macos/tests/ai.bats) 检查；历史重写 helper 依赖 GNU
 `date`，在 disposable repository 中验证，不改写本仓库历史。
 Resource 可在仓库外临时配方裁剪无关工具，但保留受影响工具的真实 payload/binding/权限/
 测试；接口变化同时检查主 image 的挂载、链接与调用。discovery 测试从真实 runtime 构造
@@ -86,35 +89,35 @@ Resource 可在仓库外临时配方裁剪无关工具，但保留受影响工�
 
 ## Main Flows
 
-构建装配 rootfs/runtime/executable/graph，启动初始化用户与挂载后运行依赖服务。
+构建装配 rootfs/runtime/executable/graph，启动按 s6 声明初始化用户、挂载与依赖服务。
 [custom-job](rootfs/etc/s6/s6-rc.d/custom-job/run.sh) 以 `x` 从 csecret 读取初始化输入，
-发布 LLMBox profile/auth 后执行安装；准备失败保留已有文件。GitHub/Atuin 登录同样
-通过 csecret 获取凭据。构建期只装配密文，不读 key；安装任务只在服务启动时执行。
+发布 LLMBox profile/auth 后执行安装；安装任务只在服务启动时执行。
 
 macOS helper 从本仓库 GHCR/ORAS 获取，首次安装需先发布，不含 runtime/manager/Shell；
 Linux image 从源码构建，不依赖 helper tag。构建/发布入口见
 [publish-workspace-tools](../../../.github/workflows/publish-workspace-tools.yaml)。
 
-[Paseo](rootfs/home/x/.paseo/config.json) 由[默认 s6 service](rootfs/etc/s6/s6-rc.d/paseo/)
-在 LLMBox 初始化与 Workspace 挂载就绪后启动，从 csecret 读取 `paseo_password` 提供 daemon/Web UI。
-Dictation/Voice Mode 默认关闭，避免自动下载本地模型；设置由配置文件拥有，不导出为
-启动环境覆盖。以后在 Paseo 设置中按需开启；修改启动配置后按原生要求 reload/restart。
+[Paseo](rootfs/etc/s6/s6-rc.d/paseo/) 的依赖由 s6 声明，认证从 csecret 的 `paseo_password` 读取。
+[原生配置](rootfs/home/x/.paseo/config.json) 拥有开关，语音功能按需开启以避免自动下载模型；
+不加环境覆盖遮蔽 Web UI 修改，按原生要求 reload/restart。
 手机直连 Host IP 的 publication 见[配置示例](../../../config.example.yaml)；仅限可信 LAN/VPN，
 公网须额外配置 HTTPS 与防火墙，不通过 SSH tunnel。其他服务仍默认监听 loopback。
 
 ## Architecture
 
-[Dockerfile](Dockerfile) 装配主 image，Resource 提供可选 payload；[scripts](scripts/)
-拥有构建期安装与系统配置，[rootfs](rootfs/) 拥有运行期文件、s6 definition 与用户环境。
-Go Agent/tools 共用 [go.mod](go.mod)，各工具的业务边界由自己的指南拥有。
+Go Agent/tools 共用 [go.mod](go.mod)；构建输入、默认值与业务入口分别由以下来源拥有。
 
 | 路径 / 入口 | 职责与阅读时机 |
 | --- | --- |
+| [Dockerfile](Dockerfile) / [resource.Dockerfile](resource.Dockerfile) | 主 image 与可选 payload 的 runtime、CLI 声明和装配；[scripts](scripts/) 拥有构建期安装/系统配置 |
+| [binman.yaml](config/binman.yaml) / [binman-resource.yaml](config/binman-resource.yaml) | 两个 image 的 standalone 工具与版本；其余 package 由配方所属 manager 声明 |
+| [app.sh](rootfs/etc/profile.d/app.sh) / [home rootfs](rootfs/home/x/) | 共享工具环境、用户配置与 Shell 入口；变更联动 [macOS](../../macos/AGENTS.md)，[WSL](../../wsl/AGENTS.md) 继承 filesystem |
+| [Config Surfaces](../../../.agents/skills/maintain-tool-config/references/config-surfaces.md) | 工具的文件/环境映射、优先级与原生例外；维护默认配置时阅读 |
 | [Workspace Agent](agent/AGENTS.md) | bootstrap、checkout 授权与 Git-state 协议；变更时联动控制面 client |
 | [node-tool](tools/node-tool/AGENTS.md) / [java-tool](tools/java-tool/AGENTS.md) | 隔离 CLI 安装、payload 布局与 runtime binding |
 | [Codex LLMBox](tools/codex-llmbox/AGENTS.md) | OAuth、离线 token helper 与模型目录；初始化由本模块的 custom-job 拥有 |
 | [Csecret](tools/csecret/AGENTS.md) | secret CLI 与密文读写；消费者拥有认证和凭据分发 |
-| [s6 definitions](rootfs/etc/s6/s6-rc.d/) / [archive](rootfs/etc/s6/archive/) | 启动依赖、默认服务与归档定义；共享变化联动 Service/WSL |
+| [s6 definitions](rootfs/etc/s6/s6-rc.d/) / [default bundle](rootfs/etc/s6/s6-rc.d/default/contents.d/) / [archive](rootfs/etc/s6/archive/) | 依赖、默认启用项与归档定义；共享变化联动 Service/WSL |
 | [Codex template](rootfs/home/x/.codex/AGENTS.md) / [skills](rootfs/home/x/.codex/skills/) | 分发的用户级规则与通用 skills；Antigravity 相对链接复用单文件规则，环境正文同步 [Trae rule](rootfs/home/x/.trae/user_rules/container-environment.md)，按消费用途组织 |
 
 ## External Interactions & Side Effects
