@@ -43,7 +43,7 @@ Go 用户 env 文件，不强制 `GOPROXY`，也不设置 `GOENV=off` 禁止用�
 | 来源 / 消费者 | 修改与检查入口 |
 | --- | --- |
 | Workspace 默认文件与环境 | `platform/container/workspace/rootfs/home/x/`、`rootfs/etc/profile.d/app.sh` 与 `.zshrc`；读取 Workspace 指南 |
-| macOS 默认文件与环境 | `platform/macos/rootfs/Users/x/` 与 `maintenance/home-links.sh`；`.zshrc` 用 `--shell-init` 加载链接到 `.config/codespace/app.sh` 的共享 profile，初始化 Homebrew/Nix 后提升受管 PATH；工具变量在 `app.sh` 原有分组维护，平台值用 `export_linux/export_darwin`；读取 macOS 指南 |
+| macOS 默认文件与环境 | `platform/macos/rootfs/Users/x/` 与 `maintenance/home-links.sh`；`.zshrc` 加载链接到 `.config/codespace/app.sh` 的共享默认变量与 PATH，并拥有目录创建和 Homebrew/Nix 初始化；工具变量在 `app.sh` 原有分组维护，平台值用 `export_linux/export_darwin`；读取 macOS 指南 |
 | WSL | 继承 Workspace filesystem，仅核对 `platform/wsl/` overlay/boot 是否改变消费方式；不另存第三份共享配置 |
 | Service、编辑器、GUI、安装任务 | 检查所属 definition、editor settings、LaunchAgent 或 maintenance 脚本；专属启动设置不额外补文件，不假设加载交互式 Shell |
 

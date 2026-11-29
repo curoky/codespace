@@ -59,13 +59,11 @@ def _shell_environment(platform: str, tmp_path: Path) -> dict[str, str]:
             line for line in source.read_text().splitlines() if line.startswith("export ")
         )
         command = [
-            f'. "$1" --shell-init; {exports}\nenv -0',
+            f'. "$1"; {exports}\nenv -0',
             str(_WORKSPACE / "etc/profile.d/app.sh"),
         ]
     system = "Darwin" if macos else "Linux"
     command[0] = f"uname() {{ printf '%s\\n' {system}; }}; {command[0]}"
-    if macos:
-        command[0] = f"function /opt/homebrew/bin/brew() {{ :; }}; {command[0]}"
     result = subprocess.run(
         ["/bin/bash", "-eu", "-c", command[0], "cache-test", *command[1:]],
         env=environment,
@@ -94,7 +92,7 @@ def test_macos_shared_profile_preserves_platform_path_order(
         f"uname() {{ printf '%s\\n' {system}; }}; "
         '. "$1"; PATH="/project/bin:$PATH"; expected="$PATH"; '
         '. "$1"; test "$PATH" = "$expected"; '
-        'test -z "${codespace_platform+x}${codespace_paths+x}${codespace_inherited_paths+x}"; '
+        'test -z "${codespace_platform+x}${codespace_paths+x}"; '
         '"$2" -0'
     )
     result = subprocess.run(
@@ -160,41 +158,50 @@ def test_macos_shared_profile_preserves_platform_path_order(
     assert positions == sorted(positions)
 
 
-def test_macos_zsh_loads_shared_profile_after_native_managers() -> None:
+def test_macos_shell_owns_native_manager_startup() -> None:
     shell = (_MACOS / ".zshrc").read_text()
     profile = (_WORKSPACE / "etc/profile.d/app.sh").read_text()
-    load = shell.index('source "$HOME/.config/codespace/app.sh" --shell-init')
-    brew = profile.index("brew shellenv")
-    nix = profile.index(". /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh")
-    assert profile.index("export_darwin HOMEBREW_NO_AUTO_UPDATE=1") < brew < nix
-    assert nix < profile.index('export PATH="${codespace_paths:')
-    assert load < shell.index("autoload -Uz compinit")
+    load = shell.index('source "$HOME/.config/codespace/app.sh"')
+    brew = shell.index("brew shellenv")
+    nix = shell.index("source /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh")
+    assert load < shell.index("mkdir -p") < brew < nix < shell.index("autoload -Uz compinit")
     assert load < shell.index("ZSH_CACHE_DIR=")
-    assert profile.index('mkdir -p "$XDG_CACHE_HOME"') < brew
+    assert "brew shellenv" not in profile
+    assert "nix-daemon.sh" not in profile
+    assert "mkdir " not in profile
 
 
 @pytest.mark.parametrize("system", ["Linux", "Darwin"])
-@pytest.mark.parametrize("shell", ["bash", "zsh"])
-def test_macos_and_workspace_shell_init_prepare_shared_xdg_directories(
-    system: str, shell: str, tmp_path: Path
-) -> None:
+def test_macos_and_workspace_shells_prepare_xdg_directories(system: str, tmp_path: Path) -> None:
     home = tmp_path / "home with spaces"
     profile = _WORKSPACE / "etc/profile.d/app.sh"
+    if system == "Darwin":
+        link = home / ".config/codespace/app.sh"
+        link.parent.mkdir(parents=True)
+        link.symlink_to(profile)
+        initialization = (_MACOS / ".zshrc").read_text().split("typeset -U fpath FPATH", 1)[0]
+    else:
+        initialization = (_WORKSPACE / "home/x/.zshrc").read_text().split("ulimit -Sn", 1)[0]
+        initialization = initialization.replace(
+            "source /etc/profile.d/app.sh", f"source {shlex.quote(str(profile))}", 1
+        )
     script = (
+        "PATH=/usr/bin:/bin; "
         f"uname() {{ printf '%s\\n' {system}; }}; "
         "function /opt/homebrew/bin/brew() { :; }; "
-        '. "$1" --shell-init; tempfile="$("$2")"; '
+        'eval "$1"; tempfile="$("$3")"; '
         'test "${tempfile%/*}" = "$TMPDIR"; test -f "$tempfile"; '
-        'expected="$PATH"; . "$1"; test "$PATH" = "$expected"; "$3" -0'
+        'expected="$PATH"; . "$2"; test "$PATH" = "$expected"; "$4" -0'
     )
     result = subprocess.run(
         [
-            _native(shell),
+            _native("zsh"),
             "-f",
             "-eu",
             "-c",
             script,
             "xdg-test",
+            initialization,
             str(profile),
             _native("mktemp"),
             _native("env"),
@@ -214,11 +221,12 @@ def test_macos_and_workspace_shell_init_prepare_shared_xdg_directories(
     }.items():
         assert environment[variable] == str(home / relative)
         assert (home / relative).is_dir()
-    workspace_shell = (_WORKSPACE / "home/x/.zshrc").read_text()
-    assert workspace_shell.startswith("source /etc/profile.d/app.sh --shell-init\n")
 
 
-def test_macos_shell_init_promotes_inherited_paths(tmp_path: Path) -> None:
+@pytest.mark.parametrize("inherited_versions", [[], [24, 26], [26, 24]])
+def test_macos_shell_preserves_inherited_node_selection(
+    inherited_versions: list[int], tmp_path: Path
+) -> None:
     executable = _native("zsh")
     home = tmp_path / "home with spaces"
     profile = _WORKSPACE / "etc/profile.d/app.sh"
@@ -231,24 +239,28 @@ def test_macos_shell_init_promotes_inherited_paths(tmp_path: Path) -> None:
         node.write_text(f"#!/bin/sh\nprintf '%s\\n' node{version}\n")
         node.chmod(0o755)
     initialization = (_MACOS / ".zshrc").read_text().split("typeset -U fpath FPATH", 1)[0]
-    # Model Homebrew prepending a different runtime to inherited managed paths.
+    initial_paths = ":".join(
+        [
+            *(str(home / f".local/opt/node/nodejs{version}/bin") for version in inherited_versions),
+            "/usr/bin",
+            "/bin",
+        ]
+    )
+    expected_version = inherited_versions[0] if inherited_versions else 26
     script = (
-        'PATH="/usr/bin:$HOME/.local/opt/node/nodejs24/bin:'
-        '$HOME/.local/opt/node/nodejs26/bin:$HOME/.local/opt/uv/bin:/bin"; '
+        'PATH="$4"; '
         "unset HOMEBREW_NO_ANALYTICS HOMEBREW_NO_AUTO_UPDATE; "
         "uname() { printf 'Darwin\\n'; }; "
         "function /opt/homebrew/bin/brew() { "
         'test "$1" = shellenv; '
         'printf \'test "%s:%s" = "1:1"\\n\' '
         '"${HOMEBREW_NO_ANALYTICS:-}" "${HOMEBREW_NO_AUTO_UPDATE:-}"; '
-        "printf '%s\\n' 'export PATH=\"$HOME/.local/opt/node/nodejs24/bin:$PATH\"'; "
+        "printf '%s\\n' 'export PATH=\"/opt/homebrew/bin:/opt/homebrew/sbin:$PATH\"'; "
         "}; "
-        'eval "$1"; test "$(node)" = node26; '
-        'test "${path[1]}" = "$HOME/.local/bin"; '
+        f'eval "$1"; test "$(node)" = node{expected_version}; '
         'PATH="/project/bin:$PATH"; expected="$PATH"; '
         '. "$2"; test "$PATH" = "$expected"; '
-        'eval "$1"; test "$(node)" = node26; '
-        'test "${path[1]}" = "$HOME/.local/bin"; '
+        f'eval "$1"; test "$(node)" = node{expected_version}; '
         '"$3" -0'
     )
     result = subprocess.run(
@@ -262,6 +274,7 @@ def test_macos_shell_init_promotes_inherited_paths(tmp_path: Path) -> None:
             initialization,
             str(profile),
             _native("env"),
+            initial_paths,
         ],
         env={
             "HOME": str(home),
@@ -276,10 +289,13 @@ def test_macos_shell_init_promotes_inherited_paths(tmp_path: Path) -> None:
     assert environment["GOPROXY"] == "https://proxy.example.invalid"
     entries = environment["PATH"].split(":")
     assert len(entries) == len(set(entries))
-    assert entries.index(str(home / ".local/opt/uv/bin")) < entries.index("/usr/bin")
-    assert entries.index(str(home / ".local/opt/node/nodejs26/bin")) < entries.index(
-        str(home / ".local/opt/node/nodejs24/bin")
-    )
+    if len(inherited_versions) == 2:
+        first, second = inherited_versions
+        assert entries.index(str(home / f".local/opt/node/nodejs{first}/bin")) < entries.index(
+            str(home / f".local/opt/node/nodejs{second}/bin")
+        )
+    else:
+        assert str(home / ".local/opt/node/nodejs24/bin") not in entries
 
 
 def _native_path(tool: str, setting: str, environment: dict[str, str], project: Path) -> Path:

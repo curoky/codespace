@@ -35,8 +35,8 @@ stage 和装配细节，Go executable 共用本目录 module，在构建期编�
 
 - Shell 保持原生启动规则，工具环境集中于跨平台 [app.sh](rootfs/etc/profile.d/app.sh)；首次加载
   受管工具优先，重复加载不改变 PATH 优先级。非登录 Bash 继承环境或显式加载 profile，
-  不增加 wrapper、BASH_ENV 或依赖主 runtime stage 的 OCI ENV。两端 `.zshrc` 用
-  `--shell-init` 设置 XDG/TMPDIR 并创建目录；普通加载保留调用方 XDG/TMPDIR，不创建目录。
+  不增加 wrapper、BASH_ENV 或依赖主 runtime stage 的 OCI ENV。profile 只维护默认环境
+  与 PATH，不设置 XDG/TMPDIR；两端 `.zshrc` 拥有整组 XDG/TMPDIR 设置与目录创建。
 - 工具默认文件由 [home rootfs](rootfs/home/x/) 分发；s6 不自动加载 Shell profile，共享文件
   由消费者直接读取，启动专属设置留在 definition。WSL 继承文件/profile，不依赖控制面注入环境。
 - GCC 由 Nix、LLVM 由 Resource 提供，不改变 Framework/CUDA 兼容组合；Go/LLVM 精确

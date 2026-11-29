@@ -1,4 +1,11 @@
-source /etc/profile.d/app.sh --shell-init
+export XDG_CACHE_HOME="$HOME/.cache"
+export XDG_CONFIG_HOME="$HOME/.config"
+export XDG_DATA_HOME="$HOME/.local/share"
+export XDG_RUNTIME_DIR="$XDG_CACHE_HOME/runtime"
+export TMPDIR="$XDG_CACHE_HOME/tmp"
+
+source /etc/profile.d/app.sh
+mkdir -p "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_RUNTIME_DIR" "$TMPDIR"
 
 ulimit -Sn 1024768 2>/dev/null || true
 

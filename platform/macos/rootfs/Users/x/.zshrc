@@ -1,11 +1,31 @@
+export XDG_CACHE_HOME="$HOME/.cache"
+export XDG_CONFIG_HOME="$HOME/.config"
+export XDG_DATA_HOME="$HOME/.local/share"
+export XDG_RUNTIME_DIR="$XDG_CACHE_HOME/runtime"
+export TMPDIR="$XDG_CACHE_HOME/tmp"
+
 typeset -U path PATH
-source "$HOME/.config/codespace/app.sh" --shell-init
+source "$HOME/.config/codespace/app.sh"
 
 typeset -g +x ZSH="$HOME/.local/store/zsh-plugins/share/oh-my-zsh"
 typeset -g +x ZSH_CACHE_DIR="$XDG_CACHE_HOME/oh-my-zsh"
 typeset -g +x HISTFILE="$HOME/.zsh_history"
 
-mkdir -p "$ZSH_CACHE_DIR"
+mkdir -p \
+  "$XDG_CACHE_HOME" \
+  "$XDG_CONFIG_HOME" \
+  "$XDG_DATA_HOME" \
+  "$XDG_RUNTIME_DIR" \
+  "$TMPDIR" \
+  "$ZSH_CACHE_DIR"
+
+# homebrew
+eval "$(/opt/homebrew/bin/brew shellenv)"
+
+# nix
+if [[ -r /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh ]]; then
+  source /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh
+fi
 
 typeset -U fpath FPATH
 fpath=(

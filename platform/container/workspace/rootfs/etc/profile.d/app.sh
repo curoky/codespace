@@ -4,11 +4,10 @@
 
 codespace_platform="$(uname -s)"
 
-# 默认重复加载不重排 PATH；macOS Shell 初始化重新提升受管工具优先级。
-codespace_inherited_paths="${PATH:-}"
+# 首次加载让受管工具优先于系统工具；重复加载不重排调用方的 PATH。
 codespace_paths=
 add_path() {
-  case ":${codespace_inherited_paths}:${codespace_paths}:" in
+  case ":${PATH:-}:${codespace_paths}:" in
     *":$1:"*) ;;
     *) codespace_paths="${codespace_paths:+$codespace_paths:}$1" ;;
   esac
@@ -38,27 +37,9 @@ export_darwin() {
   fi
 }
 
-# xdg
-if [ "${1:-}" = --shell-init ]; then
-  export XDG_CACHE_HOME="$HOME/.cache"
-  export XDG_CONFIG_HOME="$HOME/.config"
-  export XDG_DATA_HOME="$HOME/.local/share"
-  export XDG_RUNTIME_DIR="$XDG_CACHE_HOME/runtime"
-  export TMPDIR="$XDG_CACHE_HOME/tmp"
-  mkdir -p "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_RUNTIME_DIR" "$TMPDIR"
-fi
-
 # homebrew
 export_darwin HOMEBREW_NO_ANALYTICS=1
 export_darwin HOMEBREW_NO_AUTO_UPDATE=1
-if [ "$codespace_platform" = Darwin ] && [ "${1:-}" = --shell-init ]; then
-  eval "$(/opt/homebrew/bin/brew shellenv)"
-  if [ -r /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh ]; then
-    # shellcheck source=/dev/null
-    . /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh
-  fi
-  codespace_inherited_paths=
-fi
 
 # user tools
 add_path "$HOME/.local/bin"
@@ -142,7 +123,7 @@ export_darwin KRB5CCNAME=FILE:/tmp/krb5_ccache
 export TMUX_CONF_LOCAL="$HOME/.config/tmux/tmux.conf.local"
 
 export PATH="${codespace_paths:+$codespace_paths:}${PATH:-}"
-unset codespace_paths codespace_platform codespace_inherited_paths
+unset codespace_paths codespace_platform
 unset -f add_path add_path_linux add_path_darwin export_linux export_darwin
 
 # trae

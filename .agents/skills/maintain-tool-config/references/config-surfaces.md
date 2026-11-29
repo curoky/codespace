@@ -5,10 +5,10 @@
 `platform/container/workspace/rootfs/home/x`，macOS home 指
 `platform/macos/rootfs/Users/x`。WSL 继承 Workspace，不另维护共享副本。
 工具环境共用 Workspace `rootfs/etc/profile.d/app.sh`；macOS home-links 将该 source 以
-`0644` 链接到 `.config/codespace/app.sh`。两端 `.zshrc` 都用 `--shell-init` 设置共享
-XDG/TMPDIR 并创建目录；macOS 随后初始化 Homebrew/Nix、提升受管 PATH。
-普通 profile 加载保留调用方的 XDG/TMPDIR，不创建目录、不重排已有 PATH，避免影响
-非交互进程与项目覆盖。
+`0644` 链接到 `.config/codespace/app.sh`。profile 只维护共享工具默认值与 PATH，不设置
+XDG/TMPDIR，不创建目录、不重排已有 PATH。两端 `.zshrc` 拥有整组 XDG/TMPDIR 设置与
+目录创建；macOS 另拥有 Homebrew/Nix 初始化。PATH 只补齐缺失的受管目录，保留继承的
+工具链路径顺序，不清空 PATH、收集第二份列表或增加 profile 运行模式。
 相同路径/值用通用 `add_path`/`export`，仅平台专属项用带后缀的函数；保留原有工具分组，
 共享 PATH 次序统一，不把容器路径带到 macOS。
 

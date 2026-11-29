@@ -242,7 +242,7 @@ file_mode() {
 
 @test "user-local shell paths match maintenance outputs" {
   local zshrc="$MACOS_HOME/.zshrc"
-  grep -Fqx 'source "$HOME/.config/codespace/app.sh" --shell-init' "$zshrc"
-  run grep -E '^export (CARGO_HOME|RUSTUP_HOME|JAVA_HOME|UV_|NPM_CONFIG_CACHE|TRAE|HOMEBREW_|XDG_|TMPDIR)' "$zshrc"
+  grep -Fqx 'source "$HOME/.config/codespace/app.sh"' "$zshrc"
+  run grep -E '^export (CARGO_HOME|RUSTUP_HOME|JAVA_HOME|UV_|NPM_CONFIG_CACHE|TRAE|HOMEBREW_)' "$zshrc"
   [ "$status" -eq 1 ]
 }
