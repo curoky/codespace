@@ -107,6 +107,8 @@ file_mode() {
     .config/zsh/git.zsh \
     .config/atuin/config.toml \
     .config/bat/config \
+    .config/ruff/ruff.toml \
+    .config/mypy/config \
     .config/nixpkgs/config.nix \
     .config/starship.toml \
     .config/tmux/tmux.conf \

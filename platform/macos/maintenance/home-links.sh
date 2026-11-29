@@ -57,6 +57,8 @@ link_home_path "$workspace_home" ".ssh/workspace_login_key_ed25519" \
 link_home_path "$macos_home" ".ssh/codespace/known_hosts/codespace"
 
 link_home_path "$macos_home" ".zshrc"
+link_home_path "$workspace_home" ".config/ruff/ruff.toml"
+link_home_path "$workspace_home" ".config/mypy/config"
 link_home_path "$workspace_home" ".config/zsh/aliases.zsh"
 link_home_path "$workspace_home" ".config/zsh/functions.zsh"
 link_home_path "$workspace_home" ".config/zsh/git.zsh"

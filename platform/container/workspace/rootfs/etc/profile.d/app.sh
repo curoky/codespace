@@ -21,6 +21,8 @@ codespace_add_path "$CARGO_HOME/bin"
 codespace_add_path "$HOME/.local/opt/rust/cargo/bin"
 
 # python
+export RUFF_CACHE_DIR="$HOME/.cache/ruff"
+export MYPY_CACHE_DIR="$HOME/.cache/mypy"
 export UV_TOOL_DIR="$HOME/.local/opt/uv/tools"
 export UV_TOOL_BIN_DIR="$HOME/.local/opt/uv/bin"
 export UV_PYTHON_INSTALL_DIR="$HOME/.local/opt/uv/python"
