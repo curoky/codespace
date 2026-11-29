@@ -30,8 +30,8 @@ trust_level = "trusted"
 
 [desktop]
 followUpQueueMode = "steer"
-conversationDetailMode = "STEPS_PROSE"
-keepRemoteControlAwakeWhilePluggedIn = true
+conversationDetailMode = "STEPS_COMMANDS"
+keepRemoteControlAwakeWhilePluggedIn = false
 appearanceLightCodeThemeId = "solarized"
 selected-avatar-id = "codex"
 
