@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 // Build from repository root: task gemini-quota:build
-// Open dist/Gemini Quota.app again to show its controls or restore a hidden panel.
+// Open /Applications/Gemini Quota.app again to show its controls or restore a hidden panel.
 // Requires ~/.local/bin/agy, authenticated once in its own terminal UI.
 // CLI contract: https://antigravity.google/docs/cli/commands/usage
 // Typography references: https://github.com/steipete/CodexBar and https://github.com/exelban/stats

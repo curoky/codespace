@@ -14,8 +14,8 @@ macOS 透明置顶浮窗，显示 Gemini 周额度、5 小时额度及重置倒�
 
 ## Build & Validation
 
-从仓库根运行 `task gemini-quota:build`，编译并签名到 `dist/Gemini Quota.app`；
-再次构建会覆盖该产物。双击应用启动，无菜单栏和 Dock 图标。
+从仓库根运行 `task gemini-quota:build`，构建并更新 `/Applications/Gemini Quota.app`。
+签名验证通过后才替换同标识的旧应用。双击应用启动，无菜单栏和 Dock 图标。
 
 应用改动需验证原生构建、无 Shell PATH 的启动、直接拖动、重复打开菜单与恢复浮窗及查询中 Quit；
 查询逻辑覆盖失败与取消，布局覆盖满额数字、长倒计时和浅深背景。纯文档修改遵循上层检查要求。
