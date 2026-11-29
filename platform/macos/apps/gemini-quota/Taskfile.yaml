@@ -1,0 +1,19 @@
+version: '3'
+
+tasks:
+  build:
+    desc: 构建 Gemini 额度菜单栏应用
+    platforms: [darwin]
+    vars:
+      APP: '{{.ROOT_DIR}}/dist/Gemini Quota.app'
+      NATIVE_ARCH:
+        sh: uname -m
+    cmds:
+      - mkdir -p "{{.APP}}/Contents/MacOS"
+      - >-
+        xcrun swiftc -O -target {{.NATIVE_ARCH}}-apple-macos15.0
+        -swift-version 6 -strict-concurrency=complete -warnings-as-errors
+        gemini-quota.swift -o "{{.APP}}/Contents/MacOS/gemini-quota"
+      - cp Info.plist "{{.APP}}/Contents/Info.plist"
+      - plutil -lint "{{.APP}}/Contents/Info.plist"
+      - codesign --force --sign - "{{.APP}}"
