@@ -47,7 +47,11 @@ class FrozenModel(BaseModel):
 
 
 class ContainerLayer(FrozenModel):
-    """One configuration override; null inherits and empty collections replace."""
+    """Nullable overrides with key-merged environment and source/target-merged volumes.
+
+    Null inherits. Other fields replace, including empty collections; empty volumes
+    clear inherited mounts, while an empty environment preserves inherited keys.
+    """
 
     image: NonBlankString | None = None
     platform: ImagePlatform | None = None

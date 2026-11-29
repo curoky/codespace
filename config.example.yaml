@@ -1,4 +1,7 @@
 # Private Codespace control-plane configuration.
+# container 覆盖顺序：Project 为 project_defaults -> Host -> Project；Service 为 Host -> Service。
+# null 继承；除 environment/volumes 外，字段整项替换，空集合可清空继承项。
+# schema 与特殊合并规则见 src/codespace/config.py；示例不是实际部署状态的来源。
 hosts:
   cpu1:
     container:
@@ -44,6 +47,7 @@ project_defaults:
     network_mode: bridge
     privileged: true
     restart: unless-stopped
+    # 按 key 合并；environment: {} 保留继承值，不用于清空环境。
     environment:
       PATH: /opt/bm/bin:/opt/bm/profile/s6/bin:/opt/bm/profile/s6/libexec:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
     secrets:
@@ -53,6 +57,8 @@ project_defaults:
     pids_limit: -1
     ulimits:
       memlock: {soft: -1, hard: -1}
+    # 同 source 或 target 的条目替换，否则追加；volumes: [] 清空继承挂载。
+    # ${RESOURCE_DATA} 由控制面解析为该 Host 上此实例的受管 data root。
     volumes:
       - codespace-resource:/opt/resource:ro
       - ${RESOURCE_DATA}/workspace:/workspace.enc
