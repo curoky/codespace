@@ -30,6 +30,9 @@ stage 和装配细节，Go executable 共用本目录 module，在构建期编�
   binding 对应运行用户；installer 位于 Node/Java 根，不混入 payload runtime。
 - root service 只用 root-owned 命令路径；用户 `x` 的挂载身份与 Host 一致，s6 用户服务
   显式设置 HOME。用户软件/cache 与系统内容分离。
+- Runtime 装配用 `COPY --chown` 设置 home/payload 归属，系统 rootfs 保持 root-owned；
+  保留 `COPY --link` 的独立 payload 缓存，全部复制后统一配置系统与生成 s6，不递归
+  改写已复制的 SDK。
 - Workspace、加密数据与 Podman 挂载根只初始化，不递归 chown、迁移或清理已有数据；
   home-init 的递归归属调整仅限声明的 IDE 目录。
 - Shell 保持原生启动规则，环境集中于 [app.sh](rootfs/etc/profile.d/app.sh)；首次加载
