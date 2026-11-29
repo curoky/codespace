@@ -64,11 +64,22 @@ teardown() {
     <(sed -n '/^生成提交内容/,$p' "$trae")
 }
 
-@test "Workspace packages complete skills and relative Trae links" {
+@test "Workspace packages complete skills and relative agent links" {
   local skill editor language rule
-  for skill in git-commit-message project-setup refactor rewrite-git-history; do
+  for skill in debug-github git-commit-message manage-services project-setup refactor rewrite-git-history use-secrets; do
     [ -f "$WORKSPACE_HOME/.codex/skills/$skill/SKILL.md" ]
     grep -Eq "^name: \"?$skill\"?$" "$WORKSPACE_HOME/.codex/skills/$skill/SKILL.md"
+    grep -Eq '^description: .+' "$WORKSPACE_HOME/.codex/skills/$skill/SKILL.md"
+  done
+  [ "$(readlink "$WORKSPACE_HOME/.gemini/config/AGENTS.md")" = "../../.codex/AGENTS.md" ]
+  [ "$WORKSPACE_HOME/.gemini/config/AGENTS.md" -ef "$WORKSPACE_HOME/.codex/AGENTS.md" ]
+  for skill in debug-github git-commit-message manage-services project-setup refactor rewrite-git-history use-secrets; do
+    [ "$(readlink "$WORKSPACE_HOME/.gemini/config/skills/$skill")" = "../../../.codex/skills/$skill" ]
+    [ "$WORKSPACE_HOME/.gemini/config/skills/$skill" -ef "$WORKSPACE_HOME/.codex/skills/$skill" ]
+  done
+  for language in js python go cpp swift bash; do
+    [ -f "$WORKSPACE_HOME/.gemini/config/skills/refactor/languages/$language.md" ]
+    [ -f "$WORKSPACE_HOME/.gemini/config/skills/project-setup/../refactor/languages/$language.md" ]
   done
   for editor in .trae .trae-cn; do
     for skill in project-setup refactor; do
@@ -94,9 +105,16 @@ teardown() {
   [ "$status" -eq 0 ]
 
   local skill editor rule language
+  [ -L "$HOME/.gemini/config/AGENTS.md" ]
+  [ "$HOME/.gemini/config/AGENTS.md" -ef "$MACOS_DIR/rootfs/Users/x/.codex/AGENTS.md" ]
   for skill in git-commit-message project-setup refactor rewrite-git-history; do
     [ -L "$HOME/.codex/skills/$skill" ]
     [ "$HOME/.codex/skills/$skill" -ef "$WORKSPACE_HOME/.codex/skills/$skill" ]
+    [ -L "$HOME/.gemini/config/skills/$skill" ]
+    [ "$HOME/.gemini/config/skills/$skill" -ef "$WORKSPACE_HOME/.codex/skills/$skill" ]
+  done
+  for language in js python go cpp swift bash; do
+    [ -f "$HOME/.gemini/config/skills/project-setup/../refactor/languages/$language.md" ]
   done
   for editor in .trae .trae-cn; do
     for skill in project-setup refactor; do
@@ -113,9 +131,10 @@ teardown() {
       "$MACOS_DIR/rootfs/Users/x/.trae/user_rules/macos-environment.md" ]
     [ ! -e "$HOME/$editor/user_rules/container-environment.md" ]
   done
-  for editor in .codex .trae .trae-cn; do
+  for editor in .codex .gemini/config .trae .trae-cn; do
     [ ! -e "$HOME/$editor/skills/debug-github" ]
     [ ! -e "$HOME/$editor/skills/manage-services" ]
+    [ ! -e "$HOME/$editor/skills/use-secrets" ]
   done
   run "$HOME/.codex/skills/rewrite-git-history/scripts/rewrite_dates_in_clone.sh" --help
   [ "$status" -eq 0 ]
@@ -124,13 +143,16 @@ teardown() {
 
 @test "AI home links converge per entry and preserve unrelated assets" {
   local editor
-  for editor in .codex .trae .trae-cn; do
+  for editor in .codex .gemini/config .trae .trae-cn; do
     mkdir -p "$HOME/$editor/skills/.system" "$HOME/$editor/skills/user-installed" \
       "$HOME/$editor/skills/refactor"
     printf 'system\n' >"$HOME/$editor/skills/.system/keep"
     printf 'user\n' >"$HOME/$editor/skills/user-installed/keep"
     printf 'stale\n' >"$HOME/$editor/skills/refactor/stale"
   done
+  mkdir -p "$HOME/.gemini/config/rules"
+  printf '{}\n' >"$HOME/.gemini/config/mcp_config.json"
+  printf 'custom\n' >"$HOME/.gemini/config/rules/custom.md"
   for editor in .trae .trae-cn; do
     mkdir -p "$HOME/$editor/user_rules" "$HOME/$editor/rules"
     printf 'custom\n' >"$HOME/$editor/user_rules/custom.md"
@@ -141,12 +163,15 @@ teardown() {
   [ "$status" -eq 0 ]
   run "$MACOS_DIR/maintenance/home-links.sh"
   [ "$status" -eq 0 ]
-  for editor in .codex .trae .trae-cn; do
+  for editor in .codex .gemini/config .trae .trae-cn; do
     [ ! -L "$HOME/$editor/skills" ]
     [ "$(<"$HOME/$editor/skills/.system/keep")" = system ]
     [ "$(<"$HOME/$editor/skills/user-installed/keep")" = user ]
     [ ! -e "$HOME/$editor/skills/refactor/stale" ]
   done
+  [ ! -L "$HOME/.gemini/config" ]
+  [ "$(<"$HOME/.gemini/config/mcp_config.json")" = '{}' ]
+  [ "$(<"$HOME/.gemini/config/rules/custom.md")" = custom ]
   for editor in .trae .trae-cn; do
     [ ! -L "$HOME/$editor/user_rules" ]
     [ "$(<"$HOME/$editor/user_rules/custom.md")" = custom ]

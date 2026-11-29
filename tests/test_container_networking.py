@@ -90,10 +90,23 @@ def test_workspace_gh_login_defaults_to_public_read_token() -> None:
 def test_workspace_agents_share_codex_skills() -> None:
     home = _CONTAINER / "workspace/rootfs/home/x"
 
+    assert (home / ".gemini/config/AGENTS.md").readlink() == Path("../../.codex/AGENTS.md")
     for skill in ("debug-github", "manage-services"):
         target = f"../../.codex/skills/{skill}"
         assert (home / ".trae/skills" / skill).readlink() == Path(target)
         assert (home / ".trae-cn/skills" / skill).readlink() == Path(target)
+    for skill in (
+        "debug-github",
+        "git-commit-message",
+        "manage-services",
+        "project-setup",
+        "refactor",
+        "rewrite-git-history",
+        "use-secrets",
+    ):
+        assert (home / ".gemini/config/skills" / skill).readlink() == Path(
+            f"../../../.codex/skills/{skill}"
+        )
 
 
 def test_app_profile_prioritizes_managed_tools_and_preserves_inherited_environment(
