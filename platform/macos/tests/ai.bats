@@ -66,14 +66,14 @@ teardown() {
 
 @test "Workspace packages complete skills and relative agent links" {
   local skill editor language rule
-  for skill in debug-github git-commit-message manage-services project-setup refactor rewrite-git-history use-secrets; do
+  for skill in debug-github git-commit-message manage-services project-setup refactor rewrite-git-history use-secrets write-agents-md; do
     [ -f "$WORKSPACE_HOME/.codex/skills/$skill/SKILL.md" ]
     grep -Eq "^name: \"?$skill\"?$" "$WORKSPACE_HOME/.codex/skills/$skill/SKILL.md"
     grep -Eq '^description: .+' "$WORKSPACE_HOME/.codex/skills/$skill/SKILL.md"
   done
   [ "$(readlink "$WORKSPACE_HOME/.gemini/config/AGENTS.md")" = "../../.codex/AGENTS.md" ]
   [ "$WORKSPACE_HOME/.gemini/config/AGENTS.md" -ef "$WORKSPACE_HOME/.codex/AGENTS.md" ]
-  for skill in debug-github git-commit-message manage-services project-setup refactor rewrite-git-history use-secrets; do
+  for skill in debug-github git-commit-message manage-services project-setup refactor rewrite-git-history use-secrets write-agents-md; do
     [ "$(readlink "$WORKSPACE_HOME/.gemini/config/skills/$skill")" = "../../../.codex/skills/$skill" ]
     [ "$WORKSPACE_HOME/.gemini/config/skills/$skill" -ef "$WORKSPACE_HOME/.codex/skills/$skill" ]
   done
@@ -82,7 +82,7 @@ teardown() {
     [ -f "$WORKSPACE_HOME/.gemini/config/skills/project-setup/../refactor/languages/$language.md" ]
   done
   for editor in .trae .trae-cn; do
-    for skill in project-setup refactor; do
+    for skill in project-setup refactor write-agents-md; do
       [ "$(readlink "$WORKSPACE_HOME/$editor/skills/$skill")" = "../../.codex/skills/$skill" ]
       [ "$WORKSPACE_HOME/$editor/skills/$skill" -ef "$WORKSPACE_HOME/.codex/skills/$skill" ]
       for language in js python go cpp swift bash; do
@@ -107,7 +107,7 @@ teardown() {
   local skill editor rule language
   [ -L "$HOME/.gemini/config/AGENTS.md" ]
   [ "$HOME/.gemini/config/AGENTS.md" -ef "$MACOS_DIR/rootfs/Users/x/.codex/AGENTS.md" ]
-  for skill in git-commit-message project-setup refactor rewrite-git-history; do
+  for skill in git-commit-message project-setup refactor rewrite-git-history write-agents-md; do
     [ -L "$HOME/.codex/skills/$skill" ]
     [ "$HOME/.codex/skills/$skill" -ef "$WORKSPACE_HOME/.codex/skills/$skill" ]
     [ -L "$HOME/.gemini/config/skills/$skill" ]
@@ -117,7 +117,7 @@ teardown() {
     [ -f "$HOME/.gemini/config/skills/project-setup/../refactor/languages/$language.md" ]
   done
   for editor in .trae .trae-cn; do
-    for skill in project-setup refactor; do
+    for skill in project-setup refactor write-agents-md; do
       [ -L "$HOME/$editor/skills/$skill" ]
       [ "$HOME/$editor/skills/$skill" -ef "$WORKSPACE_HOME/.codex/skills/$skill" ]
       for language in js python go cpp swift bash; do

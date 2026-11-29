@@ -103,6 +103,7 @@ def test_workspace_agents_share_codex_skills() -> None:
         "refactor",
         "rewrite-git-history",
         "use-secrets",
+        "write-agents-md",
     ):
         assert (home / ".gemini/config/skills" / skill).readlink() == Path(
             f"../../../.codex/skills/{skill}"

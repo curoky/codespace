@@ -1,0 +1,4 @@
+interface:
+  display_name: "Write AGENTS.md"
+  short_description: "编写和维护分层 AGENTS.md，明确项目约定、流程与外部副作用"
+  default_prompt: "使用 $write-agents-md 根据当前项目编写或整理 AGENTS.md，按上下文复杂度决定是否拆分子目录文件和 DESIGN.md。"
