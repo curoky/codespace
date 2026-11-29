@@ -10,21 +10,6 @@ Linux 是唯一受管 remote Host；本机控制面通过 OpenSSH 管理 Host �
 - **Service** 是 Host 级单例，配置声明 image、placement 和 container inputs。
 - **WSL** 从 Workspace filesystem 派生本地 distribution，不属于受管 Host。
 
-## Context Index
-
-按任务加载；下层 `AGENTS.md` 继承本文件，只补充局部职责与约束。
-
-| 任务 | 先读 | 联动上下文 |
-| --- | --- | --- |
-| 控制面、Web、Runtime、Maintenance 或 CLI | [Control Plane](src/codespace/AGENTS.md) | 协议变化读 [Workspace Agent](platform/container/workspace/agent/AGENTS.md) |
-| Workspace image、Resource、rootfs 或 s6 | [Workspace Image](platform/container/workspace/AGENTS.md) | 对应 Agent/tool 的下层文档 |
-| Service image | [Service Images](platform/container/services/AGENTS.md) | 共享 s6 变化同时读 Workspace 文档 |
-| ASR | [ASR](platform/container/services/asr/AGENTS.md) | 部署读 [Deployment](platform/container/services/asr/deployment/AGENTS.md)；语料与评分读 [Regression](platform/container/services/asr/regression/AGENTS.md) |
-| Framework image | [Framework Images](platform/container/frameworks/AGENTS.md) | 对应 combo 的 Dockerfile/build script |
-| macOS 环境、dotfiles 或 client SSH | [macOS Platform](platform/macos/AGENTS.md) | 共享 home 变化同时读 Workspace 文档 |
-| WSL build、boot 或 Windows wiring | [WSL Platform](platform/wsl/AGENTS.md) | filesystem/s6 变化同时读 Workspace 文档 |
-| Codex LLMBox | [Codex LLMBox](platform/container/workspace/tools/codex-llmbox/AGENTS.md) | rootfs/custom-job 由 Workspace 文档说明 |
-
 ## Key Contracts
 
 - 配置表达 desired state，Podman labels/inspect 表达 actual state；不以当前配置补齐
@@ -53,14 +38,25 @@ Linux 是唯一受管 remote Host；本机控制面通过 OpenSSH 管理 Host �
 
 ### Documentation
 
-- 根文档维护共享约定与跨模块索引；模块用 `Scope`，按需依次补充 `Context Index`、
-  `Contracts`、`Architecture`、`Main Flows`、`Runtime I/O`、`Pitfalls`、`Validation`。
-  不重复上层规则；本项目不新增 `DESIGN.md` 或 `README.md`，全局规则模板按用途组织。
+- 按 [write-agents-md](platform/container/workspace/rootfs/home/x/.codex/skills/write-agents-md/SKILL.md)
+  维护项目指南。根文件拥有目标、共享约定、主流程、架构与外部副作用；模块以 `Scope`
+  开头，只补充局部上下文，父模块提供阅读入口，不为每个目录建立文件。
+- 详细机制或设计取舍确需长篇说明时，按需拆到所属范围的 `DESIGN.md`，在 `AGENTS.md`
+  保留关键约束、摘要及阅读时机；不新增 `README.md`。分发的用户级规则按用途组织，
+  不套用项目结构；共享正文变化同步对应平台与工具。
 - 普通 case 以代码、schema、manifest、测试和 [Taskfile.yaml](Taskfile.yaml) 为准，引用
   路径定位，不复制版本、端口、目录树或逐步实现。行为变化同步最近文档；重写保留或明确
   迁移有效约束，实现与约束冲突先核对。陷阱保留原因、影响与处理方式，限制解除后删除。
 - 不记录改造计划；测量/基线作为带日期和口径的数据产物，不代替当前验证。测试不能代替
   约束原因，注释只解释代码无法表达的约束或外部兼容原因。Shell 用 `#!/usr/bin/env bash`。
+
+### Validation
+
+- 文档/非行为变化运行 `task check`，行为变化运行 `task check:full`；范围以 Taskfile 为准。
+  小风险改动只做相关必要检查。用户排除某模块时执行其余检查，不运行包含它的聚合任务。
+- Go lint 共用系统临时目录的进程锁，并行调用等待锁后串行执行，避免默认锁等待超时。
+- artifact 行为变化追加所属文档的构建/export/平台验证，通用检查不能替代。容器构建和
+  运行用 `/opt/podman/bin/podman`，context 为 repository root。
 
 ## Main Flows
 
@@ -80,17 +76,35 @@ flowchart LR
 平台独立构建 artifact：Workspace 提供基础 filesystem/runtime/Agent/s6，Resource 提供
 可选工具，Service/Framework 拥有自身环境，WSL 继承 filesystem 后叠加本地 boot 合同。
 
-## Runtime I/O
+## Architecture
 
-[控制面](src/codespace/AGENTS.md) 读本机配置/OpenSSH，写动态 SSH route，通过 SSH/Podman
-修改 Host container、secret、volume 与受管 data，并访问 GitHub/GitLab 管理 deploy key。
-[macOS maintenance](platform/macos/AGENTS.md) 安装或清理声明的软件、替换 home 目标，
-按显式操作改变 LaunchAgent/默认应用；专用工具的完整 I/O 与失败状态见对应模块文档。
+控制面管理部署与连接，container artifact 提供运行环境；macOS 维护本机 client，WSL
+消费 Workspace filesystem。下层文档继承共享约定，按任务加载局部上下文。
 
-## Validation
+| 路径 / 入口 | 职责与阅读时机 | 联动上下文 |
+| --- | --- | --- |
+| [src/codespace](src/codespace/AGENTS.md) | CLI、Web、domain、runtime 与 Host maintenance | Agent 协议变化读 [Workspace Agent](platform/container/workspace/agent/AGENTS.md) |
+| [platform/container/workspace](platform/container/workspace/AGENTS.md) | Workspace/Resource image、rootfs、s6、Agent 与独立工具 | 工具指南由模块索引；共享 filesystem/s6 变化联动 Service/WSL |
+| [platform/container/services](platform/container/services/AGENTS.md) | Host singleton image、共享 s6 与各 leaf runtime | 共享 s6 变化同时读 Workspace 文档 |
+| [ASR](platform/container/services/asr/AGENTS.md) | Scheduler、Models、Client 的独立语音处理链 | 部署与回归分别读该模块的下层指南 |
+| [platform/container/frameworks](platform/container/frameworks/AGENTS.md) | 按 combo 构建 compute stack | 对应 framework 的 Dockerfile/build script |
+| [platform/macos](platform/macos/AGENTS.md) | 本机软件、dotfiles、后台服务与 client SSH | 共享 home 变化同时读 Workspace 文档 |
+| [platform/wsl](platform/wsl/AGENTS.md) | flat rootfs build/export、WSL boot 与 Windows wiring | filesystem/s6 变化同时读 Workspace 文档 |
+| [tests](tests/) / [Taskfile.yaml](Taskfile.yaml) | 控制面及 artifact 回归、统一检查入口 | Go、macOS 与 ASR 的局部验证由模块拥有 |
+| [scripts](scripts/) / [.github/workflows](.github/workflows/) | 本机启动、CI 检查与 artifact 发布 | 发布输入及平台验证要求见所属模块 |
+| [.agents/skills](.agents/skills/) | 本项目 macOS 维护与 ASR 实测工作流 | 通用用户 skills 的来源见 Workspace 文档 |
 
-- 文档/非行为变化运行 `task check`，行为变化运行 `task check:full`；范围以 Taskfile 为准。
-  小风险改动只做相关必要检查。用户排除某模块时执行其余检查，不运行包含它的聚合任务。
-- Go lint 共用系统临时目录的进程锁，并行调用等待锁后串行执行，避免默认锁等待超时。
-- artifact 行为变化追加所属文档的构建/export/平台验证，通用检查不能替代。容器构建和
-  运行用 `/opt/podman/bin/podman`，context 为 repository root。
+## External Interactions & Side Effects
+
+- **Client/Host 管理**：控制面读本机配置、csecret 与 OpenSSH，写动态 SSH route；通过
+  SSH/Podman 修改 Host container、secret、volume 与受管 data，访问 GitHub/GitLab
+  注册或撤销 deploy key。普通 remove 保留 data；显式 purge/prune 的边界由控制面拥有。
+- **macOS 维护**：从声明上游下载软件，安装或清理软件及 home 目标，按显式操作改变
+  LaunchAgent/默认应用；替换可覆盖原目标内容，完整读写范围与失败状态见 macOS 文档。
+- **Artifact 与运行期**：构建访问配方声明的 registry/软件源，写本地 image/cache；
+  发布工作流写 registry。Workspace 启动读取 secret、初始化容器内配置与用户环境，
+  Agent checkout 访问 repository；Service 的数据/网络边界由 leaf 拥有，support 的
+  定时任务通过 Host socket 拉取和清理 Host 镜像。
+- **ASR 与 WSL**：ASR 上传音频并发布结果，模型下载与语料回归有各自持久目录；WSL
+  export 写本机归档，显式导入、boot 和 keep-alive 分别改变 distribution 与 Windows 状态。
+  这些操作的临时清理、覆盖和部分失败语义由对应模块说明，不视为整套事务。
