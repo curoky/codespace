@@ -5,9 +5,8 @@
 [manifest.yaml](manifest.yaml) 拥有真实语料来源/revision/checksum/转换/reference/Recipe；
 audio 是可重建、不入 Git 的 cache，results 是 committed baseline，
 [metrics.json](metrics.json) 由 evaluate 生成，[provenance.json](provenance.json) 记录来源。
-准备、执行、评分分别见 [prepare.py](prepare.py)、[run.py](run.py)、[evaluate.py](evaluate.py)。
 
-## Contracts
+## Key Contracts
 
 - reference 口径以 manifest 为准，区分 audio-verbatim 与原文底本；narration 无 gold
   speaker timing，不统计 speaker 指标。meeting 使用官方 TextGrid 正文与固定
@@ -23,7 +22,15 @@ audio 是可重建、不入 Git 的 cache，results 是 committed baseline，
 - 不手工编辑 results/metrics 或用模拟响应证明质量；全场景结构/质量审查后才替换基线并
   更新 provenance，实验日志在仓库外。一轮实测不证明稳定性/当前代码，优化需重复实测。
 
-## Runtime I/O
+## Main Flows
+
+[prepare.py](prepare.py) 根据 manifest 准备 cache，`--check` 只检查已有 cache。
+按 [Deployment](../deployment/AGENTS.md) 部署匹配场景并确认 ready 后，显式执行
+[run.py](run.py) 的 `--scenario`/`--server`，由 [evaluate.py](evaluate.py) 评分并展示指标。
+逐场景切换完成全量基线，revision/参数/trace/准备耗时保留在 results 中；审查后更新
+provenance。下载、上传和结果覆盖都是显式操作，不用于文档检查。
+
+## External Interactions & Side Effects
 
 - **Reads**：prepare 读 manifest/已有 audio，run 读场景 cache/选择，evaluate 读 manifest、
   reference/results，不用历史 metrics 评分。
@@ -36,9 +43,3 @@ audio 是可重建、不入 Git 的 cache，results 是 committed baseline，
 - **Results & Failure**：prepare 校验后才替换 audio，下载目录退出清理，转换失败/中断可
   遗留同级 `.partial`，下次准备清理候选。run 非整批事务，失败可留下新旧混合结果；
   evaluate 无自动回滚，不能把部分产物当完整基线。
-
-## Validation
-
-prepare 的 `--check` 只查已有 cache；实际回归先部署匹配场景并确认 ready，再执行 run
-的 `--scenario`/`--server`，evaluate 展示指标。逐场景切换完成全量基线，revision/参数/
-trace/准备耗时保留在 results 中。下载、上传和结果覆盖都是显式操作，不用于文档检查。

@@ -6,7 +6,7 @@
 [维护 Skill](../../.agents/skills/manage-macos-environment/SKILL.md) 根据 actual state
 选择独立脚本，不使用统一 installer，不创建 Podman machine 或构建 Workspace image。
 
-## Contracts
+## Key Contracts
 
 - [maintenance](maintenance/) 脚本各自完成一个可重复操作，不调用/source 同目录其他脚本
   或扫描未声明路径，依赖缺失直接失败；顺序由维护 Skill 拥有。
@@ -32,7 +32,45 @@
   `username/password/encryption-key`，前两个 `/` 分隔字段，其余内容属于 key；密码与 key
   仅通过 Atuin 原生环境变量传入。账户登录独立于 daemon 安装，不在默认全量维护中执行。
 
-## Runtime I/O
+### Platform Constraints
+
+LLVM 最新官方 release 缺 arm64 artifact 时保留锁定版本，不换来源/自行构建；Snipaste
+`last_save_folder` 缺原生 tilde 支持证明，launchd 不展开变量，均保留绝对路径，不加 wrapper。
+Bundle cask list 只给短名，第三方 cask 声明 tap，跳过安装时也须应用 tap 的 `trusted.casks`。
+binman macOS GnuPG 的 locale/libiconv 构建缺陷导致 UTF-8/US-ASCII 启动警告，
+可能错误编码非 ASCII 文件名；secret 原始字节不变。由上游 artifact 修复，应用不
+过滤 stderr；更新后重跑 `task csecret:test`。
+
+### Validation
+
+[bats tests](tests/) 隔离 HOME 检查操作/权限/SSH，不代替原生 macOS 验证；plist 用
+`plutil -lint`，Swift 变化验证对应脚本。原生安装入口见
+[check-macos](../../.github/workflows/check-macos.yaml)，先发布 helper 避免旧产物，CI 不装
+GUI cask/改默认应用。隔离 HOME 验证须显式设置工具 PATH 并检查 binding；macOS-only
+变化不构建 Workspace，共享输入按根索引联动，不为文档检查执行安装。
+AI 检查同时验证共享正文、引用完整性及未受管目录保留；历史重写 helper 的 smoke test
+需 GNU `date`，原生完整安装后使用 binman 提供的命令再次验证。
+
+## Main Flows
+
+维护 Skill 对照声明与 actual state 选择独立操作，maintenance 脚本准备软件或 home
+输入，再发布到当前用户环境。LaunchAgent、默认应用和账户登录分别显式执行；工具安装
+成功不自动代表 daemon 已启用或认证完成。
+
+## Architecture
+
+| 路径 / 入口 | 职责与阅读时机 |
+| --- | --- |
+| [Brewfile](Brewfile) / [binman.yaml](binman.yaml) | 原生 package manager 与 standalone 软件声明 |
+| [maintenance](maintenance/) | runtime/CLI、home、daemon 与默认应用的独立操作，顺序由维护 Skill 拥有 |
+| [rootfs/Users/x](rootfs/Users/x/) | macOS 专属 home source、编辑器配置和用户规则；与 Workspace 共享 source 共同装配 |
+| [scripts](scripts/) / [tests](tests/) | 平台辅助程序与隔离 HOME 的行为验证 |
+
+共享 CLI helper 的安装/binding 变化同时读 [node-tool](../container/workspace/tools/node-tool/AGENTS.md)
+和 [java-tool](../container/workspace/tools/java-tool/AGENTS.md)；
+[Workspace](../container/workspace/AGENTS.md) 拥有通用 home rules/skills，控制面拥有动态 SSH route。
+
+## External Interactions & Side Effects
 
 - **Reads**：读取 manifests、脚本参数、macOS/shared rootfs 与已安装状态；source 从
   仓库定位，目标从当前 `$HOME` 派生。
@@ -50,22 +88,3 @@
 - **Results & Failure**：无整套事务/自动 rollback；archive 准备失败保留旧安装，发布或
   manager/home 配置失败可留下部分新状态。临时清理由对应脚本拥有，下载/link 成功不代表
   runtime/service 可用。维护只改变声明状态，不扩展到无关用户或 home 路径。
-
-## Pitfalls
-
-LLVM 最新官方 release 缺 arm64 artifact 时保留锁定版本，不换来源/自行构建；Snipaste
-`last_save_folder` 缺原生 tilde 支持证明，launchd 不展开变量，均保留绝对路径，不加 wrapper。
-Bundle cask list 只给短名，第三方 cask 声明 tap，跳过安装时也须应用 tap 的 `trusted.casks`。
-binman macOS GnuPG 的 locale/libiconv 构建缺陷导致 UTF-8/US-ASCII 启动警告，
-可能错误编码非 ASCII 文件名；secret 原始字节不变。由上游 artifact 修复，应用不
-过滤 stderr；更新后重跑 `task csecret:test`。
-
-## Validation
-
-[bats tests](tests/) 隔离 HOME 检查操作/权限/SSH，不代替原生 macOS 验证；plist 用
-`plutil -lint`，Swift 变化验证对应脚本。原生安装入口见
-[check-macos](../../.github/workflows/check-macos.yaml)，先发布 helper 避免旧产物，CI 不装
-GUI cask/改默认应用。隔离 HOME 验证须显式设置工具 PATH 并检查 binding；macOS-only
-变化不构建 Workspace，共享输入按根索引联动，不为文档检查执行安装。
-AI 检查同时验证共享正文、引用完整性及未受管目录保留；历史重写 helper 的 smoke test
-需 GNU `date`，原生完整安装后使用 binman 提供的命令再次验证。
