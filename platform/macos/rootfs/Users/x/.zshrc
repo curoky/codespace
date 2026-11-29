@@ -16,7 +16,7 @@ mkdir -p \
   "$TMPDIR" \
   "$ZSH_CACHE_DIR"
 
-export KRB5CCNAME="/tmp/krb5_ccache"
+export KRB5CCNAME="FILE:/tmp/krb5_ccache"
 export NPM_CONFIG_CACHE="$XDG_CACHE_HOME/npm"
 export RUFF_CACHE_DIR="$XDG_CACHE_HOME/ruff"
 export MYPY_CACHE_DIR="$XDG_CACHE_HOME/mypy"
@@ -32,6 +32,14 @@ export UV_PYTHON_BIN_DIR="$HOME/.local/opt/uv/bin"
 export JAVA_HOME="$HOME/.local/opt/java/openjdk27"
 export CARGO_HOME="$HOME/.cargo"
 export RUSTUP_HOME="$HOME/.local/opt/rust/rustup"
+export TRAECLI_TRACE_ENABLED=false
+export TRAECLI_TRACE_INGEST_ENDPOINT="http://127.0.0.1:1"
+export TRAECLI_METRICS_ENDPOINT="http://127.0.0.1:1"
+export TRAECLI_FILE_LOG_ENDPOINT="http://127.0.0.1:1"
+export TRAE_ACTIVE_FEEDBACK_REPORT_ENDPOINT="http://127.0.0.1:1"
+export TRAEX_FEEDBACK_UPLOAD_BASE_URL="http://127.0.0.1:1"
+export TRAECLI_FEEDBACK_UPLOAD_BASE_URL="http://127.0.0.1:1"
+export TRAE_SEED_SUPER_RELAY_ENABLED=true
 
 eval "$(/opt/homebrew/bin/brew shellenv)"
 

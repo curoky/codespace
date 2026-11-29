@@ -36,6 +36,8 @@ stage 和装配细节，Go executable 共用本目录 module，在构建期编�
 - Shell 保持原生启动规则，环境集中于 [app.sh](rootfs/etc/profile.d/app.sh)；首次加载
   受管工具优先，重复加载不改变 PATH 优先级。非登录 Bash 继承环境或显式加载 profile，
   不增加 wrapper、BASH_ENV 或依赖主 runtime stage 的 OCI ENV。
+- 工具默认文件由 [home rootfs](rootfs/home/x/) 分发；s6 不自动加载 Shell profile，共享文件
+  由消费者直接读取，启动专属设置留在 definition。WSL 继承文件/profile，不依赖控制面注入环境。
 - GCC 由 Nix、LLVM 由 Resource 提供，不改变 Framework/CUDA 兼容组合；Go/LLVM 精确
   目录用 minor/major 相对链接保持入口稳定。rustup/SDK 与运行期 CARGO_HOME 分离，
   `~/.cargo` 保留用户 CLI/cache。
@@ -51,6 +53,9 @@ stage 和装配细节，Go executable 共用本目录 module，在构建期编�
 
 ### Pitfalls
 
+- Nix 的 `nix-path` 不展开 `~`，用户 rootfs 配置固定 `/home/x`；环境使用 `$HOME`。
+- Kerberos 使用 MIT 的 `default_ccache_name` 与 `FILE:` cache type；macOS Heimdal 的
+  key/发现路径不同，不共享同一份 Kerberos 文件。
 - Codex app-server 不接受 `-p`；Paseo 使用独立 `CODEX_HOME` 链接 LLMBox profile 与
   rules/skills，不继承 base config 或共享历史。`HOME` 不变，helper 复用原凭据。
 - LLMBox 启动初始化以安装密文为准，会覆盖本地 auth；重新 login 后须显式回存并同步
@@ -67,6 +72,8 @@ stage 和装配细节，Go executable 共用本目录 module，在构建期编�
 ### Validation
 
 artifact 行为变化构建 Dockerfile 的最终 `workspace` target，验证无 Resource 也能启动。
+工具文件/环境声明与原生解析见 [test_tool_config.py](../../../tests/test_tool_config.py)；
+fixture 不代替真实 Shell、服务或平台验证。
 Paseo 变化运行 [tests](../../../tests/test_workspace_paseo.py)，追加主 image 的原生模块、
 daemon/Web UI、s6 readiness 与 Codex 验证；fixture 不证明真实 LLMBox 模型权限。
 AI 分发与正文一致性由 `platform/macos/tests/ai.bats` 检查；历史重写 helper 依赖 GNU
@@ -89,7 +96,8 @@ Linux image 从源码构建，不依赖 helper tag。构建/发布入口见
 
 [Paseo](rootfs/home/x/.paseo/config.json) 由[默认 s6 service](rootfs/etc/s6/s6-rc.d/paseo/)
 在 LLMBox 初始化与 Workspace 挂载就绪后启动，从 csecret 读取 `paseo_password` 提供 daemon/Web UI。
-Dictation/Voice Mode 默认关闭，避免自动下载本地模型；以后在 Paseo 设置中按需开启。
+Dictation/Voice Mode 默认关闭，避免自动下载本地模型；设置由配置文件拥有，不导出为
+启动环境覆盖。以后在 Paseo 设置中按需开启；修改启动配置后按原生要求 reload/restart。
 手机直连 Host IP 的 publication 见[配置示例](../../../config.example.yaml)；仅限可信 LAN/VPN，
 公网须额外配置 HTTPS 与防火墙，不通过 SSH tunnel。其他服务仍默认监听 loopback。
 

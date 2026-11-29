@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/check-macos.yaml'
       - '.agents/skills/manage-macos-environment/**'
+      - '.agents/skills/maintain-tool-config/**'
       - 'platform/macos/**'
       - 'platform/container/workspace/rootfs/home/x/**'
       - 'platform/container/workspace/tools/node-tool/**'
@@ -12,6 +13,7 @@ on:
       - 'platform/container/workspace/go.mod'
       - 'platform/container/workspace/go.sum'
       - 'platform/container/workspace/Dockerfile'
+      - 'tests/test_tool_config.py'
   schedule:
     - cron: '0 4 * * 0'
   workflow_run:
@@ -128,6 +130,15 @@ jobs:
         if: github.event_name != 'pull_request'
         run: HOME="$CODESPACE_HOME" platform/macos/maintenance/atuin-daemon.sh
 
+      - name: Verify native tool configuration sources
+        if: github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export HOME="$CODESPACE_HOME"
+          export PATH="$HOME/.local/bin:$HOME/.local/opt/uv/bin:$HOME/.local/opt/node/nodejs26/bin:$HOME/.local/opt/go/go1.27/bin:$PATH"
+          uv run pytest tests/test_tool_config.py --no-cov -k 'macos or kerberos or declarations'
+
       - name: Verify native shell defaults
         if: github.event_name != 'pull_request'
         shell: bash
@@ -137,7 +148,11 @@ jobs:
             [[ "$(python --version)" == "Python 3.15.2" ]] &&
             [[ "$(python3 --version)" == "Python 3.15.2" ]] &&
             [[ "$(node --version)" == v26.13.1 ]] &&
+            [[ "$(npm config get cache)" == "$HOME/.cache/npm" ]] &&
+            [[ "$(npm config get prefix)" == "$HOME/.local" ]] &&
+            [[ "$(npm --userconfig /dev/null config get cache)" == "$HOME/.cache/npm" ]] &&
             [[ "$(go env GOVERSION)" == go1.27.4 ]] &&
+            [[ "$(go env GOPROXY)" == https://goproxy.cn,direct ]] &&
             [[ "$(rustup show active-toolchain)" == 1.100.0-aarch64-apple-darwin* ]] &&
             [[ "$(java -XshowSettings:properties -version 2>&1)" == *"java.version = 27.0.1.1"* ]] &&
             [[ "$(gcc -dumpfullversion)" == 16.2.0 ]] &&
@@ -173,6 +188,7 @@ jobs:
           test "$(python --version)" = 'Python 3.15.2'
           test "$(python3 --version)" = 'Python 3.15.2'
           node --version
+          test "$(env -u NPM_CONFIG_PREFIX -u npm_config_prefix npm config get prefix)" = "$HOME/.local"
           "$HOME/.local/opt/node/nodejs24/bin/node" --version
           node-tool --help
           prettier --version

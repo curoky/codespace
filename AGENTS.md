@@ -30,6 +30,11 @@ Linux 是唯一受管 remote Host；本机控制面通过 OpenSSH 管理 Host �
 - 自管 SDK/runtime 与语言 CLI 放在 `$HOME/.local/opt`，macOS/Workspace 相对布局一致；
   可移植 Node/Python CLI 与默认 runtime、binding、profile、editor 路径同步，Linux-only
   CLI 独立声明。Rust SDK 精确锁定，不用浮动 channel；用户数据/cache/manager 保持原生布局。
+- 工具默认配置按 [maintain-tool-config](.agents/skills/maintain-tool-config/SKILL.md) 维护：
+  已有环境默认值支持时补安全原生文件、同次同步对应项，不将文件设置反向导出。
+  s6/LaunchAgent 专属设置不额外补文件，已有必要或共享原生文件保留。凭据/本机状态
+  文件不链接回仓库或机械补齐；初始化用独立副本并保留用户内容。
+  Workspace/macOS 保持语义和相对布局一致，WSL 继承共享来源；仓库同步不代表运行期已应用。
 - 通用 AI 工作手册以 Workspace home rootfs 为共享来源，macOS 按声明条目链接；平台环境
   规则由对应平台拥有，依赖容器服务或 secret 的 skills 不跨平台分发。项目维护 skills
   留在 `.agents/skills/`，不作为用户级工作手册安装。两端 Codex 全局规则保持完整文件，
@@ -92,7 +97,7 @@ flowchart LR
 | [platform/wsl](platform/wsl/AGENTS.md) | flat rootfs build/export、WSL boot 与 Windows wiring | filesystem/s6 变化同时读 Workspace 文档 |
 | [tests](tests/) / [Taskfile.yaml](Taskfile.yaml) | 控制面及 artifact 回归、统一检查入口 | Go、macOS 与 ASR 的局部验证由模块拥有 |
 | [scripts](scripts/) / [.github/workflows](.github/workflows/) | 本机启动、CI 检查与 artifact 发布 | 发布输入及平台验证要求见所属模块 |
-| [.agents/skills](.agents/skills/) | 本项目 macOS 维护与 ASR 实测工作流 | 通用用户 skills 的来源见 Workspace 文档 |
+| [.agents/skills](.agents/skills/) | 本项目跨平台工具配置、macOS 维护与 ASR 实测工作流 | 通用用户 skills 的来源见 Workspace 文档 |
 
 ## External Interactions & Side Effects
 

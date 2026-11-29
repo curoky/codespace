@@ -44,8 +44,20 @@ copy_home_path() {
   printf 'installed %s\n' "$destination"
 }
 
+npm_user_config="$HOME/.npmrc"
+if [[ -L "$npm_user_config" || (-e "$npm_user_config" && ! -f "$npm_user_config") ]]; then
+  printf 'error: npm user config must be an independent regular file: %s\n' "$npm_user_config" >&2
+  exit 1
+fi
+
 install -d -m 0700 "$HOME/.ssh" "$HOME/.ssh/codespace" \
   "$HOME/.ssh/codespace/known_hosts" "$HOME/.ssh/codespace/workspaces"
+
+# npm login writes credentials here; seed defaults without replacing user state.
+if [[ ! -e "$npm_user_config" ]]; then
+  install -m 0600 "$workspace_home/.npmrc" "$npm_user_config"
+  printf 'installed %s\n' "$npm_user_config"
+fi
 
 link_home_path "$workspace_home" ".gitconfig"
 link_home_path "$workspace_home" ".gitignore_global"
@@ -57,6 +69,7 @@ link_home_path "$workspace_home" ".ssh/workspace_login_key_ed25519" \
 link_home_path "$macos_home" ".ssh/codespace/known_hosts/codespace"
 
 link_home_path "$macos_home" ".zshrc"
+link_home_path "$workspace_home" ".bazelrc"
 link_home_path "$workspace_home" ".config/ruff/ruff.toml"
 link_home_path "$workspace_home" ".config/mypy/config"
 link_home_path "$workspace_home" ".config/zsh/aliases.zsh"
@@ -65,6 +78,9 @@ link_home_path "$workspace_home" ".config/zsh/git.zsh"
 link_home_path "$workspace_home" ".config/atuin/config.toml"
 link_home_path "$workspace_home" ".config/bat/config"
 link_home_path "$workspace_home" ".config/nixpkgs/config.nix"
+link_home_path "$macos_home" ".config/nix/nix.conf"
+link_home_path "$macos_home" ".config/uv/uv.toml"
+link_home_path "$macos_home" "Library/Preferences/edu.mit.Kerberos"
 link_home_path "$workspace_home" ".config/starship.toml"
 link_home_path "$workspace_home" ".config/tmux/tmux.conf"
 link_home_path "$workspace_home" ".local/bin/eza-wrapper" ".local/bin/eza-wrapper" 0755

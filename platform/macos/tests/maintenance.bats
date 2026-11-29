@@ -102,6 +102,7 @@ file_mode() {
   for relative_path in \
     .gitconfig \
     .gitignore_global \
+    .bazelrc \
     .config/zsh/aliases.zsh \
     .config/zsh/functions.zsh \
     .config/zsh/git.zsh \
@@ -120,6 +121,9 @@ file_mode() {
 
   for relative_path in \
     .config/git/user.gitconfig \
+    .config/nix/nix.conf \
+    .config/uv/uv.toml \
+    Library/Preferences/edu.mit.Kerberos \
     .ssh/config \
     .ssh/codespace/config \
     .ssh/codespace/known_hosts/codespace \
@@ -147,11 +151,56 @@ file_mode() {
   done
 
   [ "$(file_mode "$HOME/.ssh/codespace")" = 700 ]
+  [ -f "$HOME/.npmrc" ]
+  [ ! -L "$HOME/.npmrc" ]
+  [ ! "$HOME/.npmrc" -ef "$WORKSPACE_HOME/.npmrc" ]
+  cmp "$HOME/.npmrc" "$WORKSPACE_HOME/.npmrc"
+  [ "$(file_mode "$HOME/.npmrc")" = 600 ]
+  [ ! -e "$HOME/Library/Application Support/go/env" ]
+  [ ! -L "$HOME/Library/Application Support/go/env" ]
   [ "$(file_mode "$WORKSPACE_HOME/.local/bin/eza-wrapper")" = 755 ]
   [ ! -e "$HOME/.local/bin/csecret" ]
   [ ! -L "$HOME/.local/bin/csecret" ]
   [ ! -e "$HOME/.local/opt/csecret" ]
   [ ! -e "$HOME/.config/csecret/key" ]
+}
+
+@test "home configuration preserves npm credentials and Go user state" {
+  printf 'prefix=${HOME}/custom\n//registry.example.invalid/:_authToken=fixture-token\n' >"$HOME/.npmrc"
+  chmod 0600 "$HOME/.npmrc"
+  cp "$HOME/.npmrc" "$TEST_ROOT/npmrc.expected"
+  local go_env="$HOME/Library/Application Support/go/env"
+  mkdir -p "$(dirname "$go_env")"
+  printf 'GOTOOLCHAIN=local\n' >"$go_env"
+  cp "$go_env" "$TEST_ROOT/go-env.expected"
+
+  local _
+  for _ in 1 2; do
+    run "$MACOS_DIR/maintenance/home-links.sh"
+    [ "$status" -eq 0 ]
+    [[ "$output" != *fixture-token* ]]
+    [ ! -L "$HOME/.npmrc" ]
+    cmp "$HOME/.npmrc" "$TEST_ROOT/npmrc.expected"
+    cmp "$go_env" "$TEST_ROOT/go-env.expected"
+  done
+}
+
+@test "home configuration rejects linked or non-file npm user config" {
+  cp "$WORKSPACE_HOME/.npmrc" "$TEST_ROOT/npmrc.target"
+  local target
+  for target in "$TEST_ROOT/npmrc.target" "$TEST_ROOT/missing"; do
+    ln -s "$target" "$HOME/.npmrc"
+    run "$MACOS_DIR/maintenance/home-links.sh"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *'npm user config must be an independent regular file'* ]]
+    [ -L "$HOME/.npmrc" ]
+    cmp "$TEST_ROOT/npmrc.target" "$WORKSPACE_HOME/.npmrc"
+    rm "$HOME/.npmrc"
+  done
+  mkdir "$HOME/.npmrc"
+  run "$MACOS_DIR/maintenance/home-links.sh"
+  [ "$status" -ne 0 ]
+  [ -d "$HOME/.npmrc" ]
 }
 
 @test "editor links converge independently" {

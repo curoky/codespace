@@ -6,6 +6,10 @@ description: 增量或全量安装并持续维护本项目的 macOS 开发环境
 # Maintain macOS Environment
 
 从仓库根目录执行，先读 `platform/macos/AGENTS.md`。
+工具配置或环境默认值变化时，同时按
+[maintain-tool-config](../maintain-tool-config/SKILL.md) 核对已有环境默认值的安全文件入口与
+跨平台同步，不把文件设置反向导出，凭据/本机状态文件和 LaunchAgent 专属设置不机械补齐；
+本 Skill 仍负责 macOS 安装和应用操作，不为配置修改执行无关的全量维护。
 
 ## Incremental Install
 

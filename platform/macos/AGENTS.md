@@ -20,6 +20,11 @@
 - [home-links](maintenance/home-links.sh) 将 [macOS source](rootfs/Users/x/) 与共享
   Workspace source 装配到 Home；source 文件默认 `0600`、可执行内容 `0755`，仅需独立
   inode/权限/运行期修改时 copy。静态 SSH material 来自声明，动态 route 属于控制面。
+- npm cache 与 Go proxy 仅由 [.zshrc](rootfs/Users/x/.zshrc) 提供默认值，GUI/LaunchAgent
+  不保证继承；Go 用户 env 文件不受管，保留 `go env -w`。`.npmrc` 仅缺失时安装独立
+  `0600` 副本，已有文件不覆盖、symlink/非文件直接失败，避免登录 token 写回仓库。
+  Atuin daemon 直接读取共享文件；Kerberos 使用 Apple Heimdal 的
+  `Library/Preferences/edu.mit.Kerberos`，不套用 Linux 路径/key。
 - AI 规则与容器保持一致结构并同步使用约定，不额外安装软件管理 Skill；LaunchAgent/
   默认应用是显式独立操作，不隐式启用可选 service。GNU GCC 用 Homebrew，用户 bin 提供
   无后缀链接，不替换 Apple compiler。
@@ -77,7 +82,7 @@ AI 检查同时验证共享正文、引用完整性及未受管目录保留；�
 - **Writes**：Homebrew 维护 `/opt/homebrew`/声明应用，standalone tools 写 `~/.local`，
   SDK/helper/CLI 写 `~/.local/opt`。Node tools 重建前删旧 root，自管 runtime 替换受管
   版本目录；home-links 递归删除声明目标后 link/copy，调整 source 权限、准备 SSH 目录，
-  清理脚本声明的旧管理 skill 目录，不保留目标中的用户改动。
+  清理脚本声明的旧管理 skill 目录；`.npmrc` 只初始化缺失文件，其余受管目标不保留用户改动。
 - **Network**：Homebrew/binman 从声明上游下载；bootstrap 用 GitHub raw source，SDK 用
   GitHub Releases/nodejs.org/go.dev/sh.rustup.rs，helper 用 ghcr.io/curoky/codespace，
   Python/Node CLI 用原生 PyPI/npm registry；完整目标以声明为准，不上传业务文件。

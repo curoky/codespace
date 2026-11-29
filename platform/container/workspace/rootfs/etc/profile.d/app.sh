@@ -83,7 +83,7 @@ codespace_add_path /opt/nvidia/nsight-systems-cli/2026.3.1/bin
 export LD_LIBRARY_PATH=/usr/local/cuda/lib64
 
 # kerberos
-export KRB5CCNAME=/opt/secret/krb5_ccache
+export KRB5CCNAME=FILE:/opt/secret/krb5_ccache
 
 # tmux
 export TMUX_CONF_LOCAL="$HOME/.config/tmux/tmux.conf.local"
@@ -100,4 +100,4 @@ export TRAECLI_FILE_LOG_ENDPOINT="http://127.0.0.1:1"
 export TRAE_ACTIVE_FEEDBACK_REPORT_ENDPOINT="http://127.0.0.1:1"
 export TRAEX_FEEDBACK_UPLOAD_BASE_URL="http://127.0.0.1:1"
 export TRAECLI_FEEDBACK_UPLOAD_BASE_URL="http://127.0.0.1:1"
-export SEED_SUPER_RELAY_ENABLED=1
+export TRAE_SEED_SUPER_RELAY_ENABLED=true

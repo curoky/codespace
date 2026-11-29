@@ -1,0 +1,2 @@
+[libdefaults]
+default_cc_name = FILE:/tmp/krb5_ccache
