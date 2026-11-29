@@ -17,3 +17,4 @@ test -x "$UV_PYTHON_BIN_DIR/python3.15"
 "$HOME/.local/bin/uv" tool install netron --python "$UV_PYTHON_BIN_DIR/python3.15" --upgrade
 "$HOME/.local/bin/uv" tool install mitmproxy --python "$UV_PYTHON_BIN_DIR/python3.15" --upgrade
 "$HOME/.local/bin/uv" tool install git-filter-repo --python "$UV_PYTHON_BIN_DIR/python3.15" --upgrade
+"$HOME/.local/bin/uv" tool install google-colab-cli==0.8.0 --python "$UV_PYTHON_BIN_DIR/python3.15" --upgrade

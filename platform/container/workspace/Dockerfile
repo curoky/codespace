@@ -110,6 +110,7 @@ RUN apt-get update -y \
   && uv tool install netron --python "$UV_PYTHON_BIN_DIR/python3.15" \
   && uv tool install mitmproxy --python "$UV_PYTHON_BIN_DIR/python3.15" \
   && uv tool install git-filter-repo --python "$UV_PYTHON_BIN_DIR/python3.15" \
+  && uv tool install google-colab-cli==0.8.0 --python "$UV_PYTHON_BIN_DIR/python3.15" \
   && uv tool install dool --python "$UV_PYTHON_BIN_DIR/python3.15"
 
 # ---------------------------------- Node.js ---------------------------------

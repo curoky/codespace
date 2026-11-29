@@ -34,7 +34,7 @@ teardown() {
   export UV_PYTHON_INSTALL_DIR="$TEST_ROOT/other-python" UV_PYTHON_BIN_DIR="$TEST_ROOT/other-python-bin"
   run "$MACOS_DIR/maintenance/python-tools.sh"
   [ "$status" -eq 0 ]
-  [ "$(<"$TEST_EVENTS")" = $'copyparty\nlicenseheaders\nnetron\nmitmproxy\ngit-filter-repo' ]
+  [ "$(<"$TEST_EVENTS")" = $'copyparty\nlicenseheaders\nnetron\nmitmproxy\ngit-filter-repo\ngoogle-colab-cli==0.8.0' ]
 }
 
 @test "Python tools can run repeatedly without cleaning unrelated tools or user data" {
@@ -44,7 +44,7 @@ teardown() {
   [ "$status" -eq 0 ]
   run "$MACOS_DIR/maintenance/python-tools.sh"
   [ "$status" -eq 0 ]
-  [ "$(wc -l <"$TEST_EVENTS" | tr -d ' ')" = 10 ]
+  [ "$(wc -l <"$TEST_EVENTS" | tr -d ' ')" = 12 ]
   [ -f "$HOME/.local/opt/uv/tools/custom/keep" ]
   [ -f "$HOME/.local/share/project/keep" ]
   [ -f "$UV_CACHE_DIR/keep" ]
@@ -65,8 +65,10 @@ teardown() {
 }
 
 @test "Python tools stop immediately when an installation fails" {
-  export TEST_FAIL_PACKAGE=netron
-  run "$MACOS_DIR/maintenance/python-tools.sh"
-  [ "$status" -eq 42 ]
-  [ "$(<"$TEST_EVENTS")" = $'copyparty\nlicenseheaders\nnetron' ]
+  for package in netron google-colab-cli==0.8.0; do
+    export TEST_FAIL_PACKAGE="$package"
+    run "$MACOS_DIR/maintenance/python-tools.sh"
+    [ "$status" -eq 42 ]
+    [ "$(tail -n 1 "$TEST_EVENTS")" = "$package" ]
+  done
 }

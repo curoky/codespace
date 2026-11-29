@@ -365,6 +365,7 @@ def test_workspace_keeps_required_python_and_bundles_python_tools() -> None:
         "netron",
         "mitmproxy",
         "git-filter-repo",
+        "google-colab-cli==0.8.0",
     }
     for tool in (*python_tools, "dool"):
         assert f'uv tool install {tool} --python "$UV_PYTHON_BIN_DIR/python3.15"' in dockerfile
@@ -927,11 +928,19 @@ def test_macos_python_configuration_uses_uv_managed_paths() -> None:
 def test_python_cli_ownership_is_aligned_without_package_manager_duplicates() -> None:
     workspace = _CONTAINER / "workspace"
     macos = _CONTAINER.parent / "macos"
-    portable_tools = {"copyparty", "licenseheaders", "netron", "mitmproxy", "git-filter-repo"}
+    portable_tools = {
+        "copyparty",
+        "licenseheaders",
+        "netron",
+        "mitmproxy",
+        "git-filter-repo",
+        "google-colab-cli",
+    }
     installer = (macos / "maintenance/python-tools.sh").read_text()
     for tool in portable_tools:
+        spec = "google-colab-cli==0.8.0" if tool == "google-colab-cli" else tool
         assert (
-            f'"$HOME/.local/bin/uv" tool install {tool} --python "$UV_PYTHON_BIN_DIR/python3.15"'
+            f'"$HOME/.local/bin/uv" tool install {spec} --python "$UV_PYTHON_BIN_DIR/python3.15"'
             in installer
         )
     assert installer.count(" tool install ") == len(portable_tools)
@@ -949,6 +958,15 @@ def test_python_cli_ownership_is_aligned_without_package_manager_duplicates() ->
         assert not (portable_tools | {"dool", "tensorboard"}) & packages
     brewfile = (macos / "Brewfile").read_text()
     assert not any(f'brew "{package}"' in brewfile for package in portable_tools)
+
+
+def test_colab_user_state_is_not_distributed() -> None:
+    for home in (
+        _CONTAINER / "workspace/rootfs/home/x",
+        _CONTAINER.parent / "macos/rootfs/Users/x",
+    ):
+        assert not (home / ".config/colab-cli").exists()
+        assert not (home / ".colab-cli-oauth-config.json").exists()
 
 
 def test_go_installations_and_editor_tools_use_the_home_local_sdk() -> None:
