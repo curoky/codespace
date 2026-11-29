@@ -40,8 +40,9 @@
   与 Homebrew/Nix 初始化由 `.zshrc` 完成；共享 profile 须保留 Workspace 普通用户读取权限。
 - GUI/LaunchAgent 不保证继承 Shell 环境，按原生方式发现文件；Atuin daemon 直接读共享配置。
   不强制 Go proxy 或接管用户 env 文件，保留 `go env -w`。
-- `.npmrc` 仅缺失时安装独立私有副本；保留已有文件，symlink/非文件直接失败，避免登录
-  token 写回仓库。其余工具映射与例外见 [Config Surfaces](../../.agents/skills/maintain-tool-config/references/config-surfaces.md)。
+- `.npmrc` 与 Antigravity CLI settings/shared config 仅缺失时安装独立私有副本；保留已有文件，
+  symlink/非文件直接失败，避免登录 token 或本机信任目录写回仓库。
+  其余工具映射与例外见 [Config Surfaces](../../.agents/skills/maintain-tool-config/references/config-surfaces.md)。
 
 ### Platform Constraints
 
@@ -81,6 +82,7 @@ AI 检查同时验证共享正文、引用完整性及未受管目录保留；�
 | [home-links.sh](maintenance/home-links.sh) / [app.sh](../container/workspace/rootfs/etc/profile.d/app.sh) | 本机装配声明与跨平台工具环境来源；默认值不在两端 Shell 重复维护 |
 | [rootfs/Users/x](rootfs/Users/x/) | macOS 专属 home source、编辑器配置和用户规则；与 Workspace 共享 source 共同装配 |
 | [scripts](scripts/) / [tests](tests/) | 平台辅助程序与隔离 HOME 的行为验证 |
+| [gemini-quota.swift](scripts/gemini-quota.swift) | 单文件透明条状置顶显示 Gemini 每周与 5h 已用额度及重置倒计时，采用英文短格式和系统字体，默认位于屏幕右上角；查询依赖已登录的 Antigravity CLI，启动方式见文件头 |
 
 共享 CLI helper 的安装/binding 变化同时读 [node-tool](../container/workspace/tools/node-tool/AGENTS.md)
 和 [java-tool](../container/workspace/tools/java-tool/AGENTS.md)；
@@ -93,7 +95,8 @@ AI 检查同时验证共享正文、引用完整性及未受管目录保留；�
 - **Writes**：Homebrew 维护 `/opt/homebrew`/声明应用，standalone tools 写 `~/.local`，
   SDK/helper/CLI 写 `~/.local/opt`。Node tools 重建前删旧 root，自管 runtime 替换受管
   版本目录；home-links 递归删除声明目标后 link/copy，调整 source 权限、准备 SSH 目录，
-  清理脚本声明的旧管理 skill 目录；`.npmrc` 只初始化缺失文件，其余受管目标不保留用户改动。
+  清理脚本声明的旧管理 skill 目录；`.npmrc` 与 Antigravity CLI settings/shared config 只初始化缺失
+  文件，其余受管目标不保留用户改动。
 - **Network**：Homebrew/binman 从声明上游下载；bootstrap 用 GitHub raw source，SDK 用
   GitHub Releases/nodejs.org/go.dev/sh.rustup.rs，helper 用 ghcr.io/curoky/codespace，
   Python/Node CLI 用原生 PyPI/npm registry，Antigravity binary 用 storage.googleapis.com；

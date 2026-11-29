@@ -41,6 +41,8 @@ rclone remotes、Paseo 结构化配置与共享 Atuin client 文件继续由原�
 | Starship format/module settings | `STARSHIP_CONFIG` 只选择文件，`STARSHIP_SHELL/SESSION_KEY` 属于运行状态，不表达这些设置 |
 | Vim、tmux options、Bazel JVM startup | 原生文件配置；`TMUX_CONF_LOCAL` 只选择文件，通用 Java 环境会影响所有 JVM，不等价 Bazel startup scope；macOS 分发共享 `.bazelrc` |
 | Codex / Trae model、permission、features、editor rules 等 | CLI `-c` 是显式覆盖，不存在可编造的 `CODEX_MODEL` 等通用环境 key；按当前 schema 保留文件。Trae telemetry 文件和多条 sink env 并非逐项等价，不能据此虚构文件字段 |
+| Antigravity CLI preferences | 共享 `.gemini/antigravity-cli/settings.json` 只包含可移植默认值；CLI 原生写回偏好与 `trustedWorkspaces`，macOS 仅缺失时初始化独立副本并保留已有文件，不链接回仓库；`--settings` 是会话覆盖，见 [官方说明](https://antigravity.google/docs/cli/settings) |
+| Antigravity shared customizations | 共享 `.gemini/config/config.json` 拥有插件启用默认值；CLI `plugin enable/disable` 写回用户文件，macOS 仅缺失时初始化独立副本；当前插件目录为 `.gemini/config/plugins/`，见 [官方说明](https://antigravity.google/docs/plugins?tab=cli#cli-filesystem-location)，不分发安装记录、项目状态或凭据 |
 | VS Code / Trae editor settings、keybindings、snippets，Warp、Snipaste、mpv | 原生 GUI/user 配置，Shell 变量不表达这些选项；editor 模板不是已生效的 runtime config |
 | SSH client/server、Nginx、sudo、sysctl、FUSE、cron | 专属文件/definition 合同；环境不能等价替代现有安全、连接、服务规则 |
 | Podman containers/storage/registries/policy/mounts | `CONTAINERS_*_CONF` 是 selector；`STORAGE_DRIVER` 会忽略文件中的 storage options，不能为补齐配置破坏 storage 合同 |

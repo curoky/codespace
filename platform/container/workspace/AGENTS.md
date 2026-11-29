@@ -41,6 +41,9 @@
   不增加 wrapper、BASH_ENV 或依赖主 runtime stage 的 OCI ENV。
 - 工具默认文件由 [home rootfs](rootfs/home/x/) 分发；s6 不自动加载 Shell profile，共享文件
   由消费者直接读取，启动专属设置留在 definition。WSL 继承文件/profile，不依赖控制面注入环境。
+- Antigravity CLI [settings](rootfs/home/x/.gemini/antigravity-cli/settings.json) 与
+  [shared config](rootfs/home/x/.gemini/config/config.json) 只声明可移植默认值；CLI 在容器内
+  写回偏好、信任目录与插件开关，本机状态不回存 rootfs。
 - GCC 由 Nix、LLVM 由 Resource 提供，不改变 Framework/CUDA 兼容组合；Go/LLVM 精确
   目录用 minor/major 相对链接保持入口稳定。rustup/SDK 与运行期 CARGO_HOME 分离，
   `~/.cargo` 保留用户 CLI/cache。

@@ -157,6 +157,13 @@ file_mode() {
   [ ! "$HOME/.npmrc" -ef "$WORKSPACE_HOME/.npmrc" ]
   cmp "$HOME/.npmrc" "$WORKSPACE_HOME/.npmrc"
   [ "$(file_mode "$HOME/.npmrc")" = 600 ]
+  for relative_path in .gemini/antigravity-cli/settings.json .gemini/config/config.json; do
+    [ -f "$HOME/$relative_path" ]
+    [ ! -L "$HOME/$relative_path" ]
+    [ ! "$HOME/$relative_path" -ef "$WORKSPACE_HOME/$relative_path" ]
+    cmp "$HOME/$relative_path" "$WORKSPACE_HOME/$relative_path"
+    [ "$(file_mode "$HOME/$relative_path")" = 600 ]
+  done
   [ ! -e "$HOME/Library/Application Support/go/env" ]
   [ ! -L "$HOME/Library/Application Support/go/env" ]
   [ "$(file_mode "$WORKSPACE_HOME/.local/bin/eza-wrapper")" = 755 ]
@@ -196,7 +203,8 @@ file_mode() {
     ln -s "$target" "$HOME/.npmrc"
     run "$MACOS_DIR/maintenance/home-links.sh"
     [ "$status" -ne 0 ]
-    [[ "$output" == *'npm user config must be an independent regular file'* ]]
+    [[ "$output" == *'user config must be an independent regular file'* ]]
+    [[ "$output" == *"$HOME/.npmrc"* ]]
     [ -L "$HOME/.npmrc" ]
     cmp "$TEST_ROOT/npmrc.target" "$WORKSPACE_HOME/.npmrc"
     rm "$HOME/.npmrc"
@@ -205,6 +213,59 @@ file_mode() {
   run "$MACOS_DIR/maintenance/home-links.sh"
   [ "$status" -ne 0 ]
   [ -d "$HOME/.npmrc" ]
+}
+
+@test "home configuration preserves Antigravity preferences and trusted workspaces" {
+  local settings="$HOME/.gemini/antigravity-cli/settings.json"
+  local config="$HOME/.gemini/config/config.json"
+  mkdir -p "$(dirname "$settings")"
+  mkdir -p "$(dirname "$config")"
+  printf '{"colorScheme":"dark","trustedWorkspaces":["/local/project"]}\n' >"$settings"
+  printf '{"plugins":{"swarm":{"enabled":false}}}\n' >"$config"
+  chmod 0600 "$settings"
+  chmod 0600 "$config"
+  cp "$settings" "$TEST_ROOT/settings.expected"
+  cp "$config" "$TEST_ROOT/config.expected"
+  cp "$WORKSPACE_HOME/.gemini/antigravity-cli/settings.json" "$TEST_ROOT/settings.source"
+  cp "$WORKSPACE_HOME/.gemini/config/config.json" "$TEST_ROOT/config.source"
+
+  local _
+  for _ in 1 2; do
+    run "$MACOS_DIR/maintenance/home-links.sh"
+    [ "$status" -eq 0 ]
+    [ ! -L "$settings" ]
+    [ ! -L "$config" ]
+    cmp "$settings" "$TEST_ROOT/settings.expected"
+    cmp "$config" "$TEST_ROOT/config.expected"
+    cmp "$WORKSPACE_HOME/.gemini/antigravity-cli/settings.json" "$TEST_ROOT/settings.source"
+    cmp "$WORKSPACE_HOME/.gemini/config/config.json" "$TEST_ROOT/config.source"
+  done
+}
+
+@test "home configuration rejects linked or non-file Antigravity configs" {
+  local relative_path config target
+  for relative_path in .gemini/antigravity-cli/settings.json .gemini/config/config.json; do
+    config="$HOME/$relative_path"
+    mkdir -p "$(dirname "$config")"
+    cp "$WORKSPACE_HOME/$relative_path" "$TEST_ROOT/config.target"
+    for target in "$TEST_ROOT/config.target" "$TEST_ROOT/missing"; do
+      ln -s "$target" "$config"
+      run "$MACOS_DIR/maintenance/home-links.sh"
+      [ "$status" -ne 0 ]
+      [[ "$output" == *'user config must be an independent regular file'* ]]
+      [[ "$output" == *"$config"* ]]
+      [ -L "$config" ]
+      cmp "$TEST_ROOT/config.target" "$WORKSPACE_HOME/$relative_path"
+      [ ! -e "$HOME/.gitconfig" ]
+      rm "$config"
+    done
+    mkdir "$config"
+    run "$MACOS_DIR/maintenance/home-links.sh"
+    [ "$status" -ne 0 ]
+    [ -d "$config" ]
+    [ ! -e "$HOME/.gitconfig" ]
+    rmdir "$config"
+  done
 }
 
 @test "editor links converge independently" {
