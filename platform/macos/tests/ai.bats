@@ -154,10 +154,14 @@ teardown() {
   printf '{}\n' >"$HOME/.gemini/config/mcp_config.json"
   printf 'custom\n' >"$HOME/.gemini/config/rules/custom.md"
   for editor in .trae .trae-cn; do
-    mkdir -p "$HOME/$editor/user_rules" "$HOME/$editor/rules"
+    mkdir -p "$HOME/$editor/user_rules" "$HOME/$editor/rules" "$HOME/$editor/plugins/custom"
     printf 'custom\n' >"$HOME/$editor/user_rules/custom.md"
     printf 'other\n' >"$HOME/$editor/rules/other.md"
+    printf 'plugin\n' >"$HOME/$editor/plugins/custom/keep"
   done
+  mkdir -p "$HOME/.codex/rules" "$HOME/.codex/plugins/custom"
+  printf 'custom\n' >"$HOME/.codex/rules/custom.rules"
+  printf 'plugin\n' >"$HOME/.codex/plugins/custom/keep"
 
   run "$MACOS_DIR/maintenance/home-links.sh"
   [ "$status" -eq 0 ]
@@ -170,13 +174,17 @@ teardown() {
     [ ! -e "$HOME/$editor/skills/refactor/stale" ]
   done
   [ ! -L "$HOME/.gemini/config" ]
-  [ "$(<"$HOME/.gemini/config/mcp_config.json")" = '{}' ]
+  cmp "$HOME/.gemini/config/mcp_config.json" \
+    "$WORKSPACE_HOME/.gemini/config/mcp_config.json"
   [ "$(<"$HOME/.gemini/config/rules/custom.md")" = custom ]
   for editor in .trae .trae-cn; do
     [ ! -L "$HOME/$editor/user_rules" ]
     [ "$(<"$HOME/$editor/user_rules/custom.md")" = custom ]
     [ "$(<"$HOME/$editor/rules/other.md")" = other ]
+    [ "$(<"$HOME/$editor/plugins/custom/keep")" = plugin ]
   done
+  [ "$(<"$HOME/.codex/rules/custom.rules")" = custom ]
+  [ "$(<"$HOME/.codex/plugins/custom/keep")" = plugin ]
 }
 
 @test "history helper rewrites only its disposable clone" {

@@ -11,16 +11,41 @@ enabled = false
 [feedback]
 enabled = false
 
-# [otel]
-# exporter = "none"
-# trace_exporter = "none"
-# metrics_exporter = "none"
-
 [tui]
 screen_reader_detection_done = true
 
 [tui.model_availability_nux]
 "gpt-6.1-sol" = 1
 
+[features]
+memories = false
+chronicle = false
+
+[memories]
+generate_memories = false
+use_memories = false
+
 [projects."/workspace/codespace"]
 trust_level = "trusted"
+
+[desktop]
+followUpQueueMode = "steer"
+conversationDetailMode = "STEPS_PROSE"
+keepRemoteControlAwakeWhilePluggedIn = true
+appearanceLightCodeThemeId = "solarized"
+selected-avatar-id = "codex"
+
+[desktop.appearanceLightChromeTheme]
+accent = "#a67df2"
+accentSource = "chatgpt"
+contrast = 45
+ink = "#657b83"
+opaqueWindows = false
+surface = "#fdf6e3"
+
+[desktop.appearanceLightChromeTheme.fonts]
+
+[desktop.appearanceLightChromeTheme.semanticColors]
+diffAdded = "#859900"
+diffRemoved = "#dc322f"
+skill = "#d33682"

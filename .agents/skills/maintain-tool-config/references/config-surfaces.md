@@ -6,7 +6,7 @@
 `platform/macos/rootfs/Users/x`。WSL 继承 Workspace，不另维护共享副本。
 工具环境来自共享 [app.sh](../../../../platform/container/workspace/rootfs/etc/profile.d/app.sh)；
 Shell 职责见 [Workspace](../../../../platform/container/workspace/AGENTS.md)，
-装配与用户文件保护见 [macOS](../../../../platform/macos/AGENTS.md)。
+装配与 copy 例外见 [macOS](../../../../platform/macos/AGENTS.md)。
 
 ## Existing Environment Sources
 
@@ -41,12 +41,29 @@ rclone remotes、Paseo 结构化配置与共享 Atuin client 文件继续由原�
 | Starship format/module settings | `STARSHIP_CONFIG` 只选择文件，`STARSHIP_SHELL/SESSION_KEY` 属于运行状态，不表达这些设置 |
 | Vim、tmux options、Bazel JVM startup | 原生文件配置；`TMUX_CONF_LOCAL` 只选择文件，通用 Java 环境会影响所有 JVM，不等价 Bazel startup scope；macOS 分发共享 `.bazelrc` |
 | Codex / Trae model、permission、features、editor rules 等 | CLI `-c` 是显式覆盖，不存在可编造的 `CODEX_MODEL` 等通用环境 key；按当前 schema 保留文件。Trae telemetry 文件和多条 sink env 并非逐项等价，不能据此虚构文件字段 |
-| Antigravity CLI preferences | 共享 `.gemini/antigravity-cli/settings.json` 只包含可移植默认值；CLI 原生写回偏好与 `trustedWorkspaces`，macOS 仅缺失时初始化独立副本并保留已有文件，不链接回仓库；`--settings` 是会话覆盖，见 [官方说明](https://antigravity.google/docs/cli/settings) |
-| Antigravity shared customizations | 共享 `.gemini/config/config.json` 拥有插件启用默认值；CLI `plugin enable/disable` 写回用户文件，macOS 仅缺失时初始化独立副本；当前插件目录为 `.gemini/config/plugins/`，见 [官方说明](https://antigravity.google/docs/plugins?tab=cli#cli-filesystem-location)，不分发安装记录、项目状态或凭据 |
+| Codex config / MCP / plugins | `.codex/config.toml` 统一由 Workspace 来源维护，含 CLI 默认值、容器 trust 与 Desktop 偏好；macOS 强制 copy，服务 profile 独立。MCP、插件及额外来源用同文件的 `mcp_servers`、`plugins`、`marketplaces`；不回存凭据、Desktop 注入的运行环境路径和安装记录，见 [schema](https://developers.openai.com/codex/config-schema.json) |
+| Trae CLI / customizations | `.trae/traecli.toml` 统一由 Workspace 来源维护，`.trae-cn` 相对链接复用；macOS 两个目标分别强制 copy，`sandbox.json` 共享。`plugin-config.json`、`skill-config.json` 保留区域用户偏好和原生空集合；plugin 只记录 `user_enabled`，不回存派生的 `app_origin_enabled` 或安装/删除记录 |
+| Antigravity preferences / MCP | 共享 `.gemini/antigravity-cli/settings.json`、`.gemini/config/config.json` 和 `mcp_config.json` 由 CLI 原生读写；`trustedWorkspaces` 与凭据不回存来源。`--settings` 是会话覆盖，见 [官方说明](https://antigravity.google/docs/cli/settings) |
+| Antigravity plugins / manifests | 原生 plugin 目录为 `.gemini/config/plugins/`，以 `plugin.json` 为标记；`plugins.json`、`skills.json` 的 `entries`/`inherits` 只用于额外来源，不创建空清单或复制安装产物，见 [官方说明](https://antigravity.google/docs/plugins?tab=cli#cli-filesystem-location) |
 | VS Code / Trae editor settings、keybindings、snippets，Warp、Snipaste、mpv | 原生 GUI/user 配置，Shell 变量不表达这些选项；editor 模板不是已生效的 runtime config |
 | SSH client/server、Nginx、sudo、sysctl、FUSE、cron | 专属文件/definition 合同；环境不能等价替代现有安全、连接、服务规则 |
 | Podman containers/storage/registries/policy/mounts | `CONTAINERS_*_CONF` 是 selector；`STORAGE_DRIVER` 会忽略文件中的 storage options，不能为补齐配置破坏 storage 合同 |
 | Nixpkgs `config.nix` 的包集合设置 | Nix evaluation 配置，不是 Nix CLI scalar settings；如 allowUnfree 的环境入口需要 evaluation 显式 impure，与持久 evaluation 默认不等价 |
+
+### macOS Copy Exceptions
+
+以下 case 经逐项 review 保留 copy，每次维护覆盖目标；其余 home 配置默认 link。
+
+| 声明目标 | copy 必要性 |
+| --- | --- |
+| `.npmrc` | npm login/config 会写入 registry token，不能写回 source |
+| `.gemini/antigravity-cli/settings.json` | agy 写入本机 `trustedWorkspaces` |
+| `.gemini/config/config.json` | `agy plugin enable/disable` 原子替换文件，会把 symlink 换成普通文件，无法持续通过 link 同步 |
+| `.gemini/config/mcp_config.json` | `agy mcp add` 可写入认证 headers |
+| `.codex/config.toml` | `codex mcp add` 可写入凭据，信任目录与 Desktop 安装状态也在同文件 |
+| `.trae/traecli.toml`、`.trae-cn/traecli.toml` | CLI 将本机项目 trust 与 MCP 配置写入同文件 |
+| `.trae/plugin-config.json`、`.trae-cn/plugin-config.json` | 原生插件管理写入本机派生的 `app_origin_enabled` |
+| `.trae/skill-config.json`、`.trae-cn/skill-config.json` | 原生 skill 管理写入 `managedSkills`、`deletedSkills` 安装/删除状态 |
 
 ## Environment-Only Boundaries
 

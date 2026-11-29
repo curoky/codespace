@@ -30,7 +30,7 @@ description: 增量或全量安装并持续维护本项目的 macOS 开发环境
 | Java 缺失或版本变化 | `platform/macos/maintenance/java-runtime.sh` |
 | java-tool 缺失或发布产物变化 | `platform/macos/maintenance/java-tools.sh` |
 | Antigravity CLI 缺失或版本变化 | `platform/macos/maintenance/antigravity.sh` |
-| home links 或 copied config 缺失 | `platform/macos/maintenance/home-links.sh` |
+| home 配置需要同步或恢复声明状态 | `platform/macos/maintenance/home-links.sh` |
 | 默认应用关联需要重置 | `platform/macos/maintenance/default-apps.sh` |
 | 需要登录 Atuin 账户 | `platform/macos/maintenance/atuin-login.sh` |
 | Atuin daemon 缺失或需要重载 | `platform/macos/maintenance/atuin-daemon.sh` |

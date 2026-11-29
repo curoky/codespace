@@ -652,7 +652,7 @@ def test_macos_npm_native_credentials_stay_outside_source(tmp_path: Path) -> Non
     assert b"fixture-token" in credentials
     assert source.read_bytes() == original
     output = _run(command, environment, tmp_path)
-    assert user_config.read_bytes() == credentials
+    assert user_config.read_bytes() == original
     assert source.read_bytes() == original
     assert "fixture-token" not in output
 
@@ -672,9 +672,12 @@ def test_antigravity_defaults_exclude_machine_state() -> None:
     config = _WORKSPACE / "home/x/.gemini/config/config.json"
     assert not config.is_symlink()
     assert json.loads(config.read_text()) == {"plugins": {"swarm": {"enabled": True}}}
+    mcp = _WORKSPACE / "home/x/.gemini/config/mcp_config.json"
+    assert not mcp.is_symlink()
+    assert json.loads(mcp.read_text()) == {"mcpServers": {}}
 
 
-def test_antigravity_native_plugin_state_stays_outside_source(tmp_path: Path) -> None:
+def test_antigravity_native_config_writes_stay_outside_source(tmp_path: Path) -> None:
     agy = _native("agy")
     macos = tmp_path / "platform/macos"
     workspace_home = tmp_path / "platform/container/workspace/rootfs/home/x"
@@ -683,6 +686,8 @@ def test_antigravity_native_plugin_state_stays_outside_source(tmp_path: Path) ->
     shutil.copytree(_WORKSPACE / "etc", workspace_home.parents[1] / "etc", symlinks=True)
     source = workspace_home / ".gemini/config/config.json"
     original = source.read_bytes()
+    mcp_source = workspace_home / ".gemini/config/mcp_config.json"
+    original_mcp = mcp_source.read_bytes()
     home = tmp_path / "home with spaces"
     environment = {"HOME": str(home), "PATH": os.environ["PATH"]}
     command = [str(macos / "maintenance/home-links.sh")]
@@ -690,7 +695,31 @@ def test_antigravity_native_plugin_state_stays_outside_source(tmp_path: Path) ->
     user_config = home / ".gemini/config/config.json"
     assert not user_config.is_symlink()
     assert not user_config.samefile(source)
+    assert user_config.read_bytes() == original
     assert user_config.stat().st_mode & 0o777 == 0o600
+    user_mcp = home / ".gemini/config/mcp_config.json"
+    assert not user_mcp.is_symlink()
+    assert not user_mcp.samefile(mcp_source)
+    assert user_mcp.stat().st_mode & 0o777 == 0o600
+    assert _run([agy, "mcp", "list"], environment, tmp_path) == "No MCP servers configured."
+    _run(
+        [
+            agy,
+            "mcp",
+            "add",
+            "--header",
+            "Authorization: Bearer fixture-token",
+            "fixture",
+            "https://mcp.example.invalid/mcp",
+        ],
+        environment,
+        tmp_path,
+    )
+    mcp_contents = user_mcp.read_bytes()
+    server = json.loads(mcp_contents)["mcpServers"]["fixture"]
+    assert server["headers"]["Authorization"] == "Bearer fixture-token"
+    assert "https://mcp.example.invalid/mcp" in _run([agy, "mcp", "list"], environment, tmp_path)
+    assert mcp_source.read_bytes() == original_mcp
     plugin = home / ".gemini/config/plugins/swarm/plugin.json"
     plugin.parent.mkdir(parents=True)
     plugin.write_text('{"name":"swarm","disabled":true}\n')
@@ -700,9 +729,112 @@ def test_antigravity_native_plugin_state_stays_outside_source(tmp_path: Path) ->
     preferences = user_config.read_bytes()
     assert json.loads(preferences)["plugins"]["swarm"]["enabled"] is False
     assert source.read_bytes() == original
-    _run(command, environment, tmp_path)
-    assert user_config.read_bytes() == preferences
+    output = _run(command, environment, tmp_path)
+    assert "fixture-token" not in output
+    assert user_config.read_bytes() == original
     assert source.read_bytes() == original
+    assert user_mcp.read_bytes() == original_mcp
+    assert mcp_source.read_bytes() == original_mcp
+
+
+def test_codex_defaults_share_workspace_source() -> None:
+    workspace = tomllib.loads((_WORKSPACE / "home/x/.codex/config.toml").read_text())
+    assert not (_MACOS / ".codex/config.toml").exists()
+    assert set(workspace) == {
+        "model",
+        "model_reasoning_effort",
+        "approval_policy",
+        "default_permissions",
+        "analytics",
+        "feedback",
+        "tui",
+        "features",
+        "memories",
+        "projects",
+        "desktop",
+    }
+    assert workspace["projects"] == {"/workspace/codespace": {"trust_level": "trusted"}}
+    assert workspace["desktop"]["appearanceLightCodeThemeId"] == "solarized"
+    assert not any(workspace["features"].values())
+    assert not any(workspace["memories"].values())
+
+
+def test_codex_native_mcp_writes_stay_outside_source(tmp_path: Path) -> None:
+    codex = _native("codex")
+    macos = tmp_path / "platform/macos"
+    workspace_home = tmp_path / "platform/container/workspace/rootfs/home/x"
+    shutil.copytree(_ROOT / "platform/macos", macos, symlinks=True)
+    shutil.copytree(_WORKSPACE / "home/x", workspace_home, symlinks=True)
+    shutil.copytree(_WORKSPACE / "etc", workspace_home.parents[1] / "etc", symlinks=True)
+    source = workspace_home / ".codex/config.toml"
+    original = source.read_bytes()
+    home = tmp_path / "home with spaces"
+    environment = {
+        "HOME": str(home),
+        "CODEX_HOME": str(home / ".codex"),
+        "PATH": os.environ["PATH"],
+    }
+    command = [str(macos / "maintenance/home-links.sh")]
+    _run(command, environment, tmp_path)
+    user_config = home / ".codex/config.toml"
+    assert not user_config.is_symlink()
+    assert not user_config.samefile(source)
+    assert user_config.stat().st_mode & 0o777 == 0o600
+    _run(
+        [codex, "app-server", "--strict-config", "--print-startup-config"],
+        environment,
+        tmp_path,
+    )
+    assert json.loads(_run([codex, "mcp", "list", "--json"], environment, tmp_path)) == []
+    _run(
+        [
+            codex,
+            "mcp",
+            "add",
+            "fixture",
+            "--env",
+            "FIXTURE_TOKEN=fixture-token",
+            "--",
+            "fixture-mcp",
+        ],
+        environment,
+        tmp_path,
+    )
+    contents = user_config.read_bytes()
+    assert tomllib.loads(contents.decode())["mcp_servers"]["fixture"]["env"] == {
+        "FIXTURE_TOKEN": "fixture-token"
+    }
+    assert source.read_bytes() == original
+    output = _run(command, environment, tmp_path)
+    assert "fixture-token" not in output
+    assert user_config.read_bytes() == original
+    assert source.read_bytes() == original
+
+
+@pytest.mark.parametrize("editor", [".trae", ".trae-cn"])
+def test_trae_cli_defaults_share_workspace_source(editor: str) -> None:
+    source = _WORKSPACE / "home/x" / editor / "traecli.toml"
+    assert not (_MACOS / editor / "traecli.toml").exists()
+    assert not (_MACOS / editor / "traecli.toml").is_symlink()
+    assert source.samefile(_WORKSPACE / "home/x/.trae/traecli.toml")
+    config = tomllib.loads(source.read_text())
+    assert config["projects"] == {"/workspace": {"trust_level": "trusted"}}
+
+
+@pytest.mark.parametrize("editor", [".trae", ".trae-cn"])
+def test_trae_customization_defaults_exclude_installation_state(editor: str) -> None:
+    root = _WORKSPACE / "home/x" / editor
+    plugins = json.loads((root / "plugin-config.json").read_text())
+    assert set(plugins) == {"plugins"}
+    for entry in plugins["plugins"].values():
+        assert set(entry) == {"user_enabled"}
+        assert isinstance(entry["user_enabled"], bool)
+    skills = json.loads((root / "skill-config.json").read_text())
+    assert set(skills) == {"disabledSkills", "builtinSkillStatus", "managedSkills", "deletedSkills"}
+    assert skills["disabledSkills"] == []
+    assert skills["managedSkills"] == {}
+    assert skills["deletedSkills"] == []
+    assert not any(skills["builtinSkillStatus"].values())
 
 
 def _native(tool: str) -> str:

@@ -1,0 +1,7 @@
+{
+  "plugins": {
+    "trae-remote-official:lark": {
+      "user_enabled": true
+    }
+  }
+}

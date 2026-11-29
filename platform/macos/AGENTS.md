@@ -21,8 +21,9 @@
   distribution，也不要求预装 JDK。Java runtime 不注册系统 JDK；Go 保留精确版本与稳定
   相对链接，uv metadata/cache/virtualenv 保持原生布局。
 - [home-links](maintenance/home-links.sh) 将 [macOS source](rootfs/Users/x/) 与共享
-  Workspace source 装配到 Home；source 文件默认 `0600`、可执行内容 `0755`，仅需独立
-  inode/权限/运行期修改时 copy。静态 SSH material 来自声明，动态 route 属于控制面。
+  Workspace source 装配到 Home，强制覆盖声明目标，默认 link；copy 须逐项 review，
+  必要性记录在 [Config Surfaces](../../.agents/skills/maintain-tool-config/references/config-surfaces.md)。
+  source 文件默认 `0600`、可执行内容 `0755`；静态 SSH material 来自声明，动态 route 属于控制面。
 - AI 规则与容器保持一致结构并同步使用约定，不额外安装软件管理 Skill；LaunchAgent/
   默认应用是显式独立操作，不隐式启用可选 service。GNU GCC 用 Homebrew，用户 bin 提供
   无后缀链接，不替换 Apple compiler。
@@ -40,9 +41,6 @@
   与 Homebrew/Nix 初始化由 `.zshrc` 完成；共享 profile 须保留 Workspace 普通用户读取权限。
 - GUI/LaunchAgent 不保证继承 Shell 环境，按原生方式发现文件；Atuin daemon 直接读共享配置。
   不强制 Go proxy 或接管用户 env 文件，保留 `go env -w`。
-- `.npmrc` 与 Antigravity CLI settings/shared config 仅缺失时安装独立私有副本；保留已有文件，
-  symlink/非文件直接失败，避免登录 token 或本机信任目录写回仓库。
-  其余工具映射与例外见 [Config Surfaces](../../.agents/skills/maintain-tool-config/references/config-surfaces.md)。
 
 ### Platform Constraints
 
@@ -94,9 +92,8 @@ AI 检查同时验证共享正文、引用完整性及未受管目录保留；�
   仓库定位，目标从当前 `$HOME` 派生。
 - **Writes**：Homebrew 维护 `/opt/homebrew`/声明应用，standalone tools 写 `~/.local`，
   SDK/helper/CLI 写 `~/.local/opt`。Node tools 重建前删旧 root，自管 runtime 替换受管
-  版本目录；home-links 递归删除声明目标后 link/copy，调整 source 权限、准备 SSH 目录，
-  清理脚本声明的旧管理 skill 目录；`.npmrc` 与 Antigravity CLI settings/shared config 只初始化缺失
-  文件，其余受管目标不保留用户改动。
+  版本目录；home-links 覆盖声明的 link/copy 目标、调整 source 权限、准备
+  SSH 目录并清理声明的旧管理 skill 目录。
 - **Network**：Homebrew/binman 从声明上游下载；bootstrap 用 GitHub raw source，SDK 用
   GitHub Releases/nodejs.org/go.dev/sh.rustup.rs，helper 用 ghcr.io/curoky/codespace，
   Python/Node CLI 用原生 PyPI/npm registry，Antigravity binary 用 storage.googleapis.com；

@@ -42,33 +42,22 @@ copy_home_path() {
   mkdir -p "$(dirname "$destination")"
   rm -rf "$destination"
   install -m 0600 "$source" "$destination"
-  printf 'installed %s\n' "$destination"
+  printf 'copied %s\n' "$destination"
 }
-
-seeded_user_configs=(
-  ".npmrc"
-  ".gemini/antigravity-cli/settings.json"
-  ".gemini/config/config.json"
-)
-for relative_path in "${seeded_user_configs[@]}"; do
-  destination="$HOME/$relative_path"
-  if [[ -L "$destination" || (-e "$destination" && ! -f "$destination") ]]; then
-    printf 'error: user config must be an independent regular file: %s\n' "$destination" >&2
-    exit 1
-  fi
-done
 
 install -d -m 0700 "$HOME/.ssh" "$HOME/.ssh/codespace" \
   "$HOME/.ssh/codespace/known_hosts" "$HOME/.ssh/codespace/workspaces"
 
-# Native CLIs save credentials, preferences and local paths; only seed missing files.
-for relative_path in "${seeded_user_configs[@]}"; do
-  destination="$HOME/$relative_path"
-  if [[ ! -e "$destination" ]]; then
-    mkdir -p "$(dirname "$destination")"
-    install -m 0600 "$workspace_home/$relative_path" "$destination"
-    printf 'installed %s\n' "$destination"
-  fi
+copy_home_path "$workspace_home" ".npmrc"
+copy_home_path "$workspace_home" ".gemini/antigravity-cli/settings.json"
+copy_home_path "$workspace_home" ".gemini/config/config.json"
+copy_home_path "$workspace_home" ".gemini/config/mcp_config.json"
+copy_home_path "$workspace_home" ".codex/config.toml"
+for editor in .trae .trae-cn; do
+  copy_home_path "$workspace_home" "$editor/traecli.toml"
+  link_home_path "$workspace_home" "$editor/sandbox.json"
+  copy_home_path "$workspace_home" "$editor/plugin-config.json"
+  copy_home_path "$workspace_home" "$editor/skill-config.json"
 done
 
 link_home_path "$workspace_home" ".gitconfig"
@@ -124,8 +113,3 @@ for editor in Code Trae "Trae CN"; do
   link_home_path "$macos_home" "Library/Application Support/$editor/User/keybindings.json"
   link_home_path "$macos_home" "Library/Application Support/$editor/User/snippets"
 done
-
-copy_home_path "$workspace_home" ".trae/sandbox.json"
-copy_home_path "$workspace_home" ".trae/traecli.toml"
-copy_home_path "$workspace_home" ".trae-cn/sandbox.json"
-copy_home_path "$workspace_home" ".trae-cn/traecli.toml"

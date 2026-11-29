@@ -27,12 +27,15 @@ description: 维护本仓库工具默认配置与跨平台分发，已有环境�
 | --- | --- |
 | 普通工具的持久默认值 | 安全原生文件优先；env-only 或必要进程输入保留环境 |
 | s6/LaunchAgent 专属启动设置 | 维护 definition、参数或环境，不额外补文件或分发到用户 home；保留已有必要原生文件与共享工具配置 |
-| 凭据、本机状态、会话或项目专属设置 | 不作为默认值批量补齐；可写用户状态文件不链接回仓库，初始化须保留用户内容 |
+| 凭据、本机状态、会话或项目专属设置 | 不作为默认值批量补齐，不写回仓库 |
+
+macOS 配置维护强制覆盖声明目标，只用 link 或 copy，默认 link；每个 copy case 单独
+review，并在 Config Surfaces 记录必要性。平台差异只决定 source，不构成 copy 的理由。
 
 | 来源 / 消费者 | 修改与检查入口 |
 | --- | --- |
 | 共享 profile、Workspace home | [Workspace](../../../platform/container/workspace/AGENTS.md) 的配置来源与启动边界；共享变化联动 macOS/WSL |
-| macOS home、装配与启动 | [macOS](../../../platform/macos/AGENTS.md) 的原生初始化、权限与用户配置保护 |
+| macOS home、装配与启动 | [macOS](../../../platform/macos/AGENTS.md) 的覆盖装配、权限与 copy 例外 |
 | WSL | [WSL](../../../platform/wsl/AGENTS.md) overlay/boot；继承共享来源，不另存第三份配置 |
 | Service、编辑器、GUI、安装任务 | 所属 definition、editor settings、LaunchAgent 或 maintenance 脚本；不假设继承交互式 Shell 环境 |
 
@@ -47,7 +50,7 @@ Workspace 构建/部署按所属平台指南执行。
 存在。比较展开后的实际值，不只匹配文本；测试读取仓库来源，避免优先级掩盖另一端的
 漂移。文件拥有的设置检查没有新增环境覆盖，服务按实际启动入口验证。再用冲突值核实
 原生优先级与项目显式覆盖方式。文件来源一致之外，还要检查装配链接/权限；用户可写
-文件验证原生命令不会修改 source，重复维护保留用户内容且不输出凭据。
+文件验证原生命令不会将凭据/本机状态写入 source；macOS 重复维护验证覆盖收敛且不输出凭据。
 
 工具默认值、后台入口与原生解析回归见 [test_tool_config.py](../../../tests/test_tool_config.py)；
 Paseo 与 macOS 装配的定向检查见对应平台指南。

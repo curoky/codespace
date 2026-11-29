@@ -111,6 +111,8 @@ file_mode() {
     .config/bat/config \
     .config/ruff/ruff.toml \
     .config/mypy/config \
+    .trae/sandbox.json \
+    .trae-cn/sandbox.json \
     .config/nixpkgs/config.nix \
     .config/starship.toml \
     .config/tmux/tmux.conf \
@@ -143,13 +145,19 @@ file_mode() {
   [ ! -e "$HOME/.trae-cn/skills/manage-software" ]
 
   for relative_path in \
-    .trae/sandbox.json \
+    .codex/config.toml \
     .trae/traecli.toml \
-    .trae-cn/sandbox.json \
-    .trae-cn/traecli.toml; do
+    .trae/plugin-config.json \
+    .trae/skill-config.json \
+    .trae-cn/traecli.toml \
+    .trae-cn/plugin-config.json \
+    .trae-cn/skill-config.json; do
     [ ! -L "$HOME/$relative_path" ]
+    [ ! "$HOME/$relative_path" -ef "$WORKSPACE_HOME/$relative_path" ]
     cmp "$HOME/$relative_path" "$WORKSPACE_HOME/$relative_path"
+    [ "$(file_mode "$HOME/$relative_path")" = 600 ]
   done
+  [ ! "$HOME/.trae/traecli.toml" -ef "$HOME/.trae-cn/traecli.toml" ]
 
   [ "$(file_mode "$HOME/.ssh/codespace")" = 700 ]
   [ -f "$HOME/.npmrc" ]
@@ -157,7 +165,10 @@ file_mode() {
   [ ! "$HOME/.npmrc" -ef "$WORKSPACE_HOME/.npmrc" ]
   cmp "$HOME/.npmrc" "$WORKSPACE_HOME/.npmrc"
   [ "$(file_mode "$HOME/.npmrc")" = 600 ]
-  for relative_path in .gemini/antigravity-cli/settings.json .gemini/config/config.json; do
+  for relative_path in \
+    .gemini/antigravity-cli/settings.json \
+    .gemini/config/config.json \
+    .gemini/config/mcp_config.json; do
     [ -f "$HOME/$relative_path" ]
     [ ! -L "$HOME/$relative_path" ]
     [ ! "$HOME/$relative_path" -ef "$WORKSPACE_HOME/$relative_path" ]
@@ -176,10 +187,27 @@ file_mode() {
   [ "$(file_mode "$HOME/.config/codespace/app.sh")" = 644 ]
 }
 
-@test "home configuration preserves npm credentials and Go user state" {
-  printf 'prefix=${HOME}/custom\n//registry.example.invalid/:_authToken=fixture-token\n' >"$HOME/.npmrc"
-  chmod 0600 "$HOME/.npmrc"
-  cp "$HOME/.npmrc" "$TEST_ROOT/npmrc.expected"
+@test "home configuration overwrites declared configs and leaves Go user state" {
+  local relative_path
+  local workspace_configs=(
+    .codex/config.toml
+    .npmrc
+    .gemini/antigravity-cli/settings.json
+    .gemini/config/config.json
+    .gemini/config/mcp_config.json
+    .trae/traecli.toml
+    .trae/sandbox.json
+    .trae/plugin-config.json
+    .trae/skill-config.json
+    .trae-cn/traecli.toml
+    .trae-cn/sandbox.json
+    .trae-cn/plugin-config.json
+    .trae-cn/skill-config.json
+  )
+  for relative_path in "${workspace_configs[@]}"; do
+    mkdir -p "$(dirname "$HOME/$relative_path")"
+    printf 'fixture-token\n' >"$HOME/$relative_path"
+  done
   local go_env="$HOME/Library/Application Support/go/env"
   mkdir -p "$(dirname "$go_env")"
   printf 'GOTOOLCHAIN=local\n' >"$go_env"
@@ -190,81 +218,51 @@ file_mode() {
     run "$MACOS_DIR/maintenance/home-links.sh"
     [ "$status" -eq 0 ]
     [[ "$output" != *fixture-token* ]]
-    [ ! -L "$HOME/.npmrc" ]
-    cmp "$HOME/.npmrc" "$TEST_ROOT/npmrc.expected"
+    for relative_path in "${workspace_configs[@]}"; do
+      cmp "$HOME/$relative_path" "$WORKSPACE_HOME/$relative_path"
+    done
     cmp "$go_env" "$TEST_ROOT/go-env.expected"
   done
 }
 
-@test "home configuration rejects linked or non-file npm user config" {
-  cp "$WORKSPACE_HOME/.npmrc" "$TEST_ROOT/npmrc.target"
-  local target
-  for target in "$TEST_ROOT/npmrc.target" "$TEST_ROOT/missing"; do
-    ln -s "$target" "$HOME/.npmrc"
-    run "$MACOS_DIR/maintenance/home-links.sh"
-    [ "$status" -ne 0 ]
-    [[ "$output" == *'user config must be an independent regular file'* ]]
-    [[ "$output" == *"$HOME/.npmrc"* ]]
-    [ -L "$HOME/.npmrc" ]
-    cmp "$TEST_ROOT/npmrc.target" "$WORKSPACE_HOME/.npmrc"
-    rm "$HOME/.npmrc"
-  done
-  mkdir "$HOME/.npmrc"
-  run "$MACOS_DIR/maintenance/home-links.sh"
-  [ "$status" -ne 0 ]
-  [ -d "$HOME/.npmrc" ]
-}
-
-@test "home configuration preserves Antigravity preferences and trusted workspaces" {
-  local settings="$HOME/.gemini/antigravity-cli/settings.json"
-  local config="$HOME/.gemini/config/config.json"
-  mkdir -p "$(dirname "$settings")"
-  mkdir -p "$(dirname "$config")"
-  printf '{"colorScheme":"dark","trustedWorkspaces":["/local/project"]}\n' >"$settings"
-  printf '{"plugins":{"swarm":{"enabled":false}}}\n' >"$config"
-  chmod 0600 "$settings"
-  chmod 0600 "$config"
-  cp "$settings" "$TEST_ROOT/settings.expected"
-  cp "$config" "$TEST_ROOT/config.expected"
-  cp "$WORKSPACE_HOME/.gemini/antigravity-cli/settings.json" "$TEST_ROOT/settings.source"
-  cp "$WORKSPACE_HOME/.gemini/config/config.json" "$TEST_ROOT/config.source"
-
-  local _
-  for _ in 1 2; do
-    run "$MACOS_DIR/maintenance/home-links.sh"
-    [ "$status" -eq 0 ]
-    [ ! -L "$settings" ]
-    [ ! -L "$config" ]
-    cmp "$settings" "$TEST_ROOT/settings.expected"
-    cmp "$config" "$TEST_ROOT/config.expected"
-    cmp "$WORKSPACE_HOME/.gemini/antigravity-cli/settings.json" "$TEST_ROOT/settings.source"
-    cmp "$WORKSPACE_HOME/.gemini/config/config.json" "$TEST_ROOT/config.source"
-  done
-}
-
-@test "home configuration rejects linked or non-file Antigravity configs" {
-  local relative_path config target
-  for relative_path in .gemini/antigravity-cli/settings.json .gemini/config/config.json; do
+@test "home configuration replaces symlink and directory targets" {
+  local relative_path config target source
+  printf 'fixture-token\n' >"$TEST_ROOT/config.target"
+  for relative_path in \
+    .gitconfig \
+    .npmrc \
+    .gemini/antigravity-cli/settings.json \
+    .gemini/config/config.json \
+    .gemini/config/mcp_config.json \
+    .codex/config.toml \
+    .trae/sandbox.json \
+    .trae/traecli.toml \
+    .trae/plugin-config.json \
+    .trae/skill-config.json \
+    .trae-cn/sandbox.json \
+    .trae-cn/traecli.toml \
+    .trae-cn/plugin-config.json \
+    .trae-cn/skill-config.json; do
     config="$HOME/$relative_path"
+    source="$WORKSPACE_HOME/$relative_path"
     mkdir -p "$(dirname "$config")"
-    cp "$WORKSPACE_HOME/$relative_path" "$TEST_ROOT/config.target"
     for target in "$TEST_ROOT/config.target" "$TEST_ROOT/missing"; do
+      rm -rf "$config"
       ln -s "$target" "$config"
       run "$MACOS_DIR/maintenance/home-links.sh"
-      [ "$status" -ne 0 ]
-      [[ "$output" == *'user config must be an independent regular file'* ]]
-      [[ "$output" == *"$config"* ]]
-      [ -L "$config" ]
-      cmp "$TEST_ROOT/config.target" "$WORKSPACE_HOME/$relative_path"
-      [ ! -e "$HOME/.gitconfig" ]
-      rm "$config"
+      [ "$status" -eq 0 ]
+      [[ "$output" != *fixture-token* ]]
+      cmp "$config" "$source"
+      [ "$(<"$TEST_ROOT/config.target")" = fixture-token ]
+      [ ! -e "$TEST_ROOT/missing" ]
     done
+    rm -rf "$config"
     mkdir "$config"
+    touch "$config/stale"
     run "$MACOS_DIR/maintenance/home-links.sh"
-    [ "$status" -ne 0 ]
-    [ -d "$config" ]
-    [ ! -e "$HOME/.gitconfig" ]
-    rmdir "$config"
+    [ "$status" -eq 0 ]
+    [ ! -d "$config" ]
+    cmp "$config" "$source"
   done
 }
 
