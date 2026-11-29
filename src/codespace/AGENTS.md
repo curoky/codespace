@@ -10,7 +10,8 @@ operation 为进程内状态，不承诺持久恢复或跨 worker 协调。工�
 
 - 不修改已加载配置；frozen Pydantic 不保证嵌套 collection 不可变。Host 拥有 SSH、
   forwarded environment 和 container override，Project/Service 只声明差异与 placement；
-  合并规则以 `_merge_container_layers` 为准，runtime-only 输入只注入最终 spec，不写回配置。
+  覆盖语义见 [配置示例](../../config.example.yaml) 与 [schema](config.py)，runtime-only
+  输入只注入最终 spec，不写回配置。
 - identity 从 `Resource` 派生，不在调用方另写算法；变化须覆盖 name/labels/inventory/
   operation key/API path。写操作先占用 operation；成功记录删除，失败保留到 dismiss
   或下次操作。Web 后台操作同步 queue 并校验后才注册，同步删除失败仍向 HTTP 抛出，
@@ -20,9 +21,9 @@ operation 为进程内状态，不承诺持久恢复或跨 worker 协调。工�
   后台 image 拉取由 support Service 负责。
 - provider private key 只留在 Workspace，控制面只接收 public key。provider token 由
   [credentials.py](credentials.py) 从 csecret 读取，只留在 macOS 内存，读取失败直接停止；
-  Web 只显示加载状态，更新 token 后重启控制面。Workspace SSH publication 只绑定
-  Host loopback，其他 publication 按显式 IP 配置；非 loopback 入口须有认证与网络边界，
-  tunnel 只开放 allowlist port。缺 secret 直接失败，不降级明文。
+  Web 只显示加载状态，更新 token 后重启控制面。缺 secret 直接失败，不降级明文。
+- Workspace SSH publication 只绑定 Host loopback，其他 publication 按显式 IP 配置；
+  非 loopback 入口须有认证与网络边界，tunnel 只开放 allowlist port。
   Host rootful Podman socket 只授予明确的 maintenance owner。
 - [runtime/container.py](runtime/container.py) 是字段到 podman-py kwargs 的唯一映射。
   绝对路径与 `${RESOURCE_DATA}` source 为 bind，其余为 named volume；placeholder 不得
@@ -39,7 +40,7 @@ Podman network DNS 是 Host-local 共享信任域，不是访问控制；名称�
 [tests](../../tests) 按 config/operations/lifecycle、workspaces/services/runtime/web/maintenance
 选择定向测试；schema/spec 变化同步 [配置示例](../../config.example.yaml) 与映射测试，API
 变化同步 dashboard/client，Agent 协议变化同步 [client](workspaces/agent.py)/server 与双方
-协议测试。类型检查不依赖增量缓存。维护 Task 参数放在 `--` 后，不为文档检查执行 apply。
+协议测试。类型检查不依赖增量缓存。维护 Task 参数放在 `--` 后。
 
 ## Main Flows
 
