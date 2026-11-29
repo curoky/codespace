@@ -21,7 +21,11 @@ def test_paseo_uses_native_llmbox_configuration_without_copying_credentials() ->
     assert provider["env"] == {"CODEX_HOME": "/home/x/.codex-paseo"}
     assert "command" not in provider
     codex_home = _HOME / ".codex-paseo"
-    assert {path.name for path in codex_home.iterdir()} == {"config.toml", "AGENTS.md", "skills"}
+    assert {path.name for path in codex_home.iterdir() if path.name != ".DS_Store"} == {
+        "config.toml",
+        "AGENTS.md",
+        "skills",
+    }
     for name, target in {
         "config.toml": "llmbox.config.toml",
         "AGENTS.md": "AGENTS.md",
@@ -44,7 +48,9 @@ def test_paseo_daemon_starts_by_default_and_waits_for_llmbox() -> None:
     wsl_bundle = _WORKSPACE.parents[1] / "wsl/rootfs/etc/s6/s6-rc.d/wsl/contents.d"
     assert not (wsl_bundle / "paseo").exists()
     assert not (wsl_bundle / "default").exists()
-    assert {path.name for path in (_SERVICE / "dependencies.d").iterdir()} == {
+    assert {
+        path.name for path in (_SERVICE / "dependencies.d").iterdir() if path.name != ".DS_Store"
+    } == {
         "custom-job",
         "gocryptfs-workspace",
     }

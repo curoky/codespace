@@ -388,8 +388,16 @@ def test_workspace_keeps_required_python_and_bundles_python_tools() -> None:
         assert f"uv tool install {tool}" not in dockerfile
     assert "/opt/resource/home/x/.local/opt/uv/bin" in profile
     python_root = workspace / "rootfs/home/x/.local/opt/uv/python"
-    installations = {path.name: path for path in python_root.iterdir() if not path.is_symlink()}
-    aliases = {path.name: path.readlink() for path in python_root.iterdir() if path.is_symlink()}
+    installations = {
+        path.name: path
+        for path in python_root.iterdir()
+        if path.name != ".DS_Store" and not path.is_symlink()
+    }
+    aliases = {
+        path.name: path.readlink()
+        for path in python_root.iterdir()
+        if path.name != ".DS_Store" and path.is_symlink()
+    }
     assert set(installations) == {
         f"cpython-{version}-linux-x86_64-gnu" for version in python_versions if version != "3.15.2"
     }
@@ -402,14 +410,15 @@ def test_workspace_keeps_required_python_and_bundles_python_tools() -> None:
     }
     for installation in installations.values():
         assert installation.is_dir() and not installation.is_symlink()
-        assert {path.name for path in installation.iterdir()} == {
+        children = [path for path in installation.iterdir() if path.name != ".DS_Store"]
+        assert {path.name for path in children} == {
             "BUILD",
             "bin",
             "include",
             "lib",
             "share",
         }
-        for child in installation.iterdir():
+        for child in children:
             assert (
                 child.readlink()
                 == Path("/opt/resource/home/x/.local/opt/uv/python")
@@ -521,7 +530,14 @@ def test_uv_discovers_linked_python_and_creates_a_venv(tmp_path: Path) -> None:
     alias = python_root / f"cpython-{minor}-linux-x86_64-gnu"
     alias.symlink_to(installation.name)
     declarations = _CONTAINER / "workspace/rootfs/home/x/.local/opt/uv/python"
-    for child in next(path for path in declarations.iterdir() if not path.is_symlink()).iterdir():
+    declaration = next(
+        path
+        for path in declarations.iterdir()
+        if path.name != ".DS_Store" and not path.is_symlink()
+    )
+    for child in declaration.iterdir():
+        if child.name == ".DS_Store":
+            continue
         (installation / child.name).symlink_to(runtime_root / child.name)
     environment["UV_PYTHON_INSTALL_DIR"] = str(python_root)
     for requested in (minor, version):
@@ -1127,7 +1143,7 @@ def test_workspace_podman_separates_image_files_from_user_data() -> None:
         "COPY --link --chown=5230:5230 "
         "platform/container/workspace/rootfs/home/x/ /home/x/" in runtime
     )
-    assert {path.name for path in (workspace / "rootfs").iterdir()} == {
+    assert {path.name for path in (workspace / "rootfs").iterdir() if path.name != ".DS_Store"} == {
         "etc",
         "home",
         "opt",
