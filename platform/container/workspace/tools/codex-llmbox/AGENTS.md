@@ -21,7 +21,7 @@
 ### Validation
 
 HTTP/TLS fixture 检查协议/文件/输出，不证明真实授权或模型权限。image 行为变化另验证
-custom-job 替换与失败保留、原生 profile/token helper；通用检查遵循根文档。
+custom-job 替换与失败保留、原生 profile/token helper。
 
 ## External Interactions & Side Effects
 

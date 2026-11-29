@@ -71,6 +71,7 @@ tasks:
     desc: 运行 Ruff、Go lint 与 ShellCheck
     cmds:
       - uv run ruff check src tests {{.ASR_SERVICE}}
+      # Wait on the shared temporary-directory lock instead of failing concurrent lint runs.
       - cd {{.WORKSPACE_IMAGE}} && go tool golangci-lint run --allow-serial-runners
       - >-
         git ls-files -z --cached --others --exclude-standard -- '*.sh' '*.bats' |

@@ -22,8 +22,7 @@ build.sh 拥有，不另维护版本/tag 清单。
 
 ### Validation
 
-按对应 build.sh 构建全部受影响 combo，保留配方已有 compile/import smoke check；非行为
-变化按根文档检查，不要求重建矩阵。
+行为变化按对应 build.sh 选择全部受影响 combo 构建，保留配方已有 compile/import smoke check。
 
 ## Main Flows
 

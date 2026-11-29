@@ -20,8 +20,7 @@
 ### Validation
 
 [install_test.go](install_test.go) 检查解包边界、冲突、binding 与搬迁。安装/binding 行为
-变化覆盖主 image/Resource/macOS 的受影响路径，仅预装 artifact 变化验证所属 image；
-非行为修改按根文档检查，不用真实安装替代定向测试。
+变化覆盖主 image/Resource/macOS 的受影响路径，仅预装 artifact 变化验证所属 image。
 
 ## External Interactions & Side Effects
 

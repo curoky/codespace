@@ -20,8 +20,7 @@ installer 只拥有安装布局、命令发现与 binding。入口与实现见
 
 [install_test.go](install_test.go) 检查冲突、binding 与搬迁。安装逻辑/binding/依赖行为变化
 验证预装产物和运行期 helper；跨平台能力覆盖 macOS，仅 image 输入变化验证所属 image。
-Workspace 装配变化构建最终主 image，`stage_node` 不覆盖最终 rootfs/权限，不能替代；
-非行为修改使用根文档检查，不一律构建完整 image 或运行原生安装。
+Workspace 装配变化构建最终主 image，`stage_node` 不覆盖最终 rootfs/权限，不能替代。
 
 ## External Interactions & Side Effects
 
