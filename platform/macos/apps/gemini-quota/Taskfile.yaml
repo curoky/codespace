@@ -2,7 +2,7 @@ version: '3'
 
 tasks:
   build:
-    desc: 构建 Gemini 额度菜单栏应用
+    desc: 构建 Gemini 额度浮窗
     platforms: [darwin]
     vars:
       APP: '{{.ROOT_DIR}}/dist/Gemini Quota.app'

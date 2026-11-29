@@ -80,7 +80,7 @@ AI 检查同时验证共享正文、引用完整性及未受管目录保留；�
 | [home-links.sh](maintenance/home-links.sh) / [app.sh](../container/workspace/rootfs/etc/profile.d/app.sh) | 本机装配声明与跨平台工具环境来源；默认值不在两端 Shell 重复维护 |
 | [rootfs/Users/x](rootfs/Users/x/) | macOS 专属 home source、编辑器配置和用户规则；与 Workspace 共享 source 共同装配 |
 | [scripts](scripts/) / [tests](tests/) | 平台辅助程序与隔离 HOME 的行为验证 |
-| [Gemini Quota](apps/gemini-quota/AGENTS.md) | Gemini 额度菜单栏应用；修改应用或打包配置时阅读 |
+| [Gemini Quota](apps/gemini-quota/AGENTS.md) | Gemini 额度浮窗；修改应用或打包配置时阅读 |
 
 共享 CLI helper 的安装/binding 变化同时读 [node-tool](../container/workspace/tools/node-tool/AGENTS.md)
 和 [java-tool](../container/workspace/tools/java-tool/AGENTS.md)；

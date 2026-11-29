@@ -18,7 +18,7 @@ node_modules/
 .DS_Store
 *.log
 *.wsl
-/dist/Gemini Quota.app/
+dist/
 
 # The runtime configuration lives outside the repository.
 /config.yaml

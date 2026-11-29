@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 // Build from repository root: task gemini-quota:build
-// Open dist/Gemini Quota.app; use the menu bar for Show/Hide and Quit.
+// Open dist/Gemini Quota.app again to show its controls or restore a hidden panel.
 // Requires ~/.local/bin/agy, authenticated once in its own terminal UI.
 // CLI contract: https://antigravity.google/docs/cli/commands/usage
 // Typography references: https://github.com/steipete/CodexBar and https://github.com/exelban/stats
@@ -109,39 +109,31 @@ final class QuotaModel: ObservableObject {
     }
 }
 
-private extension View {
-    func quotaText() -> some View {
-        // Two tight shadows outline text without adding a background to the panel.
-        foregroundStyle(.white)
-            .shadow(color: .black, radius: 0.4)
-            .shadow(color: .black, radius: 0.4)
-    }
-}
-
 struct QuotaBar: View {
     @ObservedObject var model: QuotaModel
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
-            if let buckets = model.buckets, !buckets.isEmpty {
-                HStack(spacing: 10) {
+            HStack(spacing: 10) {
+                if let buckets = model.buckets, !buckets.isEmpty {
                     quota("W", id: "gemini-weekly", now: context.date)
                     quota("5h", id: "gemini-5h", now: context.date)
-                }
-                .overlay {
                     if model.error != nil {
-                        Text("!").font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(.orange).shadow(color: .black, radius: 0.5)
+                        Text("!").foregroundStyle(.orange)
                     }
+                } else {
+                    Text(model.status)
                 }
-            } else {
-                Text(model.status).quotaText()
             }
         }
         .font(.system(size: 11))
+        .foregroundStyle(.primary)
         .lineLimit(1)
         .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .shadow(color: colorScheme == .dark ? .black.opacity(0.8) : .white.opacity(0.8),
+                radius: 0.5, y: 0.5)
     }
 
     private func quotaColor(_ fraction: Double?) -> Color {
@@ -171,17 +163,16 @@ struct QuotaBar: View {
                 Text(remainingFraction.map { String(format: "%.0f%%", $0 * 100) } ?? "—")
                     .font(.system(size: 9, weight: .semibold, design: .rounded))
                     .monospacedDigit().minimumScaleFactor(0.6)
-                    .frame(width: 17).quotaText()
+                    .frame(width: 17)
             }
-            .frame(width: 26, height: 26)
+            .frame(width: 24, height: 24)
             VStack(alignment: .leading, spacing: 0) {
                 Text(title).font(.system(size: 9, weight: .semibold))
                 Text(bucket?.resetIn(at: now) ?? "—")
                     .font(.system(size: 9)).monospacedDigit()
+                    .foregroundStyle(.primary.opacity(0.8))
             }
-            .quotaText()
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -200,14 +191,14 @@ final class QuotaAppDelegate: NSObject, NSApplicationDelegate {
     private let model = QuotaModel()
     private let panel = QuotaPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                                    backing: .buffered, defer: false)
-    private let visibilityItem = NSMenuItem(title: "Hide", action: #selector(toggleVisibility), keyEquivalent: "")
-    private var statusItem: NSStatusItem?
+    private let controls = NSMenu()
     private var refreshTask: Task<Void, Never>?
+    private var isShowingControls = false
     private var isQuitting = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard let screen = NSScreen.main else { fatalError("No screen available") }
-        let size = NSSize(width: 160, height: 28)
+        let size = NSSize(width: 160, height: 26)
         panel.setFrame(NSRect(x: screen.visibleFrame.maxX - size.width - 6,
                               y: screen.visibleFrame.maxY - size.height - 6,
                               width: size.width, height: size.height), display: false)
@@ -219,39 +210,27 @@ final class QuotaAppDelegate: NSObject, NSApplicationDelegate {
         panel.hidesOnDeactivate = false
         panel.contentView = NSHostingView(rootView: QuotaBar(model: model))
 
-        let menu = NSMenu()
-        visibilityItem.target = self
-        menu.addItem(visibilityItem)
-        menu.addItem(.separator())
-        let quitItem = NSMenuItem(title: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        quitItem.target = NSApplication.shared
-        menu.addItem(quitItem)
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = NSImage(systemSymbolName: "gauge.with.dots.needle.50percent",
-                                    accessibilityDescription: "Gemini Quota")
-        item.button?.toolTip = "Gemini Quota"
-        item.menu = menu
-        statusItem = item
-        showPanel()
+        controls.addItem(withTitle: "Hide", action: #selector(hidePanel), keyEquivalent: "").target = self
+        controls.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+            .target = NSApplication.shared
+        panel.orderFrontRegardless()
         refreshTask = Task { await model.refresh() }
     }
 
-    private func showPanel() {
-        panel.orderFrontRegardless()
-        visibilityItem.title = "Hide"
-    }
-
-    @objc private func toggleVisibility() {
-        if panel.isVisible {
-            panel.orderOut(nil)
-            visibilityItem.title = "Show"
-        } else {
-            showPanel()
-        }
+    @objc private func hidePanel() {
+        panel.orderOut(nil)
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        showPanel()
+        guard !isQuitting, !isShowingControls else { return false }
+        if panel.isVisible {
+            isShowingControls = true
+            defer { isShowingControls = false }
+            let anchor = NSPoint(x: panel.frame.minX, y: panel.frame.minY)
+            controls.popUp(positioning: nil, at: anchor, in: nil)
+        } else {
+            panel.orderFrontRegardless()
+        }
         return false
     }
 
