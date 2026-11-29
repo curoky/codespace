@@ -671,7 +671,15 @@ def test_antigravity_defaults_exclude_machine_state() -> None:
     )
     config = _WORKSPACE / "home/x/.gemini/config/config.json"
     assert not config.is_symlink()
-    assert json.loads(config.read_text()) == {"plugins": {"swarm": {"enabled": True}}}
+    assert json.loads(config.read_text()) == {
+        "plugins": {"swarm": {"enabled": True}},
+        "userSettings": {
+            "autoExecutionPolicy": "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER",
+            "enableTerminalSandbox": False,
+            "nonWorkspaceFileAccessPolicy": "AGENT_SETTING_POLICY_ALLOW",
+            "permissionPreset": "AGENT_PERMISSION_PRESET_TURBO",
+        },
+    }
     mcp = _WORKSPACE / "home/x/.gemini/config/mcp_config.json"
     assert not mcp.is_symlink()
     assert json.loads(mcp.read_text()) == {"mcpServers": {}}
@@ -754,7 +762,10 @@ def test_codex_defaults_share_workspace_source() -> None:
         "desktop",
     }
     assert workspace["projects"] == {"/workspace/codespace": {"trust_level": "trusted"}}
+    assert workspace["desktop"]["conversationDetailMode"] == "STEPS_COMMANDS"
+    assert workspace["desktop"]["keepRemoteControlAwakeWhilePluggedIn"] is False
     assert workspace["desktop"]["appearanceLightCodeThemeId"] == "solarized"
+    assert "migratedFollowUpQueueToSteer" not in workspace["desktop"]
     assert not any(workspace["features"].values())
     assert not any(workspace["memories"].values())
 
