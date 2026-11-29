@@ -29,6 +29,7 @@ description: 增量或全量安装并持续维护本项目的 macOS 开发环境
 | 用户明确要求安装或更新 LLVM SDK | `platform/macos/maintenance/llvm.sh` |
 | Java 缺失或版本变化 | `platform/macos/maintenance/java-runtime.sh` |
 | java-tool 缺失或发布产物变化 | `platform/macos/maintenance/java-tools.sh` |
+| Antigravity CLI 缺失或版本变化 | `platform/macos/maintenance/antigravity.sh` |
 | home links 或 copied config 缺失 | `platform/macos/maintenance/home-links.sh` |
 | 默认应用关联需要重置 | `platform/macos/maintenance/default-apps.sh` |
 | 需要登录 Atuin 账户 | `platform/macos/maintenance/atuin-login.sh` |
@@ -37,6 +38,9 @@ description: 增量或全量安装并持续维护本项目的 macOS 开发环境
 新增软件时先确定 ownership：
 
 - standalone CLI：修改 `platform/macos/binman.yaml`，运行 `binman.sh`。
+- Antigravity CLI：由 `platform/macos/maintenance/antigravity.sh` 声明并直接安装官方
+  macOS arm64 binary；升级时核对脚本中的官方 release manifest，同步更新版本、URL 和
+  SHA-512。首次登录单独运行 `agy`，不作为安装操作的一部分。
 - macOS formula 或 GUI application：修改 `platform/macos/Brewfile`，运行 `homebrew.sh`。
 - 可移植 Python CLI：修改 `platform/macos/maintenance/python-tools.sh` 与 Workspace
   `Dockerfile`，运行 `python-tools.sh`。
@@ -78,9 +82,10 @@ LLVM 仍需单独明确请求：
 8. `platform/macos/maintenance/rust.sh`
 9. `platform/macos/maintenance/java-runtime.sh`
 10. `platform/macos/maintenance/java-tools.sh`
-11. `platform/macos/maintenance/home-links.sh`
-12. `platform/macos/maintenance/default-apps.sh`
-13. `platform/macos/maintenance/atuin-daemon.sh`
+11. `platform/macos/maintenance/antigravity.sh`
+12. `platform/macos/maintenance/home-links.sh`
+13. `platform/macos/maintenance/default-apps.sh`
+14. `platform/macos/maintenance/atuin-daemon.sh`
 
 某一步失败时停止，不运行依赖它的后续步骤。修复后从失败的原子操作继续，不重复执行无关操作。
 

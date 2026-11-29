@@ -14,6 +14,9 @@
   用 manager 原生能力或重建受管目录。PATH 切换不改变 CLI binding，变更后重装对应 CLI。
 - [Python tools](maintenance/python-tools.sh) 每次执行都通过 uv 检查声明包及其依赖的更新，
   保持显式 Python binding，不升级未声明的用户工具。
+- [Antigravity CLI](maintenance/antigravity.sh) 直接安装锁定版本的官方 macOS arm64
+  binary；校验 SHA-512、archive layout 和 executable 后发布并链接 `agy`。不执行上游
+  installer 或 `agy install`，不修改 Shell 配置；账户登录独立于安装。
 - Node/Java helper 从 GHCR/ORAS 获取，不要求本地 compiler/容器；Java helper 不安装
   distribution，也不要求预装 JDK。Java runtime 不注册系统 JDK；Go 保留精确版本与稳定
   相对链接，uv metadata/cache/virtualenv 保持原生布局。
@@ -93,7 +96,8 @@ AI 检查同时验证共享正文、引用完整性及未受管目录保留；�
   清理脚本声明的旧管理 skill 目录；`.npmrc` 只初始化缺失文件，其余受管目标不保留用户改动。
 - **Network**：Homebrew/binman 从声明上游下载；bootstrap 用 GitHub raw source，SDK 用
   GitHub Releases/nodejs.org/go.dev/sh.rustup.rs，helper 用 ghcr.io/curoky/codespace，
-  Python/Node CLI 用原生 PyPI/npm registry；完整目标以声明为准，不上传业务文件。
+  Python/Node CLI 用原生 PyPI/npm registry，Antigravity binary 用 storage.googleapis.com；
+  完整目标以声明为准，不上传业务文件。
 - **System Changes**：[Homebrew](maintenance/homebrew.sh) force-cleanup 删除
   manifest 外 formula/cask/cache，bootstrap/应用安装可能需系统授权；
   [Atuin](maintenance/atuin-daemon.sh)
