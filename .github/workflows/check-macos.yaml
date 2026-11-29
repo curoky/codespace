@@ -47,6 +47,20 @@ jobs:
           HOMEBREW_BUNDLE_CASK_SKIP="$casks" \
             brew bundle install --file platform/macos/Brewfile
 
+      - name: Unlink runner-provided runtimes
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Homebrew shellenv must not select the runner's preinstalled runtimes.
+          formulae="$(brew list --formula)"
+          while IFS= read -r formula; do
+            case "$formula" in
+              node | node@* | python | python@*) brew unlink --formula "$formula" ;;
+            esac
+          done <<<"$formulae"
+          test ! -x /opt/homebrew/bin/node
+          test ! -x /opt/homebrew/bin/python3
+
       - name: Prepare fixed client home
         shell: bash
         run: |
