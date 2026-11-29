@@ -4,6 +4,8 @@
 
 import json
 import os
+import shlex
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -77,6 +79,8 @@ def paseo_entrypoint(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     paseo = tmp_path / "paseo"
     paseo.write_text(
         '#!/usr/bin/env bash\nset -eu\ntest "$1 $2" = "daemon run"\n'
+        'test -z "${PASEO_LISTEN+x}${PASEO_RELAY_ENABLED+x}${PASEO_DICTATION_ENABLED+x}"\n'
+        'test -z "${PASEO_VOICE_MODE_ENABLED+x}${PASEO_WEB_UI_ENABLED+x}"\n'
         'test "$PASEO_PASSWORD" = "$TEST_SECRET"\nprintf "%s\\n%s\\n" "$HOME" "$PATH"\n'
     )
     paseo.chmod(0o755)
@@ -155,3 +159,69 @@ def test_paseo_does_not_start_without_a_valid_password(
 
     assert result.returncode != 0
     assert not result.stdout
+
+
+def test_paseo_defaults_are_not_exported_to_environment() -> None:
+    environment = dict(
+        shlex.split(line)[1].split("=", 1)
+        for line in (_SERVICE / "run.sh").read_text().splitlines()
+        if line.startswith("export PASEO_") and "=" in line
+    )
+    assert environment == {}
+
+
+@pytest.mark.parametrize("edited", [False, True])
+def test_paseo_native_file_configuration(edited: bool, tmp_path: Path) -> None:
+    paseo = shutil.which("paseo")
+    node = shutil.which("node")
+    if paseo is None or node is None:
+        pytest.skip("Native Paseo settings require the installed isolated CLI")
+    packages = Path(paseo).parent.parent / "envs/%40getpaseo%2Fcli/node_modules/.pnpm"
+    modules = list(
+        packages.glob(
+            "@getpaseo+server@*/node_modules/@getpaseo/server/dist/server/server/config.js"
+        )
+    )
+    assert len(modules) == 1
+    persisted = json.loads((_HOME / ".paseo/config.json").read_text())
+    if edited:
+        persisted["features"]["dictation"]["enabled"] = True
+        persisted["features"]["voiceMode"]["enabled"] = True
+        persisted["features"]["webUi"]["enabled"] = False
+    script = """
+        const {resolveConfigFromPersisted} = await import(process.argv[1]);
+        const {resolveRequestedSpeechProviders} = await import(process.argv[2]);
+        const persisted = JSON.parse(process.argv[3]);
+        const env = {};
+        const config = resolveConfigFromPersisted(process.env.HOME, persisted, {env});
+        const speech = resolveRequestedSpeechProviders({env, persisted});
+        console.log(JSON.stringify({
+            listen: config.listen, relay: config.relayEnabled, webUi: config.webUi.enabled,
+            dictation: speech.dictationStt.enabled,
+            voice: [speech.voiceTurnDetection, speech.voiceStt, speech.voiceTts]
+                .map(x => x.enabled),
+        }));
+    """
+    result = subprocess.run(
+        [
+            node,
+            "--input-type=module",
+            "-e",
+            script,
+            modules[0].as_uri(),
+            (modules[0].parent / "speech/speech-config-resolver.js").as_uri(),
+            json.dumps(persisted),
+        ],
+        env={"HOME": str(tmp_path), "PATH": os.environ["PATH"]},
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert json.loads(result.stdout) == {
+        "listen": "0.0.0.0:8030",
+        "relay": False,
+        "webUi": not edited,
+        "dictation": edited,
+        "voice": [edited, edited, edited],
+    }

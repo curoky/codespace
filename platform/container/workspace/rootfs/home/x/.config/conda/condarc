@@ -1,1 +1,3 @@
 auto_activate: false
+plugins:
+  auto_accept_tos: true

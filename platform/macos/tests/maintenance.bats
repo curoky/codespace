@@ -102,6 +102,7 @@ file_mode() {
   for relative_path in \
     .gitconfig \
     .gitignore_global \
+    .bazelrc \
     .config/zsh/aliases.zsh \
     .config/zsh/functions.zsh \
     .config/zsh/git.zsh \
@@ -120,6 +121,9 @@ file_mode() {
 
   for relative_path in \
     .config/git/user.gitconfig \
+    .config/nix/nix.conf \
+    .config/uv/uv.toml \
+    Library/Preferences/edu.mit.Kerberos \
     .ssh/config \
     .ssh/codespace/config \
     .ssh/codespace/known_hosts/codespace \
@@ -147,11 +151,59 @@ file_mode() {
   done
 
   [ "$(file_mode "$HOME/.ssh/codespace")" = 700 ]
+  [ -f "$HOME/.npmrc" ]
+  [ ! -L "$HOME/.npmrc" ]
+  [ ! "$HOME/.npmrc" -ef "$WORKSPACE_HOME/.npmrc" ]
+  cmp "$HOME/.npmrc" "$WORKSPACE_HOME/.npmrc"
+  [ "$(file_mode "$HOME/.npmrc")" = 600 ]
+  [ ! -e "$HOME/Library/Application Support/go/env" ]
+  [ ! -L "$HOME/Library/Application Support/go/env" ]
   [ "$(file_mode "$WORKSPACE_HOME/.local/bin/eza-wrapper")" = 755 ]
   [ ! -e "$HOME/.local/bin/csecret" ]
   [ ! -L "$HOME/.local/bin/csecret" ]
   [ ! -e "$HOME/.local/opt/csecret" ]
   [ ! -e "$HOME/.config/csecret/key" ]
+  [ -L "$HOME/.config/codespace/app.sh" ]
+  [ "$HOME/.config/codespace/app.sh" -ef "$WORKSPACE_HOME/../../etc/profile.d/app.sh" ]
+  [ "$(file_mode "$HOME/.config/codespace/app.sh")" = 644 ]
+}
+
+@test "home configuration preserves npm credentials and Go user state" {
+  printf 'prefix=${HOME}/custom\n//registry.example.invalid/:_authToken=fixture-token\n' >"$HOME/.npmrc"
+  chmod 0600 "$HOME/.npmrc"
+  cp "$HOME/.npmrc" "$TEST_ROOT/npmrc.expected"
+  local go_env="$HOME/Library/Application Support/go/env"
+  mkdir -p "$(dirname "$go_env")"
+  printf 'GOTOOLCHAIN=local\n' >"$go_env"
+  cp "$go_env" "$TEST_ROOT/go-env.expected"
+
+  local _
+  for _ in 1 2; do
+    run "$MACOS_DIR/maintenance/home-links.sh"
+    [ "$status" -eq 0 ]
+    [[ "$output" != *fixture-token* ]]
+    [ ! -L "$HOME/.npmrc" ]
+    cmp "$HOME/.npmrc" "$TEST_ROOT/npmrc.expected"
+    cmp "$go_env" "$TEST_ROOT/go-env.expected"
+  done
+}
+
+@test "home configuration rejects linked or non-file npm user config" {
+  cp "$WORKSPACE_HOME/.npmrc" "$TEST_ROOT/npmrc.target"
+  local target
+  for target in "$TEST_ROOT/npmrc.target" "$TEST_ROOT/missing"; do
+    ln -s "$target" "$HOME/.npmrc"
+    run "$MACOS_DIR/maintenance/home-links.sh"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *'npm user config must be an independent regular file'* ]]
+    [ -L "$HOME/.npmrc" ]
+    cmp "$TEST_ROOT/npmrc.target" "$WORKSPACE_HOME/.npmrc"
+    rm "$HOME/.npmrc"
+  done
+  mkdir "$HOME/.npmrc"
+  run "$MACOS_DIR/maintenance/home-links.sh"
+  [ "$status" -ne 0 ]
+  [ -d "$HOME/.npmrc" ]
 }
 
 @test "editor links converge independently" {
@@ -190,20 +242,7 @@ file_mode() {
 
 @test "user-local shell paths match maintenance outputs" {
   local zshrc="$MACOS_HOME/.zshrc"
-
-  grep -Fqx '  "$HOME/.local/bin"' "$zshrc"
-  grep -Fqx '  "$HOME/.local/opt/uv/bin"' "$zshrc"
-  grep -Fqx '  "$HOME/.local/opt/node/tools/bin"' "$zshrc"
-  grep -Fqx '  "$HOME/.local/opt/node"' "$zshrc"
-  grep -Fqx '  "$HOME/.local/opt/node/nodejs26/bin"' "$zshrc"
-  grep -Fqx '  "$HOME/.local/opt/go/go1.27/bin"' "$zshrc"
-  grep -Fqx '  "$HOME/.local/profile/go/bin"' "$zshrc"
-  grep -Fqx 'export CARGO_HOME="$HOME/.cargo"' "$zshrc"
-  grep -Fqx 'export RUSTUP_HOME="$HOME/.local/opt/rust/rustup"' "$zshrc"
-  grep -Fqx '  "$CARGO_HOME/bin"' "$zshrc"
-  grep -Fqx '  "$HOME/.local/opt/rust/cargo/bin"' "$zshrc"
-  grep -Fqx 'export JAVA_HOME="$HOME/.local/opt/java/openjdk27"' "$zshrc"
-  grep -Fqx '  "$HOME/.local/opt/java"' "$zshrc"
-  grep -Fqx '  "$HOME/.local/opt/java/tools/bin"' "$zshrc"
-  grep -Fqx '  "$JAVA_HOME/bin"' "$zshrc"
+  grep -Fqx 'source "$HOME/.config/codespace/app.sh"' "$zshrc"
+  run grep -E '^export (CARGO_HOME|RUSTUP_HOME|JAVA_HOME|UV_|NPM_CONFIG_CACHE|TRAE|HOMEBREW_)' "$zshrc"
+  [ "$status" -eq 1 ]
 }

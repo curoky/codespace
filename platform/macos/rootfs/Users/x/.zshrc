@@ -4,6 +4,9 @@ export XDG_DATA_HOME="$HOME/.local/share"
 export XDG_RUNTIME_DIR="$XDG_CACHE_HOME/runtime"
 export TMPDIR="$XDG_CACHE_HOME/tmp"
 
+typeset -U path PATH
+source "$HOME/.config/codespace/app.sh"
+
 typeset -g +x ZSH="$HOME/.local/store/zsh-plugins/share/oh-my-zsh"
 typeset -g +x ZSH_CACHE_DIR="$XDG_CACHE_HOME/oh-my-zsh"
 typeset -g +x HISTFILE="$HOME/.zsh_history"
@@ -16,46 +19,13 @@ mkdir -p \
   "$TMPDIR" \
   "$ZSH_CACHE_DIR"
 
-export KRB5CCNAME="/tmp/krb5_ccache"
-export NPM_CONFIG_CACHE="$XDG_CACHE_HOME/npm"
-export RUFF_CACHE_DIR="$XDG_CACHE_HOME/ruff"
-export MYPY_CACHE_DIR="$XDG_CACHE_HOME/mypy"
-export TMUX_CONF_LOCAL="$XDG_CONFIG_HOME/tmux/tmux.conf.local"
-export GOPROXY="https://goproxy.cn,direct"
-export HOMEBREW_NO_ANALYTICS=1
-export HOMEBREW_NO_AUTO_UPDATE=1
-export UV_SYSTEM_CERTS=true
-export UV_TOOL_DIR="$HOME/.local/opt/uv/tools"
-export UV_TOOL_BIN_DIR="$HOME/.local/opt/uv/bin"
-export UV_PYTHON_INSTALL_DIR="$HOME/.local/opt/uv/python"
-export UV_PYTHON_BIN_DIR="$HOME/.local/opt/uv/bin"
-export JAVA_HOME="$HOME/.local/opt/java/openjdk27"
-export CARGO_HOME="$HOME/.cargo"
-export RUSTUP_HOME="$HOME/.local/opt/rust/rustup"
-
+# homebrew
 eval "$(/opt/homebrew/bin/brew shellenv)"
 
+# nix
 if [[ -r /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh ]]; then
   source /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh
 fi
-
-typeset -U path PATH
-path=(
-  "$HOME/.local/bin"
-  "$HOME/.local/opt/uv/bin"
-  "$HOME/.local/opt/node/tools/bin"
-  "$HOME/.local/opt/node"
-  "$HOME/.local/opt/node/nodejs26/bin"
-  "$HOME/go/bin"
-  "$HOME/.local/opt/go/go1.27/bin"
-  "$HOME/.local/profile/go/bin"
-  "$CARGO_HOME/bin"
-  "$HOME/.local/opt/rust/cargo/bin"
-  "$HOME/.local/opt/java"
-  "$HOME/.local/opt/java/tools/bin"
-  "$JAVA_HOME/bin"
-  "${path[@]}"
-)
 
 typeset -U fpath FPATH
 fpath=(

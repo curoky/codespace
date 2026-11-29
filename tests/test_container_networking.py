@@ -974,7 +974,10 @@ def test_go_installations_and_editor_tools_use_the_home_local_sdk() -> None:
         'destination="$HOME/.local/opt/go/go${version}"'
         in (macos / "maintenance/go.sh").read_text()
     )
-    assert '"$HOME/.local/opt/go/go1.27/bin"' in (macos / "rootfs/Users/x/.zshrc").read_text()
+    assert (
+        '"$HOME/.local/opt/go/go1.27/bin"'
+        in (workspace / "rootfs/etc/profile.d/app.sh").read_text()
+    )
     assert (
         "test ! -e /opt/resource/home/x/.local/opt/go"
         in (workspace / "resource.Dockerfile").read_text()
@@ -999,7 +1002,7 @@ def test_rust_toolchain_installations_are_separate_from_user_cargo_data() -> Non
         "test ! -e /opt/resource/home/x/.local/opt/rust"
         in (workspace / "resource.Dockerfile").read_text()
     )
-    shell = (macos / "rootfs/Users/x/.zshrc").read_text()
+    shell = (workspace / "rootfs/etc/profile.d/app.sh").read_text()
     assert 'export CARGO_HOME="$HOME/.cargo"' in shell
     assert 'export RUSTUP_HOME="$HOME/.local/opt/rust/rustup"' in shell
     assert '"$HOME/.local/opt/rust/cargo/bin"' in shell
@@ -1137,7 +1140,7 @@ def test_workspace_podman_separates_image_files_from_user_data() -> None:
     assert "--network-config-dir=/opt/podman/network" in server
     assert "/opt/podman/conf" not in server
     assert "/opt/podman/bin" in profile
-    assert "export BUILDAH_ISOLATION=chroot" in profile
+    assert "export_linux BUILDAH_ISOLATION=chroot" in profile
     assert "export BUILDAH_ISOLATION=chroot" in server
     assert "exec /opt/podman/bin/podman-server" in run
     assert "exec /opt/podman/bin/podman-server --stop-all" in finish
