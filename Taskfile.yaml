@@ -7,6 +7,9 @@ includes:
   codex:
     taskfile: platform/container/workspace/tools/codex-llmbox/Taskfile.yaml
     dir: platform/container/workspace/tools/codex-llmbox
+  gemini-quota:
+    taskfile: platform/macos/apps/gemini-quota/Taskfile.yaml
+    dir: platform/macos/apps/gemini-quota
 
 vars:
   WORKSPACE_IMAGE: platform/container/workspace
