@@ -20,8 +20,12 @@
 - [home-links](maintenance/home-links.sh) 将 [macOS source](rootfs/Users/x/) 与共享
   Workspace source 装配到 Home；source 文件默认 `0600`、可执行内容 `0755`，仅需独立
   inode/权限/运行期修改时 copy。静态 SSH material 来自声明，动态 route 属于控制面。
-- npm cache 与 Go proxy 仅由 [.zshrc](rootfs/Users/x/.zshrc) 提供默认值，GUI/LaunchAgent
-  不保证继承；Go 用户 env 文件不受管，保留 `go env -w`。`.npmrc` 仅缺失时安装独立
+- [.zshrc](rootfs/Users/x/.zshrc) 用 `--shell-init` 加载共享
+  [app.sh](../container/workspace/rootfs/etc/profile.d/app.sh)，先设置 XDG/TMPDIR 并创建目录，
+  再初始化 Homebrew/Nix、提升受管 PATH；普通加载不改 XDG/TMPDIR、不重排已有 PATH。
+  home-links 以 `0644` 链接到
+  `.config/codespace/app.sh`，保留 Workspace 普通用户读取权限。GUI/LaunchAgent 不保证继承
+  Shell 环境；不强制 Go proxy，用户 env 文件不受管，保留 `go env -w`。`.npmrc` 仅缺失时安装独立
   `0600` 副本，已有文件不覆盖、symlink/非文件直接失败，避免登录 token 写回仓库。
   Atuin daemon 直接读取共享文件；Kerberos 使用 Apple Heimdal 的
   `Library/Preferences/edu.mit.Kerberos`，不套用 Linux 路径/key。

@@ -23,10 +23,11 @@ description: 维护本仓库工具默认配置与跨平台分发，已有环境�
 这不是迁移已有必要原生文件或共享工具配置的理由。
 
 工具会写入凭据或本机状态的用户文件不链接回仓库，已有环境默认值不机械补到这类文件。
-npm cache 与 macOS Go proxy 保留已有环境入口；`.npmrc` 的原有 prefix 保留文件，不反向
+npm cache 保留已有环境入口；`.npmrc` 的原有 prefix 保留文件，不反向
 增加环境变量。macOS 仅在 `.npmrc` 缺失时安装独立副本，后续不整份覆盖用户内容；不分发
-Go 用户 env 文件，也不设置 `GOENV=off` 禁止用户原生写入。仅有 Shell 环境默认值不保证
-GUI/LaunchAgent 生效，如需覆盖这些消费者先确认安全的原生入口，不强加用户状态文件。
+Go 用户 env 文件，不强制 `GOPROXY`，也不设置 `GOENV=off` 禁止用户原生写入。仅有 Shell
+环境默认值不保证 GUI/LaunchAgent 生效，如需覆盖这些消费者先确认安全的原生入口，
+不强加用户状态文件。
 
 新增普通工具设置优先安全的原生文件；上述用户状态例外、原生 env-only 或必要的进程
 输入保留环境。服务不加载交互式 Shell 不构成复制共享文件设置到环境的理由，先确认
@@ -42,7 +43,7 @@ GUI/LaunchAgent 生效，如需覆盖这些消费者先确认安全的原生入�
 | 来源 / 消费者 | 修改与检查入口 |
 | --- | --- |
 | Workspace 默认文件与环境 | `platform/container/workspace/rootfs/home/x/`、`rootfs/etc/profile.d/app.sh` 与 `.zshrc`；读取 Workspace 指南 |
-| macOS 默认文件与环境 | `platform/macos/rootfs/Users/x/`、`.zshrc` 与 `maintenance/home-links.sh`；可共享文件复用 Workspace source，读取 macOS 指南 |
+| macOS 默认文件与环境 | `platform/macos/rootfs/Users/x/` 与 `maintenance/home-links.sh`；`.zshrc` 用 `--shell-init` 加载链接到 `.config/codespace/app.sh` 的共享 profile，初始化 Homebrew/Nix 后提升受管 PATH；工具变量在 `app.sh` 原有分组维护，平台值用 `export_linux/export_darwin`；读取 macOS 指南 |
 | WSL | 继承 Workspace filesystem，仅核对 `platform/wsl/` overlay/boot 是否改变消费方式；不另存第三份共享配置 |
 | Service、编辑器、GUI、安装任务 | 检查所属 definition、editor settings、LaunchAgent 或 maintenance 脚本；专属启动设置不额外补文件，不假设加载交互式 Shell |
 

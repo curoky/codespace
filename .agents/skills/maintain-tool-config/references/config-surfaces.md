@@ -4,6 +4,13 @@
 升级或新增设置仍须核实当前原生能力。Workspace home 指
 `platform/container/workspace/rootfs/home/x`，macOS home 指
 `platform/macos/rootfs/Users/x`。WSL 继承 Workspace，不另维护共享副本。
+工具环境共用 Workspace `rootfs/etc/profile.d/app.sh`；macOS home-links 将该 source 以
+`0644` 链接到 `.config/codespace/app.sh`。两端 `.zshrc` 都用 `--shell-init` 设置共享
+XDG/TMPDIR 并创建目录；macOS 随后初始化 Homebrew/Nix、提升受管 PATH。
+普通 profile 加载保留调用方的 XDG/TMPDIR，不创建目录、不重排已有 PATH，避免影响
+非交互进程与项目覆盖。
+相同路径/值用通用 `add_path`/`export`，仅平台专属项用带后缀的函数；保留原有工具分组，
+共享 PATH 次序统一，不把容器路径带到 macOS。
 
 ## Existing Environment Sources
 
@@ -17,7 +24,7 @@
 | Conda ToS plugin | Workspace `.config/conda/condarc`；`CONDA_PLUGINS_AUTO_ACCEPT_TOS` | plugin 设置由 Conda plugin context 解析；测试只读设置，不触发 ToS 操作 |
 | Nix search path | Workspace 用户 `.config/nix/nix.conf`；`NIX_PATH` | Nix search path 不展开 `~`，固定 rootfs 用户用绝对路径；其余 Nix 默认值只维护原生文件 |
 | Kerberos cache name | Workspace `/etc/krb5.conf`、macOS `Library/Preferences/edu.mit.Kerberos`；`KRB5CCNAME` | MIT 用 `default_ccache_name`，Apple Heimdal 用 `default_cc_name`；两端均指定 `FILE:` 类型，不复制 cache 内容 |
-| Go proxy | macOS `GOPROXY` | 保留已有 Shell 默认值；不分发用户 env 文件或设置 `GOENV=off`，用户可通过 `go env -w` 写本机状态 |
+| Go proxy | 原生默认值、用户配置或调用方 `GOPROXY` | profile 中的 macOS 默认 proxy 保留为注释，不强制覆盖；不分发用户 env 文件或设置 `GOENV=off`，用户可通过 `go env -w` 写本机状态 |
 | uv system certs | macOS `.config/uv/uv.toml`；`UV_SYSTEM_CERTS` | 原生 key `system-certs`；Workspace 未声明此平台默认值，不机械增加 |
 | Trae seed relay | 共享 `.trae/traecli.toml`；`TRAE_SEED_SUPER_RELAY_ENABLED` | 当前 CLI 使用带 `TRAE_` 前缀的变量；`.trae-cn` 复用共享 source |
 

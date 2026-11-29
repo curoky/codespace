@@ -8,6 +8,7 @@ on:
       - '.agents/skills/maintain-tool-config/**'
       - 'platform/macos/**'
       - 'platform/container/workspace/rootfs/home/x/**'
+      - 'platform/container/workspace/rootfs/etc/profile.d/app.sh'
       - 'platform/container/workspace/tools/node-tool/**'
       - 'platform/container/workspace/tools/java-tool/**'
       - 'platform/container/workspace/go.mod'
@@ -152,7 +153,6 @@ jobs:
             [[ "$(npm config get prefix)" == "$HOME/.local" ]] &&
             [[ "$(npm --userconfig /dev/null config get cache)" == "$HOME/.cache/npm" ]] &&
             [[ "$(go env GOVERSION)" == go1.27.4 ]] &&
-            [[ "$(go env GOPROXY)" == https://goproxy.cn,direct ]] &&
             [[ "$(rustup show active-toolchain)" == 1.100.0-aarch64-apple-darwin* ]] &&
             [[ "$(java -XshowSettings:properties -version 2>&1)" == *"java.version = 27.0.1.1"* ]] &&
             [[ "$(gcc -dumpfullversion)" == 16.2.0 ]] &&

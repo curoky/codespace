@@ -163,6 +163,9 @@ file_mode() {
   [ ! -L "$HOME/.local/bin/csecret" ]
   [ ! -e "$HOME/.local/opt/csecret" ]
   [ ! -e "$HOME/.config/csecret/key" ]
+  [ -L "$HOME/.config/codespace/app.sh" ]
+  [ "$HOME/.config/codespace/app.sh" -ef "$WORKSPACE_HOME/../../etc/profile.d/app.sh" ]
+  [ "$(file_mode "$HOME/.config/codespace/app.sh")" = 644 ]
 }
 
 @test "home configuration preserves npm credentials and Go user state" {
@@ -239,20 +242,7 @@ file_mode() {
 
 @test "user-local shell paths match maintenance outputs" {
   local zshrc="$MACOS_HOME/.zshrc"
-
-  grep -Fqx '  "$HOME/.local/bin"' "$zshrc"
-  grep -Fqx '  "$HOME/.local/opt/uv/bin"' "$zshrc"
-  grep -Fqx '  "$HOME/.local/opt/node/tools/bin"' "$zshrc"
-  grep -Fqx '  "$HOME/.local/opt/node"' "$zshrc"
-  grep -Fqx '  "$HOME/.local/opt/node/nodejs26/bin"' "$zshrc"
-  grep -Fqx '  "$HOME/.local/opt/go/go1.27/bin"' "$zshrc"
-  grep -Fqx '  "$HOME/.local/profile/go/bin"' "$zshrc"
-  grep -Fqx 'export CARGO_HOME="$HOME/.cargo"' "$zshrc"
-  grep -Fqx 'export RUSTUP_HOME="$HOME/.local/opt/rust/rustup"' "$zshrc"
-  grep -Fqx '  "$CARGO_HOME/bin"' "$zshrc"
-  grep -Fqx '  "$HOME/.local/opt/rust/cargo/bin"' "$zshrc"
-  grep -Fqx 'export JAVA_HOME="$HOME/.local/opt/java/openjdk27"' "$zshrc"
-  grep -Fqx '  "$HOME/.local/opt/java"' "$zshrc"
-  grep -Fqx '  "$HOME/.local/opt/java/tools/bin"' "$zshrc"
-  grep -Fqx '  "$JAVA_HOME/bin"' "$zshrc"
+  grep -Fqx 'source "$HOME/.config/codespace/app.sh" --shell-init' "$zshrc"
+  run grep -E '^export (CARGO_HOME|RUSTUP_HOME|JAVA_HOME|UV_|NPM_CONFIG_CACHE|TRAE|HOMEBREW_|XDG_|TMPDIR)' "$zshrc"
+  [ "$status" -eq 1 ]
 }

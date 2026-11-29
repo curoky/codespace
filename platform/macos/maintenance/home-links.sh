@@ -3,6 +3,7 @@ set -euo pipefail
 
 macos_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 macos_home="$macos_dir/rootfs/Users/x"
+workspace_rootfs="$(cd "$macos_dir/../container/workspace/rootfs" && pwd -P)"
 workspace_home="$(cd "$macos_dir/../container/workspace/rootfs/home/x" && pwd -P)"
 
 link_home_path() {
@@ -69,6 +70,7 @@ link_home_path "$workspace_home" ".ssh/workspace_login_key_ed25519" \
 link_home_path "$macos_home" ".ssh/codespace/known_hosts/codespace"
 
 link_home_path "$macos_home" ".zshrc"
+link_home_path "$workspace_rootfs" "etc/profile.d/app.sh" ".config/codespace/app.sh" 0644
 link_home_path "$workspace_home" ".bazelrc"
 link_home_path "$workspace_home" ".config/ruff/ruff.toml"
 link_home_path "$workspace_home" ".config/mypy/config"

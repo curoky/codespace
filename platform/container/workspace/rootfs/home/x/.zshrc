@@ -1,13 +1,4 @@
-export XDG_CACHE_HOME="$HOME/.cache"
-export XDG_CONFIG_HOME="$HOME/.config"
-export XDG_DATA_HOME="$HOME/.local/share"
-export XDG_RUNTIME_DIR="$XDG_CACHE_HOME/runtime"
-export TMPDIR="$XDG_CACHE_HOME/tmp"
-export NPM_CONFIG_CACHE="$XDG_CACHE_HOME/npm"
-export TMUX_CONF_LOCAL="$XDG_CONFIG_HOME/tmux/tmux.conf.local"
-export WORKSPACE=/workspace
-
-mkdir -p "$XDG_CACHE_HOME" "$XDG_RUNTIME_DIR" "$XDG_DATA_HOME" "$TMPDIR"
+source /etc/profile.d/app.sh --shell-init
 
 ulimit -Sn 1024768 2>/dev/null || true
 
