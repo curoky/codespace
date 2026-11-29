@@ -1,0 +1,9 @@
+{
+  "disabledSkills": [],
+  "builtinSkillStatus": {
+    "bits-code-guard": false,
+    "bits-unit-test-gen": false
+  },
+  "managedSkills": {},
+  "deletedSkills": []
+}

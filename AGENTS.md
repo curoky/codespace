@@ -32,7 +32,8 @@ Linux 是唯一受管 remote Host；本机控制面通过 OpenSSH 管理 Host �
   CLI 独立声明。Rust SDK 精确锁定，不用浮动 channel；用户数据/cache/manager 保持原生布局。
 - 工具默认配置按 [maintain-tool-config](.agents/skills/maintain-tool-config/SKILL.md) 维护：
   Workspace/macOS 保持语义和相对布局一致，WSL 继承共享来源；不将文件设置反向导出。
-  凭据/本机状态文件不链接回仓库，初始化用独立副本并保留用户内容；仓库同步不代表运行期已应用。
+  macOS 维护强制覆盖声明目标，默认 link；copy 须逐项 review 并说明必要性。
+  凭据/本机状态不写回仓库；仓库同步不代表运行期已应用。
 - 通用 AI 工作手册以 Workspace home rootfs 为共享来源，macOS 按声明条目链接；平台环境
   规则由对应平台拥有，依赖容器服务或 secret 的 skills 不跨平台分发。项目维护 skills
   留在 `.agents/skills/`，不作为用户级工作手册安装。两端 Codex 全局规则保持完整文件，
