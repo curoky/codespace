@@ -110,7 +110,7 @@ def test_workspace_agents_share_codex_skills() -> None:
         )
 
 
-def test_app_profile_prioritizes_managed_tools_and_preserves_inherited_environment(
+def test_linux_app_profile_prioritizes_managed_tools_and_preserves_inherited_environment(
     tmp_path: Path,
 ) -> None:
     profile = _CONTAINER / "workspace/rootfs/etc/profile.d/app.sh"
@@ -132,7 +132,7 @@ def test_app_profile_prioritizes_managed_tools_and_preserves_inherited_environme
         [
             "/bin/bash",
             "-c",
-            '. "$1"; . "$1"; env -0',
+            'uname() { echo Linux; }; . "$1"; . "$1"; env -0',
             "profile-test",
             str(profile),
         ],
