@@ -45,20 +45,31 @@ copy_home_path() {
   printf 'installed %s\n' "$destination"
 }
 
-npm_user_config="$HOME/.npmrc"
-if [[ -L "$npm_user_config" || (-e "$npm_user_config" && ! -f "$npm_user_config") ]]; then
-  printf 'error: npm user config must be an independent regular file: %s\n' "$npm_user_config" >&2
-  exit 1
-fi
+seeded_user_configs=(
+  ".npmrc"
+  ".gemini/antigravity-cli/settings.json"
+  ".gemini/config/config.json"
+)
+for relative_path in "${seeded_user_configs[@]}"; do
+  destination="$HOME/$relative_path"
+  if [[ -L "$destination" || (-e "$destination" && ! -f "$destination") ]]; then
+    printf 'error: user config must be an independent regular file: %s\n' "$destination" >&2
+    exit 1
+  fi
+done
 
 install -d -m 0700 "$HOME/.ssh" "$HOME/.ssh/codespace" \
   "$HOME/.ssh/codespace/known_hosts" "$HOME/.ssh/codespace/workspaces"
 
-# npm login writes credentials here; seed defaults without replacing user state.
-if [[ ! -e "$npm_user_config" ]]; then
-  install -m 0600 "$workspace_home/.npmrc" "$npm_user_config"
-  printf 'installed %s\n' "$npm_user_config"
-fi
+# Native CLIs save credentials, preferences and local paths; only seed missing files.
+for relative_path in "${seeded_user_configs[@]}"; do
+  destination="$HOME/$relative_path"
+  if [[ ! -e "$destination" ]]; then
+    mkdir -p "$(dirname "$destination")"
+    install -m 0600 "$workspace_home/$relative_path" "$destination"
+    printf 'installed %s\n' "$destination"
+  fi
+done
 
 link_home_path "$workspace_home" ".gitconfig"
 link_home_path "$workspace_home" ".gitignore_global"

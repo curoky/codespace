@@ -657,6 +657,54 @@ def test_macos_npm_native_credentials_stay_outside_source(tmp_path: Path) -> Non
     assert "fixture-token" not in output
 
 
+def test_antigravity_defaults_exclude_machine_state() -> None:
+    source = _WORKSPACE / "home/x/.gemini/antigravity-cli/settings.json"
+    assert not source.is_symlink()
+    assert json.loads(source.read_text()) == {
+        "colorScheme": "solarized light",
+        "model": "Gemini 4 Neon (High)",
+    }
+    dockerfile = (_ROOT / "platform/container/workspace/Dockerfile").read_text()
+    assert (
+        "COPY --link --chown=5230:5230 platform/container/workspace/rootfs/home/x/ /home/x/"
+        in dockerfile
+    )
+    config = _WORKSPACE / "home/x/.gemini/config/config.json"
+    assert not config.is_symlink()
+    assert json.loads(config.read_text()) == {"plugins": {"swarm": {"enabled": True}}}
+
+
+def test_antigravity_native_plugin_state_stays_outside_source(tmp_path: Path) -> None:
+    agy = _native("agy")
+    macos = tmp_path / "platform/macos"
+    workspace_home = tmp_path / "platform/container/workspace/rootfs/home/x"
+    shutil.copytree(_ROOT / "platform/macos", macos, symlinks=True)
+    shutil.copytree(_WORKSPACE / "home/x", workspace_home, symlinks=True)
+    shutil.copytree(_WORKSPACE / "etc", workspace_home.parents[1] / "etc", symlinks=True)
+    source = workspace_home / ".gemini/config/config.json"
+    original = source.read_bytes()
+    home = tmp_path / "home with spaces"
+    environment = {"HOME": str(home), "PATH": os.environ["PATH"]}
+    command = [str(macos / "maintenance/home-links.sh")]
+    _run(command, environment, tmp_path)
+    user_config = home / ".gemini/config/config.json"
+    assert not user_config.is_symlink()
+    assert not user_config.samefile(source)
+    assert user_config.stat().st_mode & 0o777 == 0o600
+    plugin = home / ".gemini/config/plugins/swarm/plugin.json"
+    plugin.parent.mkdir(parents=True)
+    plugin.write_text('{"name":"swarm","disabled":true}\n')
+    plugins = json.loads(_run([agy, "plugin", "list", "--json"], environment, tmp_path))
+    assert plugins == [{"name": "swarm", "enabled": True, "path": str(plugin.parent)}]
+    _run([agy, "plugin", "disable", "swarm"], environment, tmp_path)
+    preferences = user_config.read_bytes()
+    assert json.loads(preferences)["plugins"]["swarm"]["enabled"] is False
+    assert source.read_bytes() == original
+    _run(command, environment, tmp_path)
+    assert user_config.read_bytes() == preferences
+    assert source.read_bytes() == original
+
+
 def _native(tool: str) -> str:
     executable = shutil.which(tool)
     if executable is None:
