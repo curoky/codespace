@@ -338,7 +338,7 @@ def test_workspace_keeps_required_python_and_bundles_python_tools() -> None:
     )
     assert '"$UV_PYTHON_BIN_DIR"' in profile
     assert "UV_PYTHON_BIN_DIR=/home/x/.local/opt/uv/bin" in dockerfile
-    assert "uv sync --project /opt/codespace-agent" not in runtime_stage
+    assert "uv sync --project " not in runtime_stage
     python_tools = {
         "copyparty",
         "licenseheaders",
@@ -603,7 +603,9 @@ def test_workspace_bundles_compiled_executables() -> None:
     assert "ENV CGO_ENABLED=0" in dockerfile
     assert "ARG TARGETOS" not in dockerfile
     assert "ARG TARGETARCH" not in dockerfile
-    assert "/out/workspace-agent /opt/codespace-agent/workspace-agent" in dockerfile
+    agent_run = (workspace / "rootfs/etc/s6/s6-rc.d/workspace-agent/run").read_text()
+    assert "/out/workspace-agent /opt/workspace-agent\n" in dockerfile
+    assert "exec /opt/workspace-agent\n" in agent_run
     assert "/out/node-tool /home/x/.local/opt/node/node-tool" in dockerfile
     assert "/out/java-tool /home/x/.local/opt/java/java-tool" in dockerfile
     assert (
@@ -1106,13 +1108,36 @@ def test_workspace_podman_separates_image_files_from_user_data() -> None:
     assert not (workspace / "rootfs/usr/local/bin/podman").exists()
     assert not (workspace / "rootfs/usr/local/bin/podman-server").exists()
     assert "chown" not in configure
-    ownership = dockerfile.index("chown -hR 5230:5230 /home/x")
+    runtime = dockerfile.split("FROM docker.io/$BASE_IMAGE AS workspace\n", 1)[1]
+    assert "chown -hR" not in runtime
     assert (
-        dockerfile.index("COPY platform/container/workspace/rootfs/ /")
-        < ownership
-        < dockerfile.index("COPY --link --from=stage_sb")
+        "COPY --link --chown=5230:5230 "
+        "platform/container/workspace/rootfs/home/x/ /home/x/" in runtime
     )
+    assert {path.name for path in (workspace / "rootfs").iterdir()} == {
+        "etc",
+        "home",
+        "opt",
+        "usr",
+    }
+    for directory in ("etc", "opt", "usr"):
+        assert (
+            f"COPY --link platform/container/workspace/rootfs/{directory}/ /{directory}/" in runtime
+        )
     assert "/usr/local/libexec/codespace" not in configure
+
+
+def test_workspace_configures_system_and_s6_after_payload_assembly() -> None:
+    dockerfile = (_CONTAINER / "workspace/Dockerfile").read_text()
+    runtime = dockerfile.split("FROM docker.io/$BASE_IMAGE AS workspace\n", 1)[1]
+    copies = [line for line in runtime.splitlines() if line.startswith("COPY ")]
+
+    assert all(line.startswith("COPY --link ") for line in copies)
+    assert runtime.count("\nRUN ") == 1
+    assert runtime.rindex("\nCOPY ") < runtime.index("\nRUN ")
+    assert "scripts/configure-system.sh,target=/tmp/configure-system.sh" in runtime
+    assert "scripts/install-s6.sh,target=/tmp/install-s6.sh" in runtime
+    assert "bash /tmp/configure-system.sh \\\n  && bash /tmp/install-s6.sh" in runtime
 
 
 def test_workspace_podman_generates_nvidia_cdi_from_runtime_driver() -> None:

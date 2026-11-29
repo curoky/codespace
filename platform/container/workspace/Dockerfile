@@ -166,39 +166,26 @@ RUN export NIX_CONFIG='filter-syscalls = false' \
   && curl -fsSL https://nixos.org/nix/install | sh -s -- --no-daemon \
   && nix-channel --add https://nixos.org/channels/nixpkgs-unstable nixpkgs_unstable \
   && nix-channel --add https://nixos.org/channels/nixos-26.05 nixpkgs \
-  # && nix-channel --add https://nixos.org/channels/nixos-25.05 nixpkgs_2505 \
   && nix-channel --update \
   && nix-env -iA \
-    # nixpkgs.ollama-cpu
-    # nixpkgs.mitmproxy nixpkgs.copyparty nixpkgs.dool nixpkgs.git-filter-repo \
-    # nixpkgs.lemminx nixpkgs.ghidra nixpkgs.maven \
     nixpkgs_unstable.codex nixpkgs_unstable.claude-code \
     nixpkgs_unstable.xvfb nixpkgs_unstable.xvfb-run nixpkgs_unstable.chromium \
-    # nixpkgs.markdownlint-cli2 nixpkgs.pnpm nixpkgs.prettier \
     -p /nix/var/nix/profiles/default \
-  # && nix-env -iA nixpkgs.jdk8_headless -p /nix/var/nix/profiles/jdk8 \
-  # && nix-env -iA nixpkgs.jdk25_headless -p /nix/var/nix/profiles/jdk25 \
-  # && nix-env -iA nixpkgs.nodejs_24 -p /nix/var/nix/profiles/default \
-  # && nix-env -iA nixpkgs.nodejs_24 -p /nix/var/nix/profiles/nodejs-24 \
-  # && nix-env -iA nixpkgs.nodejs_26 -p /nix/var/nix/profiles/nodejs-26 \
-  # && nix-env -iA nixpkgs.go_1_26 -p /nix/var/nix/profiles/default \
-  # && nix-env -iA nixpkgs.go_1_26 -p /nix/var/nix/profiles/go-1_26 \
-  # && nix-env -iA nixpkgs_2505.gcc12 -p /nix/var/nix/profiles/gcc-12 \
   && nix-env -iA nixpkgs.gcc16 -p /nix/var/nix/profiles/default \
-  # && nix-env -iA nixpkgs.clang_21 -p /nix/var/nix/profiles/clang-21 \
   && nix-collect-garbage -d \
   && nix-store --optimise
 
 # --------------------------------- Runtime ----------------------------------
 FROM docker.io/$BASE_IMAGE AS workspace
 
-COPY platform/container/workspace/rootfs/ /
-RUN chown -hR 5230:5230 /home/x
+COPY --link platform/container/workspace/rootfs/etc/ /etc/
+COPY --link platform/container/workspace/rootfs/opt/ /opt/
+COPY --link platform/container/workspace/rootfs/usr/ /usr/
+COPY --link --chown=5230:5230 platform/container/workspace/rootfs/home/x/ /home/x/
 
 COPY --link --from=stage_sb /usr/local /usr/local
-COPY --chown=5230:5230 --from=stage_workspace_tools /out/workspace-agent /opt/codespace-agent/workspace-agent
-RUN --mount=type=bind,source=platform/container/workspace/scripts/configure-system.sh,target=/tmp/configure-system.sh \
-  bash /tmp/configure-system.sh
+COPY --link --chown=5230:5230 --from=stage_workspace_tools /out/workspace-agent /opt/workspace-agent
+COPY --link --from=stage_nvidia_container_toolkit /opt/nvidia-container-toolkit/ /opt/nvidia/nvidia-container-toolkit/
 
 COPY --link --chown=5230:5230 --from=stage_nix /nix /nix
 COPY --link --chown=5230:5230 --from=stage_nix /home/x/.nix-defexpr /home/x/.nix-defexpr
@@ -211,14 +198,12 @@ COPY --link --chown=5230:5230 --from=stage_go /home/x/.local/opt/go /home/x/.loc
 COPY --link --chown=5230:5230 --from=stage_rust /home/x/.local/opt/rust /home/x/.local/opt/rust
 COPY --link --chown=5230:5230 --from=stage_java /home/x/.local/opt/java /home/x/.local/opt/java
 COPY --link --chown=5230:5230 --from=stage_workspace_tools /out/codex-llmbox /home/x/.local/opt/stage_codex_llmbox/bin/codex-llmbox
-COPY --link --chown=5230:5230 \
-  platform/container/workspace/tools/csecret/csecret.sh \
-  platform/container/workspace/tools/csecret/secrets.json.gpg \
-  /home/x/.local/opt/csecret/
-COPY --link --from=stage_nvidia_container_toolkit /opt/nvidia-container-toolkit/ /opt/nvidia/nvidia-container-toolkit/
+COPY --link --chown=5230:5230 platform/container/workspace/tools/csecret/ /home/x/.local/opt/csecret/
 
-RUN --mount=type=bind,source=platform/container/workspace/scripts/install-s6.sh,target=/tmp/install-s6.sh \
-  bash /tmp/install-s6.sh
+RUN --mount=type=bind,source=platform/container/workspace/scripts/configure-system.sh,target=/tmp/configure-system.sh \
+  --mount=type=bind,source=platform/container/workspace/scripts/install-s6.sh,target=/tmp/install-s6.sh \
+  bash /tmp/configure-system.sh \
+  && bash /tmp/install-s6.sh
 
 USER root
 ENTRYPOINT ["/etc/s6/init/bin/init"]
