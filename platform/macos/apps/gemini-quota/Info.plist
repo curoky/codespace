@@ -6,6 +6,8 @@
     <string>gemini-quota</string>
     <key>CFBundleIdentifier</key>
     <string>local.codespace.gemini-quota</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon.icns</string>
     <key>CFBundleName</key>
     <string>Gemini Quota</string>
     <key>CFBundlePackageType</key>

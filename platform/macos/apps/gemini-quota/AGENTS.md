@@ -24,4 +24,5 @@ macOS 透明置顶浮窗，显示 Gemini 周额度、5 小时额度及重置倒�
 
 - [gemini-quota.swift](gemini-quota.swift)：查询、状态、浮窗与应用生命周期，保持单文件实现。
 - [Info.plist](Info.plist)：bundle 身份、最低系统版本与无 Dock 图标的应用声明。
+- [AppIcon.icns](AppIcon.icns)：Finder 应用图标，随 bundle 签名。
 - [Taskfile.yaml](Taskfile.yaml)：编译、打包与签名，由根 Taskfile 的 `gemini-quota` namespace 接入。
