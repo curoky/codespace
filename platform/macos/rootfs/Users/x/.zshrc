@@ -18,6 +18,8 @@ mkdir -p \
 
 export KRB5CCNAME="/tmp/krb5_ccache"
 export NPM_CONFIG_CACHE="$XDG_CACHE_HOME/npm"
+export RUFF_CACHE_DIR="$XDG_CACHE_HOME/ruff"
+export MYPY_CACHE_DIR="$XDG_CACHE_HOME/mypy"
 export TMUX_CONF_LOCAL="$XDG_CONFIG_HOME/tmux/tmux.conf.local"
 export GOPROXY="https://goproxy.cn,direct"
 export HOMEBREW_NO_ANALYTICS=1
