@@ -9,11 +9,12 @@ tasks:
       NATIVE_ARCH:
         sh: uname -m
     cmds:
-      - mkdir -p "{{.APP}}/Contents/MacOS"
+      - mkdir -p "{{.APP}}/Contents/MacOS" "{{.APP}}/Contents/Resources"
       - >-
         xcrun swiftc -O -target {{.NATIVE_ARCH}}-apple-macos15.0
         -swift-version 6 -strict-concurrency=complete -warnings-as-errors
         gemini-quota.swift -o "{{.APP}}/Contents/MacOS/gemini-quota"
       - cp Info.plist "{{.APP}}/Contents/Info.plist"
+      - cp AppIcon.icns "{{.APP}}/Contents/Resources/AppIcon.icns"
       - plutil -lint "{{.APP}}/Contents/Info.plist"
       - codesign --force --sign - "{{.APP}}"
