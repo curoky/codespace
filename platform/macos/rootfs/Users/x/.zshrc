@@ -1,3 +1,4 @@
+# environment
 export XDG_CACHE_HOME="$HOME/.cache"
 export XDG_CONFIG_HOME="$HOME/.config"
 export XDG_DATA_HOME="$HOME/.local/share"
@@ -7,9 +8,13 @@ export TMPDIR="$XDG_CACHE_HOME/tmp"
 typeset -U path PATH
 source "$HOME/.config/codespace/app.sh"
 
-typeset -g +x ZSH="$HOME/.local/store/zsh-plugins/share/oh-my-zsh"
-typeset -g +x ZSH_CACHE_DIR="$XDG_CACHE_HOME/oh-my-zsh"
-typeset -g +x HISTFILE="$HOME/.zsh_history"
+# Shell settings precede plugins and user overrides.
+ZSH="$HOME/.local/store/zsh-plugins/share/oh-my-zsh"
+ZSH_CACHE_DIR="$XDG_CACHE_HOME/oh-my-zsh"
+HISTFILE="$HOME/.zsh_history"
+ZSH_HIGHLIGHT_HIGHLIGHTERS=(main brackets cursor)
+ZSH_AUTOSUGGEST_BUFFER_MAX_SIZE=40
+ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE="fg=244"
 
 mkdir -p \
   "$XDG_CACHE_HOME" \
@@ -27,6 +32,11 @@ if [[ -r /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh ]]; then
   source /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh
 fi
 
+# history
+source "$ZSH/lib/history.zsh"
+setopt HIST_FIND_NO_DUPS HIST_SAVE_NO_DUPS
+
+# completions
 typeset -U fpath FPATH
 fpath=(
   "$HOME/.local/share/zsh/site-functions"
@@ -35,30 +45,29 @@ fpath=(
   "${fpath[@]}"
 )
 
-typeset -ga ZSH_HIGHLIGHT_HIGHLIGHTERS=(main brackets cursor)
-typeset -g +x ZSH_AUTOSUGGEST_BUFFER_MAX_SIZE=40
-typeset -g +x ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE="fg=244"
-
+# Plugins below register completions through compdef.
 autoload -Uz compinit
 compinit -i -d "$ZSH_CACHE_DIR/zcompdump"
-
-source "$ZSH/lib/history.zsh"
-setopt hist_find_no_dups hist_save_no_dups
-
 source "$ZSH/lib/completion.zsh"
+
+# oh-my-zsh
 source "$ZSH/lib/key-bindings.zsh"
 source "$ZSH/lib/directories.zsh"
 source "$ZSH/lib/git.zsh"
 source "$ZSH/plugins/extract/extract.plugin.zsh"
 source "$ZSH/plugins/git/git.plugin.zsh"
 
-source "$HOME/.local/store/zsh-plugins/share/oh-my-zsh/custom/plugins/starship/starship.plugin.zsh"
-source "$HOME/.local/store/zsh-plugins/share/oh-my-zsh/custom/plugins/atuin/atuin.plugin.zsh"
-source "$ZSH/custom/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh"
+# prompt and history integration
+source "$ZSH/custom/plugins/starship/starship.plugin.zsh"
+source "$ZSH/custom/plugins/atuin/atuin.plugin.zsh"
 
+# User definitions take precedence over framework aliases and functions.
+source "$XDG_CONFIG_HOME/zsh/aliases.zsh"
 source "$XDG_CONFIG_HOME/zsh/functions.zsh"
 source "$XDG_CONFIG_HOME/zsh/git.zsh"
-source "$XDG_CONFIG_HOME/zsh/aliases.zsh"
 
-# Must remain last so every ZLE widget is instrumented.
+# Autosuggestions follow Atuin and user-defined widgets.
+source "$ZSH/custom/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh"
+
+# Syntax highlighting must be loaded after all custom widgets.
 source "$ZSH/custom/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"

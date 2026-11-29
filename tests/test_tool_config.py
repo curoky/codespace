@@ -172,6 +172,214 @@ def test_macos_shell_owns_native_manager_startup() -> None:
 
 
 @pytest.mark.parametrize("system", ["Linux", "Darwin"])
+@pytest.mark.parametrize("inherited_exports", [False, True])
+def test_zshrc_preserves_completion_and_plugin_contracts(
+    system: str, inherited_exports: bool, tmp_path: Path
+) -> None:
+    home = tmp_path / "home with spaces"
+    macos = system == "Darwin"
+    shell = _MACOS / ".zshrc" if macos else _WORKSPACE / "home/x/.zshrc"
+    zsh = (
+        home / ".local/store/zsh-plugins/share/oh-my-zsh"
+        if macos
+        else Path("/usr/local/store/zsh-plugins/share/oh-my-zsh")
+    )
+    dump = home / ".cache/oh-my-zsh/zcompdump"
+    user_config = home / ".config/zsh"
+    user_config.mkdir(parents=True)
+    for name in ("aliases", "functions", "git"):
+        (user_config / f"{name}.zsh").symlink_to(_WORKSPACE / f"home/x/.config/zsh/{name}.zsh")
+    # Run the actual rc in Zsh; isolate platform managers and trace plugin loading.
+    script = r"""
+        PATH=/project/bin:/usr/bin:/bin:/project/bin
+        profile_source="$1"
+        platform_system="$3"
+        uname() { print -r -- "$platform_system"; }
+        function /opt/homebrew/bin/brew() { :; }
+        ulimit() { :; }
+        autoload() { :; }
+        compinit() {
+          [[ -o HIST_FIND_NO_DUPS && -o HIST_SAVE_NO_DUPS ]]
+          completion_args=("$@")
+          loaded_sources+=(compinit)
+        }
+        source() {
+          if [[ "$1" = */app.sh ]]; then
+            builtin source "$profile_source"
+          else
+            loaded_sources+=("$1")
+            case "$1" in
+              */lib/history.zsh) unsetopt HIST_FIND_NO_DUPS HIST_SAVE_NO_DUPS ;;
+              */lib/key-bindings.zsh)
+                bindkey -e
+                bindkey '^R' history-incremental-search-backward
+                alias l='ls -lah'
+                ;;
+              */atuin.plugin.zsh)
+                _atuin_search() { :; }
+                zle -N atuin-search _atuin_search
+                bindkey '^R' atuin-search
+                ZSH_AUTOSUGGEST_STRATEGY=(atuin)
+                ;;
+              */.config/zsh/*.zsh) builtin source "$1" ;;
+              */zsh-autosuggestions.zsh)
+                [[ "$ZSH_AUTOSUGGEST_STRATEGY[1]" = atuin ]]
+                [[ "$ZSH_AUTOSUGGEST_BUFFER_MAX_SIZE" = 40 ]]
+                [[ "$ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE" = 'fg=244' ]]
+                (( $+functions[psgrep] ))
+                ;;
+            esac
+          fi
+        }
+        fpath=("/inherited path" /inherited /inherited)
+        loaded_sources=()
+        builtin source "$2"
+        [[ ${#path} = ${#${(u)path}} ]]
+        [[ "${path[(r)/project/bin]}" = /project/bin ]]
+        [[ "$fpath[-2]" = "/inherited path" && "$fpath[-1]" = /inherited ]]
+        [[ ${#fpath} = ${#${(u)fpath}} ]]
+        [[ "$completion_args[1]" = "$4" && "$completion_args[2]" = -d ]]
+        [[ "$completion_args[3]" = "$5" ]]
+        [[ "$ZSH_CACHE_DIR" = "$HOME/.cache/oh-my-zsh" && -d "$ZSH_CACHE_DIR" ]]
+        [[ "$HISTFILE" = "$HOME/.zsh_history" ]]
+        [[ -o HIST_FIND_NO_DUPS && -o HIST_SAVE_NO_DUPS ]]
+        [[ "$(bindkey -M emacs '^R')" = *atuin-search ]]
+        [[ "${aliases[l]}" = 'eza-wrapper -la' ]]
+        [[ "${functions[psgrep]}" = *'grep --color'* ]]
+        [[ "${(j: :)ZSH_HIGHLIGHT_HIGHLIGHTERS}" = 'main brackets cursor' ]]
+        [[ "$ZSH_AUTOSUGGEST_BUFFER_MAX_SIZE" = 40 ]]
+        [[ "$ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE" = 'fg=244' ]]
+        for parameter in ZSH ZSH_AUTOSUGGEST_BUFFER_MAX_SIZE ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE; do
+          [[ "${parameters[$parameter]}" = *export* ]] && exported=yes || exported=no
+          [[ "$exported" = "$6" ]]
+        done
+        print -rN -- "${loaded_sources[@]}"
+    """
+    result = subprocess.run(
+        [
+            _native("zsh"),
+            "-f",
+            "-eu",
+            "-c",
+            script,
+            "zshrc-test",
+            str(_WORKSPACE / "etc/profile.d/app.sh"),
+            str(shell),
+            system,
+            "-i",
+            str(dump),
+            "yes" if inherited_exports else "no",
+        ],
+        env={
+            "HOME": str(home),
+            "PATH": "/usr/bin:/bin",
+            **(
+                {
+                    "ZSH": "/inherited/zsh",
+                    "ZSH_AUTOSUGGEST_BUFFER_MAX_SIZE": "99",
+                    "ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE": "fg=123",
+                }
+                if inherited_exports
+                else {}
+            ),
+        },
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    expected = []
+    if not macos:
+        expected.append(str(home / ".local/opt/conda/etc/profile.d/conda.sh"))
+    expected.extend(
+        [
+            str(zsh / "lib/history.zsh"),
+            "compinit",
+            *(
+                str(zsh / f"lib/{name}.zsh")
+                for name in ("completion", "key-bindings", "directories", "git")
+            ),
+            str(zsh / "plugins/extract/extract.plugin.zsh"),
+            str(zsh / "plugins/git/git.plugin.zsh"),
+        ]
+    )
+    expected.extend(
+        str(zsh / f"custom/plugins/{name}/{name}.plugin.zsh") for name in ("starship", "atuin")
+    )
+    autosuggestions = str(zsh / "custom/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh")
+    user_files = ("aliases", "functions", "git")
+    expected.extend(str(home / f".config/zsh/{name}.zsh") for name in user_files)
+    expected.append(autosuggestions)
+    expected.append(str(zsh / "custom/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"))
+    actual = [item for item in result.stdout.split("\0") if item]
+    # Nix startup is macOS-only and conditional on the native installation.
+    if macos:
+        actual = [
+            item
+            for item in actual
+            if item != "/nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh"
+        ]
+    assert actual == expected
+
+
+@pytest.mark.parametrize("system", ["Linux", "Darwin"])
+def test_zshrc_compinit_caches_and_skips_insecure_completions(system: str, tmp_path: Path) -> None:
+    home = tmp_path / "home with spaces"
+    safe = tmp_path / "safe completions"
+    insecure = tmp_path / "insecure completions"
+    for directory, name in ((safe, "safe"), (insecure, "insecure")):
+        directory.mkdir(mode=0o755)
+        (directory / f"_codespace_{name}").write_text(f"#compdef codespace-{name}\n")
+    insecure.chmod(0o777)
+    shell = _MACOS / ".zshrc" if system == "Darwin" else _WORKSPACE / "home/x/.zshrc"
+    initialization = shell.read_text().split('source "$ZSH/lib/completion.zsh"', 1)[0]
+    script = r"""
+        PATH=/usr/bin:/bin
+        platform_system="$4"
+        profile_source="$5"
+        uname() { print -r -- "$platform_system"; }
+        function /opt/homebrew/bin/brew() { :; }
+        ulimit() { :; }
+        source() {
+          if [[ "$1" = */app.sh ]]; then
+            builtin source "$profile_source"
+          fi
+          return 0
+        }
+        fpath=("$1" "$2" "${fpath[@]}")
+        eval "$3"
+        [[ "${_comps[codespace-safe]}" = _codespace_safe ]]
+        [[ -z "${_comps[codespace-insecure]-}" ]]
+        [[ "$_comp_dumpfile" = "$ZSH_CACHE_DIR/zcompdump" && -s "$_comp_dumpfile" ]]
+        [[ "$ZSH_CACHE_DIR" = "$HOME/.cache/oh-my-zsh" ]]
+        [[ "$HISTFILE" = "$HOME/.zsh_history" ]]
+        eval "$3"
+        [[ "${_comps[codespace-safe]}" = _codespace_safe ]]
+        [[ -z "${_comps[codespace-insecure]-}" ]]
+    """
+    subprocess.run(
+        [
+            _native("zsh"),
+            "-f",
+            "-eu",
+            "-c",
+            script,
+            "compinit-test",
+            str(safe),
+            str(insecure),
+            initialization,
+            system,
+            str(_WORKSPACE / "etc/profile.d/app.sh"),
+        ],
+        env={"HOME": str(home), "PATH": "/usr/bin:/bin"},
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+
+@pytest.mark.parametrize("system", ["Linux", "Darwin"])
 def test_macos_and_workspace_shells_prepare_xdg_directories(system: str, tmp_path: Path) -> None:
     home = tmp_path / "home with spaces"
     profile = _WORKSPACE / "etc/profile.d/app.sh"
@@ -179,7 +387,7 @@ def test_macos_and_workspace_shells_prepare_xdg_directories(system: str, tmp_pat
         link = home / ".config/codespace/app.sh"
         link.parent.mkdir(parents=True)
         link.symlink_to(profile)
-        initialization = (_MACOS / ".zshrc").read_text().split("typeset -U fpath FPATH", 1)[0]
+        initialization = (_MACOS / ".zshrc").read_text().split("# history", 1)[0]
     else:
         initialization = (_WORKSPACE / "home/x/.zshrc").read_text().split("ulimit -Sn", 1)[0]
         initialization = initialization.replace(
@@ -238,7 +446,7 @@ def test_macos_shell_preserves_inherited_node_selection(
         node.parent.mkdir(parents=True)
         node.write_text(f"#!/bin/sh\nprintf '%s\\n' node{version}\n")
         node.chmod(0o755)
-    initialization = (_MACOS / ".zshrc").read_text().split("typeset -U fpath FPATH", 1)[0]
+    initialization = (_MACOS / ".zshrc").read_text().split("# history", 1)[0]
     initial_paths = ":".join(
         [
             *(str(home / f".local/opt/node/nodejs{version}/bin") for version in inherited_versions),

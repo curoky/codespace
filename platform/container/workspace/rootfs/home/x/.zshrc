@@ -1,12 +1,30 @@
+# environment
 export XDG_CACHE_HOME="$HOME/.cache"
 export XDG_CONFIG_HOME="$HOME/.config"
 export XDG_DATA_HOME="$HOME/.local/share"
 export XDG_RUNTIME_DIR="$XDG_CACHE_HOME/runtime"
 export TMPDIR="$XDG_CACHE_HOME/tmp"
 
+typeset -U path PATH
 source /etc/profile.d/app.sh
-mkdir -p "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_RUNTIME_DIR" "$TMPDIR"
 
+# Shell settings precede plugins and user overrides.
+ZSH=/usr/local/store/zsh-plugins/share/oh-my-zsh
+ZSH_CACHE_DIR="$XDG_CACHE_HOME/oh-my-zsh"
+HISTFILE="$HOME/.zsh_history"
+ZSH_HIGHLIGHT_HIGHLIGHTERS=(main brackets cursor)
+ZSH_AUTOSUGGEST_BUFFER_MAX_SIZE=40
+ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE="fg=244"
+
+mkdir -p \
+  "$XDG_CACHE_HOME" \
+  "$XDG_CONFIG_HOME" \
+  "$XDG_DATA_HOME" \
+  "$XDG_RUNTIME_DIR" \
+  "$TMPDIR" \
+  "$ZSH_CACHE_DIR"
+
+# container
 ulimit -Sn 1024768 2>/dev/null || true
 
 if [[ -r /run/s6/container_environment/HTTP_PROXY ]]; then
@@ -22,51 +40,48 @@ if [[ -r /run/s6/container_environment/HTTP_PROXY ]]; then
   unset proxy_url
 fi
 
-export PATH="$PATH:$HOME/.local/bin"
+# conda
+source "$HOME/.local/opt/conda/etc/profile.d/conda.sh"
 
+# history
+source "$ZSH/lib/history.zsh"
+setopt HIST_FIND_NO_DUPS HIST_SAVE_NO_DUPS
+
+# completions
+typeset -U fpath FPATH
 fpath=(
   /usr/local/share/zsh/site-functions
-  /usr/local/store/zsh-plugins/share/oh-my-zsh/custom/plugins/zsh-completions/src
-  /usr/local/store/zsh-plugins/share/oh-my-zsh/custom/plugins/conda-zsh-completion
+  "$ZSH/custom/plugins/zsh-completions/src"
+  "$ZSH/custom/plugins/conda-zsh-completion"
   "$HOME/.nix-profile/share/zsh/site-functions"
   /usr/local/profile/go/share/zsh/site-functions
   /usr/local/store/radare2/share/zsh/site-functions
   "$HOME/.local/opt/rust/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/share/zsh/site-functions"
-  $fpath
+  "${fpath[@]}"
 )
-typeset -U fpath FPATH
-
-export ZSH=/usr/local/store/zsh-plugins/share/oh-my-zsh
-
-# Plugin settings must be defined before the corresponding plugins are loaded.
-ZSH_HIGHLIGHT_HIGHLIGHTERS=(main brackets cursor)
-export ZSH_AUTOSUGGEST_BUFFER_MAX_SIZE=40
-export ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE="fg=244"
-
-setopt HIST_FIND_NO_DUPS
-setopt HIST_SAVE_NO_DUPS
 
 # Plugins below register completions through compdef.
 autoload -Uz compinit
-compinit -u -d "$XDG_CACHE_HOME/zcompdump"
-
-source "$ZSH/lib/history.zsh"
+compinit -i -d "$ZSH_CACHE_DIR/zcompdump"
 source "$ZSH/lib/completion.zsh"
+
+# oh-my-zsh
 source "$ZSH/lib/key-bindings.zsh"
 source "$ZSH/lib/directories.zsh"
 source "$ZSH/lib/git.zsh"
 source "$ZSH/plugins/extract/extract.plugin.zsh"
 source "$ZSH/plugins/git/git.plugin.zsh"
 
-source "$HOME/.local/opt/conda/etc/profile.d/conda.sh"
-source "/usr/local/store/zsh-plugins/share/oh-my-zsh/custom/plugins/starship/starship.plugin.zsh"
-source "/usr/local/store/zsh-plugins/share/oh-my-zsh/custom/plugins/atuin/atuin.plugin.zsh"
+# prompt and history integration
+source "$ZSH/custom/plugins/starship/starship.plugin.zsh"
+source "$ZSH/custom/plugins/atuin/atuin.plugin.zsh"
 
 # User definitions take precedence over framework aliases and functions.
 source "$XDG_CONFIG_HOME/zsh/aliases.zsh"
 source "$XDG_CONFIG_HOME/zsh/functions.zsh"
 source "$XDG_CONFIG_HOME/zsh/git.zsh"
 
+# Autosuggestions follow Atuin and user-defined widgets.
 source "$ZSH/custom/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh"
 
 # Syntax highlighting must be loaded after all custom widgets.
