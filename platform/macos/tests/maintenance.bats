@@ -128,6 +128,8 @@ file_mode() {
     [ "$HOME/$relative_path" -ef "$MACOS_HOME/$relative_path" ]
   done
 
+  [ -L "$HOME/.gemini/config/AGENTS.md" ]
+  [ "$HOME/.gemini/config/AGENTS.md" -ef "$MACOS_HOME/.codex/AGENTS.md" ]
   [ "$HOME/.ssh/codespace/workspace_login_key_ed25519" -ef \
     "$WORKSPACE_HOME/.ssh/workspace_login_key_ed25519" ]
   [ ! -e "$HOME/.codex/skills/manage-software" ]

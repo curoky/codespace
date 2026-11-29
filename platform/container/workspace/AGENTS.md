@@ -14,7 +14,7 @@ stage 和装配细节，Go executable 共用本目录 module，在构建期编�
 | CLI 安装/binding | [node-tool](tools/node-tool/AGENTS.md)、[java-tool](tools/java-tool/AGENTS.md) |
 | OAuth/token helper/模型目录 | [Codex LLMBox](tools/codex-llmbox/AGENTS.md) |
 | 个人 secret CLI/加密文件 | [Csecret](tools/csecret/AGENTS.md) |
-| 分发的 AI 规则 | [Codex template](rootfs/home/x/.codex/AGENTS.md)；环境正文同步 [Trae rule](rootfs/home/x/.trae/user_rules/container-environment.md)，按全局规则用途组织 |
+| 分发的 AI 规则 | [Codex template](rootfs/home/x/.codex/AGENTS.md)；Antigravity 相对链接复用该单文件，环境正文同步 [Trae rule](rootfs/home/x/.trae/user_rules/container-environment.md)，按全局规则用途组织 |
 
 ## Contracts
 
@@ -22,7 +22,7 @@ stage 和装配细节，Go executable 共用本目录 module，在构建期编�
   内容与 s6 graph 构建期完成；恢复 [archive](rootfs/etc/s6/archive/) definition 时更新
   bundle 并重建，不在启动时重建 graph。
 - 通用 AI rules/skills 随 home rootfs 分发，不在构建或启动时从外部仓库安装。共享 skills
-  在 Codex source 维护，Trae 用逐项相对链接。
+  在 Codex source 维护，Trae 与 Antigravity 用逐项相对链接。
 - Resource Python 在固定 mount path 安装完整 payload；主 image 只链接 runtime 供 uv
   discovery，不移动 virtualenv 或改写 binding。主 image CLI 绑定默认 interpreter，
   Resource TensorBoard 保留独立 binding。
