@@ -70,12 +70,12 @@ link_home_path "$workspace_home" ".vimrc"
 
 link_home_path "$macos_home" ".codex/AGENTS.md"
 link_home_path "$macos_home" ".codex/AGENTS.md" ".gemini/config/AGENTS.md"
-for skill in git-commit-message project-setup refactor rewrite-git-history; do
+for skill in git-commit-message project-setup refactor rewrite-git-history write-agents-md; do
   link_home_path "$workspace_home" ".codex/skills/$skill"
   link_home_path "$workspace_home" ".codex/skills/$skill" ".gemini/config/skills/$skill"
 done
 for editor in .trae .trae-cn; do
-  for skill in project-setup refactor; do
+  for skill in project-setup refactor write-agents-md; do
     link_home_path "$workspace_home" ".codex/skills/$skill" "$editor/skills/$skill"
   done
   for rule in ai-collaboration git-commit-message; do
