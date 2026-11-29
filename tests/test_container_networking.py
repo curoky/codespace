@@ -205,6 +205,12 @@ def test_app_profile_reload_preserves_project_toolchain_override(tmp_path: Path)
     assert result.returncode == 0, result.stderr.decode()
 
 
+def test_workspace_ai_clients_use_nix_packages() -> None:
+    dockerfile = (_CONTAINER / "workspace/Dockerfile").read_text()
+    for package in ("codex", "claude-code", "antigravity-cli"):
+        assert f"nixpkgs_unstable.{package}" in dockerfile
+
+
 def test_gcc_defaults_use_declared_native_package_managers() -> None:
     workspace = _CONTAINER / "workspace"
     macos = _CONTAINER.parent / "macos"
