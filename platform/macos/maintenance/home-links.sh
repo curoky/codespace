@@ -48,12 +48,18 @@ install -d -m 0700 "$HOME/.ssh" "$HOME/.ssh/codespace" "$HOME/.ssh/codespace/wor
 # OpenSSH reads the key directly from the checkout; Git does not preserve mode 0600.
 chmod 0600 "$workspace_home/.ssh/workspace_login_key_ed25519"
 
+# Native writes mix defaults with credentials or machine state; copies isolate the source.
+# npm login writes registry tokens.
 copy_home_path "$workspace_home" ".npmrc"
+# Antigravity writes trust/sidecars/migration state; plugin updates also replace the file.
 copy_home_path "$workspace_home" ".gemini/antigravity-cli/settings.json"
 copy_home_path "$workspace_home" ".gemini/config/config.json"
+# MCP commands can persist authentication headers.
 copy_home_path "$workspace_home" ".gemini/config/mcp_config.json"
+# Codex stores MCP credentials, trust and Desktop state with its defaults.
 copy_home_path "$workspace_home" ".codex/config.toml"
 for editor in .trae .trae-cn; do
+  # Trae stores local trust/MCP data and derived plugin/skill installation state.
   copy_home_path "$workspace_home" ".trae/traecli.toml" "$editor/traecli.toml"
   link_home_path "$workspace_home" ".trae/sandbox.json" "$editor/sandbox.json"
   copy_home_path "$workspace_home" "$editor/plugin-config.json"
@@ -98,10 +104,14 @@ for editor in .trae .trae-cn; do
 done
 rm -rf "$HOME/.codex/skills/manage-software" "$HOME/.trae-cn/skills/manage-software"
 link_home_path "$macos_home" ".config/mpv/mpv.conf"
+# Snipaste writes save paths and first-run state even with an explicit config selector.
 copy_home_path "$macos_home" ".snipaste/config.ini"
 link_home_path "$macos_home" ".warp/settings.toml"
 
 # T3 has no separate config-file selector; moving its data home would put secrets in the repo.
+# Codex app-server cannot select a CLI profile with -p; its dedicated home links local
+# LLMBox config and depends on the installed helper. Its skills link must target installed
+# ~/.codex/skills, not the checkout: Codex writes bundled .system skills into that directory.
 # settings/keybindings follow symlink targets. Client settings also write device/onboarding
 # state, so use an independent copy to keep that state out of the repository.
 copy_home_path "$macos_home" ".t3/userdata/client-settings.json"

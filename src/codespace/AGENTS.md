@@ -2,101 +2,44 @@
 
 ## Scope
 
-在 macOS localhost 通过系统 OpenSSH 管理 Linux Host；只支持 single-process/single-worker，
-operation 为进程内状态，不承诺持久恢复或跨 worker 协调。工具链以
-[项目声明](../../pyproject.toml)/uv lock 为准，不使用系统 Python。
+控制面只监听 macOS 本机 loopback，通过系统 OpenSSH 管理 Linux Host；只支持
+single-process/single-worker，operation 不持久恢复或跨 worker 协调。
+入口读 [control.py](control.py)，配置读 [config.py](config.py)
+与 [示例](../../config.example.yaml)，使用项目 uv 环境。
 
 ## Key Contracts
 
-- 不修改已加载配置；frozen Pydantic 不保证嵌套 collection 不可变。runtime-only 输入只
-  注入最终 spec，不写回配置；配置语义由 [示例](../../config.example.yaml)/[schema](config.py) 拥有。
-- identity 从 `Resource` 派生，不在调用方另写算法；变化须覆盖 name/labels/inventory/
-  operation key/API path。写操作先占用 operation；成功记录删除，失败保留到 dismiss
-  或下次操作。Web 后台操作同步 queue 并校验后才注册，同步删除失败仍向 HTTP 抛出，
-  业务错误统一映射，未知错误通过 `describe_error` 摘要。
-- inventory 支持空 Host 集合并隔离 per-Host failure：建连失败为 offline，读取失败为
-  error。运行中 image ID 只与 Host 本地 image 比较，不查 registry 或增加 Web cache；
-  后台 image 拉取由 support Service 负责。
-- provider private key 只留在 Workspace，控制面只接收 public key。provider token 由
-  [credentials.py](credentials.py) 从 csecret 读取，只留在 macOS 内存，读取失败直接停止；
-  Web 只显示加载状态，更新 token 后重启控制面。缺 secret 直接失败，不降级明文。
-- Workspace SSH publication 只绑定 Host loopback，其他 publication 按显式 IP 配置；
-  非 loopback 入口须有认证与网络边界，tunnel 只开放 allowlist port。
-  Host rootful Podman socket 只授予明确的 maintenance owner。
-- [runtime/container.py](runtime/container.py) 是字段到 podman-py kwargs 的唯一映射；
-  schema/spec 变化须同步它，不在业务调用方另做映射。
+- 不修改已加载配置，包括 frozen model 内嵌 collection；runtime 输入只进入最终 spec。
+  [runtime/container.py](runtime/container.py) 是 podman-py 字段映射的唯一 owner。
+- identity 统一从 Resource 派生，变化联动 names/labels/inventory/operation/API。写入先
+  占用 operation；后台请求先同步 queue/校验再注册，删除错误仍向 HTTP 抛出，失败记录可查询。
+- inventory 隔离 per-Host failure；image freshness 只比较 Host 本地 image，不查 registry
+  或另加 Web cache。Podman DNS 是共享信任域，不代表隔离/ready；容忍 Service replacement 间隙。
+- provider private key 只在 Workspace，控制面只接 public key；token 从 csecret 进入
+  本机内存，缺失直接失败，不降级明文，不进入 Web/日志。更新 token 后重启控制面。
+- Workspace SSH publication 只绑定 Host loopback，tunnel 只开放 allowlist；其他非
+  loopback 入口须显式配置认证/网络边界。Host socket 只授予 maintenance owner。
 
-### Pitfalls
+## Lifecycle & Side Effects
 
-Podman network DNS 是 Host-local 共享信任域，不是访问控制；名称可解析不保证隔离或 ready，
-调用方须容忍 Service replacement 的短暂不可用。
+- Workspace create 拒绝已有实例；provider 注册完全部 repository 后放行 Agent checkout，
+  ready 后才发布 SSH route。rebuild 先 pull/准备，再替换容器并复用 data、重新注册 key；
+  source/encryption 变化要求 delete/create，失败不恢复旧容器。
+- 删除检查全部已部署 checkout 的 Git 状态，不为检查启动停止实例。先解析全部 credential，
+  再尽力撤销 deploy key；撤销失败仍可删除，因为唯一 private key 随容器销毁。
+  Workspace remove 要求容器存在，Service remove 允许未部署；普通 remove 保留 data。
+- maintenance 默认 dry-run，plan/apply 共用决策；全部 Host discovery 成功并输出计划后，
+  显式 apply 才改资源。初次 SSH 握手串行以避免共享 GSSAPI 冲突；prune 只处理能证明
+  受管且不再 active 的对象。discovery 也可能初始化 data root，不视为完全无写入。
+- SSH route 由控制面维护，inventory 也可刷新；resource sync 会替换旧 payload，按实际
+  pull digest 决策，payload/marker 同次发布。secret sync 会替换声明的 Host secret。
 
-### Validation
+## Entry Points & Validation
 
-[tests](../../tests) 按 config/operations/lifecycle、workspaces/services/runtime/web/maintenance
-选择定向测试；schema/spec 变化同步 [配置示例](../../config.example.yaml) 与映射测试，API
-变化同步 dashboard/client，Agent 协议变化同步 [client](workspaces/agent.py)/server 与双方
-协议测试。类型检查不依赖增量缓存。维护 Task 参数放在 `--` 后。
+[resources.py](resources.py)/[operations.py](operations.py) 拥有 identity、错误和互斥；
+[workspaces](workspaces/)/[services.py](services.py) 拥有生命周期；[runtime](runtime/) 只提供
+传输与容器能力；[web](web/) 只做接口投影；[maintenance](maintenance/) 拥有跨 Host 维护。
 
-## Main Flows
-
-### Workspace Lifecycle
-
-[Workspace lifecycle](workspaces/lifecycle.py) 在 create 检查 identity/name/SSH port 冲突，
-不替换已有实例；准备最终 spec/image/data 后创建 container。provider source 等待 Agent
-public key，注册全部 repository 后调用 provider-ready 放行 checkout；Agent ready 后发布
-SSH route。无 provider source 时直接 bootstrap，无 source 时准备空 Workspace。
-
-rebuild 强制 pull，准备成功后替换 container 并复用 data，但重新注册 provider key；
-source/encryption 变化要求 delete/create；Workspace remove 要求实际容器存在。
-
-删除前通过 Agent 检查全部已部署 source 的 Git 状态，不为检查启动或修改已停止实例。
-先解析全部 credential，再尽力撤销 deploy key；撤销失败不阻止删除，因为唯一 private key
-随容器销毁，遗留 public key 交给 prune。
-
-### Service & Maintenance
-
-[Service](services.py) apply 使用 replace reconciliation，remove 允许尚未部署。
-
-[maintenance](maintenance/) 默认 dry-run，plan/apply 共用 decision code；全部 Host
-discovery 成功并输出完整计划后，显式 `--apply` 才改业务资源。初次 SSH 握手串行以避免
-共享 GSSAPI ProxyJump 认证冲突，其余工作可并发；任一 inventory 失败使命令失败。
-prune 只处理能证明受管且不再 active 的对象。
-
-## Architecture
-
-依赖沿根文档规定的控制面方向流动；业务编排、资源状态和传输边界分别由以下入口拥有。
-
-| 路径 | 职责与阅读时机 |
-| --- | --- |
-| [config.py](config.py) | schema、配置合并与最终 spec；修改配置字段时从这里开始 |
-| [resources.py](resources.py) / [operations.py](operations.py) | identity、业务错误与进程内操作互斥/状态 |
-| [control.py](control.py) | 编排 domain，向 CLI/Web 暴露操作 |
-| [workspaces](workspaces/) / [services.py](services.py) | 生命周期、provider key、SSH route 与 Service reconciliation |
-| [runtime](runtime/) | OpenSSH/Podman primitives、Host data 与字段映射，不读取应用配置 |
-| [web](web/) / [cli.py](cli.py) | Web model/route/error mapping/lifespan/dashboard projection 与 CLI 入口，不拥有业务状态 |
-| [maintenance](maintenance/) | 跨 Host discovery、计划、显式 apply 与 prune |
-| [credentials.py](credentials.py) | csecret 凭据加载与内存生命周期 |
-
-Agent 协议改动同时读 [Workspace Agent](../../platform/container/workspace/agent/AGENTS.md)；
-client SSH source 与动态 route 边界见 [macOS](../../platform/macos/AGENTS.md)。
-
-## External Interactions & Side Effects
-
-- **Reads**：读取 `~/.config/codespace/config.yaml` 与 csecret，复用系统 OpenSSH
-  authentication、proxy chain/host-key verification；远端读取 inventory/logs、声明的
-  environment 与 Git 状态。凭据不进入错误信息。
-- **Local Writes**：[SSH route](workspaces/ssh.py) 原子写入 `~/.ssh/codespace/workspaces/`；
-  inventory 也会刷新，删除时移除对应项。[后台启动脚本](../../scripts/run-control-plane.sh)
-  同步项目依赖、停止已有 Codespace server、替换日志/PID；启动失败保留日志并清理 PID。
-- **Host Writes**：修改 container 和 Host 登录用户 `$HOME/codespace/` 下的 data；普通
-  remove 保留 data，purge/prune 用受管 helper 再验证目标才删除。dry-run discovery 也可能
-  初始化数据根，范围见 [host.py](runtime/host.py)/[container.py](runtime/container.py)。
-  [secrets sync](maintenance/secrets.py) 上传并替换声明的 Podman secret；
-  [resources sync](maintenance/resources.py) 清空旧 volume payload，按 pull 后的 digest
-  重算计划，payload/marker 同次成功发布，检查与写入复用同一 client。
-- **Network**：SSH/registry 目标由配置决定；[provider](workspaces/provider.py)/
-  [key prune](maintenance/keys.py) 访问 GitHub/GitLab，注册 public deploy key 授予读写
-  权限或查询/撤销 key，不上传 private key；checkout 在 Workspace，不在 client。
-- **Results & Failure**：以 Agent ready/Service apply 完成判定部署成功；失败不恢复旧容器。
-  关闭释放 ControlMaster、socket forward/TCP tunnel，operation failure 不代表可持久恢复。
+按影响选择 [tests](../../tests/)；schema/spec 联动示例与 runtime 映射，API 联动 client/
+dashboard，Agent 协议联动 [服务端](../../platform/container/workspace/agent/AGENTS.md) 与双方
+真实 socket/executable 验证。类型检查不依赖增量缓存，维护 Task 参数放在 `--` 后。

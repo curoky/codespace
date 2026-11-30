@@ -46,6 +46,7 @@ add_path "$CARGO_HOME/bin"
 add_path "$HOME/.local/opt/rust/cargo/bin"
 
 # python
+# uv's installation layout has no equivalent fields in its native config file.
 export UV_TOOL_DIR="$HOME/.local/opt/uv/tools"
 export UV_TOOL_BIN_DIR="$HOME/.local/opt/uv/bin"
 export UV_PYTHON_INSTALL_DIR="$HOME/.local/opt/uv/python"
@@ -112,6 +113,7 @@ unset codespace_paths codespace_platform
 unset -f add_path add_path_linux add_path_darwin export_linux
 
 # trae
+# These independent telemetry channels have no verified equivalent file settings.
 export TRAECLI_TRACE_ENABLED=false
 export TRAECLI_TRACE_INGEST_ENDPOINT="http://127.0.0.1:1"
 export TRAECLI_METRICS_ENDPOINT="http://127.0.0.1:1"
@@ -119,4 +121,5 @@ export TRAECLI_FILE_LOG_ENDPOINT="http://127.0.0.1:1"
 export TRAE_ACTIVE_FEEDBACK_REPORT_ENDPOINT="http://127.0.0.1:1"
 export TRAEX_FEEDBACK_UPLOAD_BASE_URL="http://127.0.0.1:1"
 export TRAECLI_FEEDBACK_UPLOAD_BASE_URL="http://127.0.0.1:1"
+# Project-required environment override, retained alongside the native relay setting.
 export TRAE_SEED_SUPER_RELAY_ENABLED=true
