@@ -10,7 +10,10 @@ from pathlib import Path
 from codespace.runtime.transport import SSHRoute, ssh_base_options
 from codespace.workspaces import Workspace
 
-SSH_CONFIG_PATH = Path.home() / ".ssh/codespace/config"
+# The macOS default SSH entry includes this same static policy; routes remain mutable Home state.
+SSH_CONFIG_PATH = (
+    Path.home() / "workspace/codespace/platform/macos/rootfs/Users/x/.ssh/codespace/config"
+)
 SSH_ROUTES_DIR = Path.home() / ".ssh/codespace/workspaces"
 
 

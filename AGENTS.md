@@ -26,13 +26,15 @@ Linux 是唯一受管 remote Host；本机控制面通过 OpenSSH 管理 Host �
   `utils`、compatibility package、fallback 或迁移层。
 - 当前用户路径用 `$HOME`、`~` 或 home API；固定用户 `x` 的初始化、rootfs、跨 stage COPY
   和 mount 合同用绝对路径，不用带用户名的 tilde 或额外账户查询。应用路径展开须确认原生
-  支持，不增加模板替换或 Shell wrapper。
+  支持；macOS 原生字段不支持展开时可用 `/Users/x`，不增加模板替换或 Shell wrapper。
 - 自管 SDK/runtime 与语言 CLI 放在 `$HOME/.local/opt`，macOS/Workspace 相对布局一致；
   可移植 Node/Python CLI 与默认 runtime、binding、profile、editor 路径同步，Linux-only
   CLI 独立声明。Rust SDK 精确锁定，不用浮动 channel；用户数据/cache/manager 保持原生布局。
 - 工具默认配置按 [maintain-tool-config](.agents/skills/maintain-tool-config/SKILL.md) 维护：
   Workspace/macOS 保持语义和相对布局一致，WSL 继承共享来源；不将文件设置反向导出。
-  macOS 维护强制覆盖声明目标，默认 link；copy 须逐项 review 并说明必要性。
+  macOS 仓库固定在 `~/workspace/codespace`，原生配置路径/include/source 优先直读最终来源；
+  仅必要的发现入口或可写配置保留 Home 分发，link 不经中转，copy 须逐项说明必要性。
+  保留的分发目标仍强制覆盖；环境 selector 须覆盖实际启动入口，不整体重定向配置/数据根。
   凭据/本机状态不写回仓库；仓库同步不代表运行期已应用。
 - 通用 AI 工作手册以 Workspace home rootfs 为共享来源，macOS 按声明条目链接；平台环境
   规则由对应平台拥有，依赖容器服务或 secret 的 skills 不跨平台分发。项目维护 skills

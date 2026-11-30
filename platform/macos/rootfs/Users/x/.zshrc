@@ -6,7 +6,7 @@ export XDG_RUNTIME_DIR="$XDG_CACHE_HOME/runtime"
 export TMPDIR="$XDG_CACHE_HOME/tmp"
 
 typeset -U path PATH
-source "$HOME/.config/codespace/app.sh"
+source "$HOME/workspace/codespace/platform/container/workspace/rootfs/etc/profile.d/app.sh"
 
 # Shell settings precede plugins and user overrides.
 ZSH="$HOME/.local/store/zsh-plugins/share/oh-my-zsh"
@@ -39,7 +39,7 @@ setopt HIST_FIND_NO_DUPS HIST_SAVE_NO_DUPS
 # completions
 typeset -U fpath FPATH
 fpath=(
-  "$HOME/.local/share/zsh/site-functions"
+  "$HOME/workspace/codespace/platform/container/workspace/rootfs/home/x/.local/share/zsh/site-functions"
   "$RUSTUP_HOME/toolchains/1.100.0-aarch64-apple-darwin/share/zsh/site-functions"
   "$ZSH/custom/plugins/zsh-completions/src"
   "${fpath[@]}"
@@ -67,9 +67,9 @@ source "$ZSH/custom/plugins/starship/starship.plugin.zsh"
 source "$ZSH/custom/plugins/atuin/atuin.plugin.zsh"
 
 # User definitions take precedence over framework aliases and functions.
-source "$XDG_CONFIG_HOME/zsh/aliases.zsh"
-source "$XDG_CONFIG_HOME/zsh/functions.zsh"
-source "$XDG_CONFIG_HOME/zsh/git.zsh"
+source "$HOME/workspace/codespace/platform/container/workspace/rootfs/home/x/.config/zsh/aliases.zsh"
+source "$HOME/workspace/codespace/platform/container/workspace/rootfs/home/x/.config/zsh/functions.zsh"
+source "$HOME/workspace/codespace/platform/container/workspace/rootfs/home/x/.config/zsh/git.zsh"
 
 # Autosuggestions follow Atuin and user-defined widgets.
 source "$ZSH/custom/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh"

@@ -3,7 +3,6 @@ set -euo pipefail
 
 macos_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 macos_home="$macos_dir/rootfs/Users/x"
-workspace_rootfs="$(cd "$macos_dir/../container/workspace/rootfs" && pwd -P)"
 workspace_home="$(cd "$macos_dir/../container/workspace/rootfs/home/x" && pwd -P)"
 
 link_home_path() {
@@ -33,7 +32,7 @@ copy_home_path() {
   local source_root="$1"
   local relative_path="$2"
   local source="$source_root/$relative_path"
-  local destination="$HOME/$relative_path"
+  local destination="$HOME/${3:-$relative_path}"
 
   [[ -f "$source" ]] || {
     printf 'error: source does not exist: %s\n' "$source" >&2
@@ -45,8 +44,9 @@ copy_home_path() {
   printf 'copied %s\n' "$destination"
 }
 
-install -d -m 0700 "$HOME/.ssh" "$HOME/.ssh/codespace" \
-  "$HOME/.ssh/codespace/known_hosts" "$HOME/.ssh/codespace/workspaces"
+install -d -m 0700 "$HOME/.ssh" "$HOME/.ssh/codespace" "$HOME/.ssh/codespace/workspaces"
+# OpenSSH reads the key directly from the checkout; Git does not preserve mode 0600.
+chmod 0600 "$workspace_home/.ssh/workspace_login_key_ed25519"
 
 copy_home_path "$workspace_home" ".npmrc"
 copy_home_path "$workspace_home" ".gemini/antigravity-cli/settings.json"
@@ -54,30 +54,20 @@ copy_home_path "$workspace_home" ".gemini/config/config.json"
 copy_home_path "$workspace_home" ".gemini/config/mcp_config.json"
 copy_home_path "$workspace_home" ".codex/config.toml"
 for editor in .trae .trae-cn; do
-  copy_home_path "$workspace_home" "$editor/traecli.toml"
-  link_home_path "$workspace_home" "$editor/sandbox.json"
+  copy_home_path "$workspace_home" ".trae/traecli.toml" "$editor/traecli.toml"
+  link_home_path "$workspace_home" ".trae/sandbox.json" "$editor/sandbox.json"
   copy_home_path "$workspace_home" "$editor/plugin-config.json"
   copy_home_path "$workspace_home" "$editor/skill-config.json"
 done
 
-link_home_path "$workspace_home" ".gitconfig"
-link_home_path "$workspace_home" ".gitignore_global"
-link_home_path "$macos_home" ".config/git/user.gitconfig"
+link_home_path "$macos_home" ".gitconfig"
 link_home_path "$macos_home" ".ssh/config"
-link_home_path "$macos_home" ".ssh/codespace/config"
-link_home_path "$workspace_home" ".ssh/workspace_login_key_ed25519" \
-  ".ssh/codespace/workspace_login_key_ed25519"
-link_home_path "$macos_home" ".ssh/codespace/known_hosts/codespace"
 
 link_home_path "$macos_home" ".zshrc"
-link_home_path "$workspace_home" ".local/share/zsh/site-functions/_ssh_hosts"
-link_home_path "$workspace_rootfs" "etc/profile.d/app.sh" ".config/codespace/app.sh" 0644
 link_home_path "$workspace_home" ".bazelrc"
 link_home_path "$workspace_home" ".config/ruff/ruff.toml"
 link_home_path "$workspace_home" ".config/mypy/config"
-link_home_path "$workspace_home" ".config/zsh/aliases.zsh"
-link_home_path "$workspace_home" ".config/zsh/functions.zsh"
-link_home_path "$workspace_home" ".config/zsh/git.zsh"
+# Keep Atuin's native discovery consistent across Shell, launchd and explicit login.
 link_home_path "$workspace_home" ".config/atuin/config.toml"
 link_home_path "$workspace_home" ".config/bat/config"
 link_home_path "$workspace_home" ".config/nixpkgs/config.nix"
@@ -106,19 +96,18 @@ for editor in .trae .trae-cn; do
 done
 rm -rf "$HOME/.codex/skills/manage-software" "$HOME/.trae-cn/skills/manage-software"
 link_home_path "$macos_home" ".config/mpv/mpv.conf"
-link_home_path "$macos_home" ".snipaste/config.ini"
+copy_home_path "$macos_home" ".snipaste/config.ini"
 link_home_path "$macos_home" ".warp/settings.toml"
 
 # T3 has no separate config-file selector; moving its data home would put secrets in the repo.
 # settings/keybindings follow symlink targets. Client settings also write device/onboarding
 # state, so use an independent copy to keep that state out of the repository.
 copy_home_path "$macos_home" ".t3/userdata/client-settings.json"
-for config in settings keybindings; do
-  link_home_path "$macos_home" ".t3/userdata/$config.json"
-done
+link_home_path "$macos_home" ".t3/userdata/settings.json"
+link_home_path "$macos_home" ".t3/userdata/keybindings.json"
 
 for editor in Code Trae "Trae CN"; do
-  link_home_path "$macos_home" "Library/Application Support/$editor/User/settings.json"
-  link_home_path "$macos_home" "Library/Application Support/$editor/User/keybindings.json"
-  link_home_path "$macos_home" "Library/Application Support/$editor/User/snippets"
+  for config in settings.json keybindings.json snippets; do
+    link_home_path "$macos_home" "Library/Application Support/Code/User/$config" "Library/Application Support/$editor/User/$config"
+  done
 done

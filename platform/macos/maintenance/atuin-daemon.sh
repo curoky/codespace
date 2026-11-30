@@ -6,8 +6,11 @@ source_plist="$macos_dir/rootfs/Users/x/Library/LaunchAgents/sh.atuin.daemon.pli
 target_plist="$HOME/Library/LaunchAgents/sh.atuin.daemon.plist"
 domain="gui/$(id -u)"
 
+# launchd needs a standard discovery entry at login; the plist and config stay in the checkout.
 install -d "$HOME/Library/LaunchAgents"
-install -m 0600 "$source_plist" "$target_plist"
+chmod 0600 "$source_plist"
+rm -rf "$target_plist"
+ln -s "$source_plist" "$target_plist"
 launchctl bootout "$domain/sh.atuin.daemon" >/dev/null 2>&1 || true
 
 for _ in {1..20}; do

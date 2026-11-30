@@ -135,7 +135,12 @@ def test_zsh_ssh_completion_reads_nested_config_with_generic_hosts(
     home = tmp_path / "home with spaces"
     routes = home / ".ssh/codespace/workspaces"
     routes.mkdir(parents=True)
-    completions = home / ".local/share/zsh/site-functions"
+    completions = home / (
+        "workspace/codespace/platform/container/workspace/rootfs/home/x/"
+        ".local/share/zsh/site-functions"
+        if system == "Darwin"
+        else ".local/share/zsh/site-functions"
+    )
     completions.mkdir(parents=True)
     (completions / "_ssh_hosts").symlink_to(
         _WORKSPACE / "home/x/.local/share/zsh/site-functions/_ssh_hosts"
@@ -224,9 +229,9 @@ def test_macos_shell_preserves_inherited_node_selection(
     executable = _native("zsh")
     home = tmp_path / "home with spaces"
     profile = _WORKSPACE / "etc/profile.d/app.sh"
-    link = home / ".config/codespace/app.sh"
+    link = home / "workspace/codespace"
     link.parent.mkdir(parents=True)
-    link.symlink_to(profile)
+    link.symlink_to(_ROOT, target_is_directory=True)
     for version in (24, 26):
         node = home / f".local/opt/node/nodejs{version}/bin/node"
         node.parent.mkdir(parents=True)

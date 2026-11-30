@@ -10,6 +10,10 @@ description: 增量或全量安装并持续维护本项目的 macOS 开发环境
 [maintain-tool-config](../maintain-tool-config/SKILL.md) 核对配置来源与跨平台消费方式；
 本 Skill 负责安装和应用，不为配置修改执行无关的全量维护。
 
+执行 macOS 应用操作前，在仓库根目录一次性检查
+`[[ "$PWD" -ef "$HOME/workspace/codespace" ]]`，并确认本次操作所需的仓库配置源可读。
+该前提检查由本 Skill 负责，同一次维护不在各脚本或后续验证中重复执行。
+
 ## Incremental Install
 
 默认执行增量安装。先检查 actual state，只运行目标操作及其缺失依赖。脚本之间不互相调用，
@@ -52,7 +56,9 @@ description: 增量或全量安装并持续维护本项目的 macOS 开发环境
 - LLVM：默认不安装，使用 Xcode 提供的 Apple Clang。用户明确要求时使用 `llvm.sh` 中
   锁定的官方 macOS arm64 archive，按项目选择 PATH；最新 release 缺少对应 artifact 时
   保留已锁定版本，不切换安装来源。
-- home config 或 LaunchAgent：修改 rootfs source，再运行 `home-links.sh` 或对应 service 脚本。
+- 配置来源：先按 maintain-tool-config 选择原生直读或必要 Home 分发。直读 source 更新
+  不需要重新装配，已加载进程按所属入口重读；保留的 Home 目标运行 `home-links.sh`，
+  LaunchAgent 运行所属操作，GUI 配置通过应用的原生入口读取，不以 Shell 环境替代。
 
 增量依赖：
 
@@ -61,6 +67,7 @@ description: 增量或全量安装并持续维护本项目的 macOS 开发环境
 - `node-tools.sh` 依赖 `binman.sh` 提供 ORAS、pnpm，以及 `node-runtime.sh`。
 - `java-tools.sh` 依赖 `binman.sh` 提供 ORAS；不默认安装 Java CLI package。
 - `atuin-daemon.sh` 依赖 `binman.sh` 提供 Atuin。
+- Atuin daemon/login 共用 `home-links.sh` 装配的 `~/.config/atuin/config.toml` 链接。
 - `atuin-login.sh` 依赖 `binman.sh` 提供 Atuin、GPG/jq/yq，以及 Codespace config 中的
   csecret key；显式执行账户登录，不属于默认全量维护，不输出凭据或落地明文。
 
@@ -104,6 +111,10 @@ LLVM 仍需单独明确请求：
 脚本为准，不维护第二份清单：检查 marker/链接和权限，再用实际命令做 version/help smoke
 check；compiler/runtime 变化还需最小编译或执行，不能只检查版本输出。
 
-home 操作验证链接、权限与 SSH include；LaunchAgent 操作验证 launchctl、daemon status、
-socket 与日志。不要启用可选的 `sh.atuin.server`。
+home 操作验证原生引用、必要链接、权限
+与 SSH include；撤销分发的旧目标按 maintain-tool-config 定向核对，不批量删除用户文件。
+IINA 检查其自定义配置目录已启用并指向 `~/.config/mpv`，从 Finder/Dock 新启动后确认
+配置生效；文件链接存在不证明 GUI 已读取。
+LaunchAgent 操作验证 launchctl、daemon status、socket 与日志；Atuin 各入口均通过
+`~/.config/atuin/config.toml` 链接读取共享配置。不要启用可选的 `sh.atuin.server`。
 隔离 HOME 和原生平台验证遵循 `platform/macos/AGENTS.md`；macOS-only 操作不构建 Workspace。

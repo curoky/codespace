@@ -14,10 +14,16 @@
   macOS 使用 Homebrew 对应包；Node tools 只安装 Node.js CLI package。
 - PATH 切换不改变已有 CLI binding，变更后重装对应 CLI；默认使用 Apple compiler，
   LLVM 仅按明确请求安装，不替换系统 compiler。
-- [home-links](maintenance/home-links.sh) 强制覆盖声明条目，默认 link；copy 例外见
-  [Config Surfaces](../../.agents/skills/maintain-tool-config/references/config-surfaces.md)。
-  工具父目录与其他来源内容不受管；动态 SSH route 属于控制面。
+- 仓库固定在 `~/workspace/codespace`，位置与所需配置源由维护 Skill 在应用前统一检查一次。
+  原生路径字段、include/source 直接读取最终来源；
+  [home-links](maintenance/home-links.sh) 只维护必要的发现入口与独立可写副本，强制覆盖
+  声明条目；例外见 [Config Surfaces](../../.agents/skills/maintain-tool-config/references/config-surfaces.md)。
+  工具父目录与其他来源内容不受管；撤销的旧分发不自动迁移或清理。
+- SSH 静态策略由仓库文件拥有，默认入口与控制面的 `-F` 必须指向同一最终来源；
+  动态 route 留在 Home 并由控制面拥有，key 的 0600 权限由 home 维护操作保证。
 - Shell 加载共享 profile；GUI/LaunchAgent 不保证继承 Shell 环境，须原生读取配置。
+  文件 selector 不承载凭据、cache 或会话；
+  LaunchAgent 保留登录发现入口，plist 中的路径不用 Shell 展开。
   平台配置映射见 Config Surfaces，环境/PATH 合同由 [Workspace](../container/workspace/AGENTS.md) 拥有。
 - 服务启用、默认应用和账户登录是独立操作，不随安装隐式执行。
 
@@ -44,6 +50,7 @@ plist/Swift 变化追加原生验证，共享输入按根索引联动。
 | [home-links.sh](maintenance/home-links.sh) / [app.sh](../container/workspace/rootfs/etc/profile.d/app.sh) | 本机装配声明与跨平台工具环境来源；默认值不在两端 Shell 重复维护 |
 | [rootfs/Users/x](rootfs/Users/x/) | macOS 专属 home source、编辑器配置和用户规则；与 Workspace 共享 source 共同装配 |
 | [Codex LLMBox](maintenance/codex-llmbox.sh) / [Atuin login](maintenance/atuin-login.sh) | 显式凭据装配；secret 合同见 [csecret](../container/workspace/tools/csecret/AGENTS.md) |
+| [Atuin daemon](maintenance/atuin-daemon.sh) | 后台服务装配与登录发现入口 |
 | [scripts](scripts/) / [tests](tests/) | 平台辅助程序与隔离 HOME 的行为验证 |
 | [Gemini Quota](apps/gemini-quota/AGENTS.md) | Gemini 额度浮窗；修改应用或打包配置时阅读 |
 
@@ -55,6 +62,7 @@ plist/Swift 变化追加原生验证，共享输入按根索引联动。
 
 - 操作读取仓库声明与本机状态，从声明上游下载，写软件安装目录及当前用户 Home；
   配置装配会覆盖目标，runtime/CLI 维护可能重建受管目录。
+  直读/链接的可写配置会回写仓库；独立副本的本机状态不回存来源，重新装配会覆盖副本。
 - [Homebrew 全量维护](maintenance/homebrew.sh) 会清理 manifest 外的软件与 cache；
   daemon/default-app 操作会改变系统状态。
 - 操作无整套事务或自动 rollback，失败可能留下部分已完成状态；临时清理由所属脚本拥有。
