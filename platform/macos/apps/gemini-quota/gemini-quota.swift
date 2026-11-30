@@ -3,7 +3,7 @@ import SwiftUI
 
 // Build from repository root: task gemini-quota:build
 // Open /Applications/Gemini Quota.app again to show its controls or restore a hidden panel.
-// Requires ~/.local/bin/agy, authenticated once in its own terminal UI.
+// Requires Homebrew's /opt/homebrew/bin/agy, authenticated once in its own terminal UI.
 // CLI contract: https://antigravity.google/docs/cli/commands/usage
 // Typography references: https://github.com/steipete/CodexBar and https://github.com/exelban/stats
 struct QuotaReport: Decodable {
@@ -50,7 +50,7 @@ func readQuota() async throws -> [QuotaReport.Bucket] {
     try Task.checkCancellation()
     let process = Process()
     let output = Pipe()
-    process.executableURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/agy")
+    process.executableURL = URL(fileURLWithPath: "/opt/homebrew/bin/agy")
     process.arguments = ["-p", "/usage", "--output-format", "json", "--print-timeout", "20s"]
     process.standardInput = FileHandle.nullDevice
     process.standardOutput = output

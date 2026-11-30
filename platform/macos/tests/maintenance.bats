@@ -64,10 +64,10 @@ file_mode() {
 @test "maintenance operations are standalone executable scripts" {
   local script
   for script in \
-    antigravity \
     atuin-daemon \
     atuin-login \
     binman \
+    codex-llmbox \
     default-apps \
     go \
     home-links \

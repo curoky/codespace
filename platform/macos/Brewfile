@@ -1,5 +1,8 @@
 tap "julyx10/lap", trusted: { casks: ["lap"] }
 
+cask "codex"
+cask "claude-code"
+cask "antigravity-cli"
 cask "font-fira-code-nerd-font"
 cask "font-lxgw-wenkai"
 cask "font-ubuntu-mono-nerd-font"
