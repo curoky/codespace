@@ -239,6 +239,5 @@ def read_workspace(container: Container, host: str) -> Workspace:
 
 def editor_url(alias: str, open_path: str, *, scheme: str = "trae") -> str:
     return (
-        f"{scheme}://vscode-remote/ssh-remote+{quote(alias, safe='')}"
-        f"{quote(open_path, safe='/')}?windowId=_blank&fullscreen=true"
+        f"{scheme}://vscode-remote/ssh-remote+{quote(alias, safe='')}{quote(open_path, safe='/')}"
     )
