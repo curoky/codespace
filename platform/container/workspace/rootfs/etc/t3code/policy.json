@@ -9,7 +9,7 @@
         "enabled": true,
         "config": {
           "binaryPath": "/nix/var/nix/profiles/default/bin/codex",
-          "homePath": "/home/x/.t3/codex"
+          "homePath": "/home/x/.codex-profile-llmbox"
         }
       },
       "locked": true

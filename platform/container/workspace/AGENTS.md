@@ -114,7 +114,8 @@ Linux image 从源码构建，不依赖 helper tag。构建/发布入口见
 Paseo 的配置与启动边界见下表；Host publication 由[控制面配置](../../../config.example.yaml) 拥有。
 T3 Code 由 s6 常驻，依赖 workspace 挂载与 custom-job；原生 policy 固定受管 Codex 入口，
 其余默认值可由用户覆盖。`~/.t3` 的持久化由控制面 bind 声明拥有，不依赖 workspace 链接；
-独立 Codex home 不共享 Paseo 历史。
+Paseo 与 T3 共用 image 分发的 LLMBox Codex home，配置/rules/skills 链接及 Codex 会话/
+运行状态共享，但不与默认 `~/.codex` 共享状态，也不随 `~/.t3` 挂载持久化；不迁移旧目录。
 经 container port publication 直连 Host，不走 SSH tunnel；只在可信 LAN/VPN 暴露，公网须
 额外配置 HTTPS 与防火墙。在容器终端运行 `t3 pair` 获取配对链接；直连时使用 Host 地址，
 保留链接的配对 token，s6 日志不保存启动配对 token。管理进程用 s6，不运行
@@ -135,8 +136,8 @@ Go Agent/tools 共用 [go.mod](go.mod)；构建输入、默认值与业务入口
 | [node-tool](tools/node-tool/AGENTS.md) / [java-tool](tools/java-tool/AGENTS.md) | 隔离 CLI 安装、payload 布局与 runtime binding |
 | [Codex LLMBox](tools/codex-llmbox/AGENTS.md) | OAuth、离线 token helper 与模型目录；初始化由本模块的 custom-job 拥有 |
 | [LLMBox template](rootfs/home/x/.codex/llmbox.config.toml.template) / [use-secrets](rootfs/home/x/.codex/skills/use-secrets/SKILL.md) | profile 局部限制与密文维护入口；修改认证配置或重新登录时阅读 |
-| [Paseo config](rootfs/home/x/.paseo/config.json) / [run.sh](rootfs/etc/s6/s6-rc.d/paseo/run.sh) | 原生开关与启动/认证、独立 Codex 环境的消费入口 |
-| [T3 Code policy](rootfs/etc/t3code/policy.json) / [run.sh](rootfs/etc/s6/s6-rc.d/t3code/run.sh) | 原生默认值、非 loopback 启动与持久 Codex home 装配；Host publication 由控制面配置拥有，WSL bundle 不启服务 |
+| [Paseo config](rootfs/home/x/.paseo/config.json) / [run.sh](rootfs/etc/s6/s6-rc.d/paseo/run.sh) | 原生开关与启动/认证、共享 LLMBox Codex home 的消费入口 |
+| [T3 Code policy](rootfs/etc/t3code/policy.json) / [run.sh](rootfs/etc/s6/s6-rc.d/t3code/run.sh) | 原生默认值、非 loopback 启动与共享 LLMBox Codex home 的消费入口；Host publication 由控制面配置拥有，WSL bundle 不启服务 |
 | [Csecret](tools/csecret/AGENTS.md) | secret CLI 与密文读写；消费者拥有认证和凭据分发 |
 | [s6 definitions](rootfs/etc/s6/s6-rc.d/) / [default bundle](rootfs/etc/s6/s6-rc.d/default/contents.d/) / [archive](rootfs/etc/s6/archive/) | 依赖、默认启用项与归档定义；共享变化联动 Service/WSL |
 | [Codex template](rootfs/home/x/.codex/AGENTS.md) / [skills](rootfs/home/x/.codex/skills/) | 分发的用户级规则与通用 skills；Antigravity 相对链接复用单文件规则，环境正文同步 [Trae rule](rootfs/home/x/.trae/user_rules/container-environment.md)，按消费用途组织 |

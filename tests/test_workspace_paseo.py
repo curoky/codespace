@@ -20,9 +20,9 @@ def test_paseo_uses_native_llmbox_configuration_without_copying_credentials() ->
     config = json.loads((_HOME / ".paseo/config.json").read_text())
     provider = config["agents"]["providers"]["codex"]
 
-    assert provider["env"] == {"CODEX_HOME": "/home/x/.codex-paseo"}
+    assert provider["env"] == {"CODEX_HOME": "/home/x/.codex-profile-llmbox"}
     assert "command" not in provider
-    codex_home = _HOME / ".codex-paseo"
+    codex_home = _HOME / ".codex-profile-llmbox"
     assert {path.name for path in codex_home.iterdir() if path.name != ".DS_Store"} == {
         "config.toml",
         "AGENTS.md",
@@ -176,7 +176,7 @@ def test_paseo_native_file_configuration(edited: bool, tmp_path: Path) -> None:
     node = shutil.which("node")
     if paseo is None or node is None:
         pytest.skip("Native Paseo settings require the installed isolated CLI")
-    packages = Path(paseo).parent.parent / "envs/%40getpaseo%2Fcli/node_modules/.pnpm"
+    packages = Path(paseo).parent.parent / "envs/@getpaseo/cli/node_modules/.pnpm"
     modules = list(
         packages.glob(
             "@getpaseo+server@*/node_modules/@getpaseo/server/dist/server/server/config.js"
@@ -191,15 +191,23 @@ def test_paseo_native_file_configuration(edited: bool, tmp_path: Path) -> None:
     script = """
         const {resolveConfigFromPersisted} = await import(process.argv[1]);
         const {resolveRequestedSpeechProviders} = await import(process.argv[2]);
+        const {createProviderEnv} = await import(
+            new URL('./agent/provider-launch-config.js', process.argv[1])
+        );
         const persisted = JSON.parse(process.argv[3]);
         const env = {};
         const config = resolveConfigFromPersisted(process.env.HOME, persisted, {env});
         const speech = resolveRequestedSpeechProviders({env, persisted});
+        const codexEnv = createProviderEnv({
+            baseEnv: {HOME: process.env.HOME, CODEX_HOME: '/fixture/other-codex-home'},
+            runtimeSettings: config.agentProviderSettings.codex,
+        });
         console.log(JSON.stringify({
             listen: config.listen, relay: config.relayEnabled, webUi: config.webUi.enabled,
             dictation: speech.dictationStt.enabled,
             voice: [speech.voiceTurnDetection, speech.voiceStt, speech.voiceTts]
                 .map(x => x.enabled),
+            codexHome: codexEnv.CODEX_HOME, codexUserHome: codexEnv.HOME,
         }));
     """
     result = subprocess.run(
@@ -224,4 +232,6 @@ def test_paseo_native_file_configuration(edited: bool, tmp_path: Path) -> None:
         "webUi": not edited,
         "dictation": edited,
         "voice": [edited, edited, edited],
+        "codexHome": "/home/x/.codex-profile-llmbox",
+        "codexUserHome": str(tmp_path),
     }
