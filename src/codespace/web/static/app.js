@@ -357,6 +357,14 @@ function renderWorkspace(workspace, tunnelPorts) {
   const image = element("span", "workspace-image", workspace.image);
   image.title = workspace.image;
   info.append(image);
+  for (const port of workspace.published_ports) {
+    const address = port.host_ip.includes(":") ? `[${port.host_ip}]` : port.host_ip;
+    const binding = element(
+      "span", "badge", `${address}:${port.published} → ${port.target}/${port.protocol}`,
+    );
+    binding.title = `Host ${workspace.host} port mapping`;
+    info.append(binding);
+  }
   row.append(info);
 
   const target = {

@@ -176,14 +176,20 @@ class SecretSpec(BaseModel):
 
 
 class PortSpec(BaseModel):
-    """Supported subset of Compose service port long syntax with explicit Host IP."""
+    """Explicit Host IP; an omitted published port lets Podman allocate it."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     target: StrictInt = Field(ge=1, le=65535)
-    published: StrictInt = Field(ge=1, le=65535)
+    published: StrictInt | None = Field(default=None, ge=1, le=65535)
     host_ip: Annotated[str, AfterValidator(_host_ip)]
     protocol: Literal["tcp", "udp"] = "tcp"
+
+
+class PublishedPort(PortSpec):
+    """One actual Host binding reported by Podman."""
+
+    published: StrictInt = Field(ge=1, le=65535)
 
 
 def _unique_volumes(volumes: list[VolumeSpec]) -> list[VolumeSpec]:
@@ -270,7 +276,8 @@ class ContainerSpec(BaseModel):
             if volume.type == "volume"
         }
         ports: dict[str, tuple[str, int]] = {
-            f"{port.target}/{port.protocol}": (port.host_ip, port.published) for port in self.ports
+            f"{port.target}/{port.protocol}": (port.host_ip, port.published or 0)
+            for port in self.ports
         }
         for target in random_tcp_ports:
             ports.setdefault(f"{target}/tcp", ("127.0.0.1", 0))
@@ -472,22 +479,55 @@ def container_logs(container: Container) -> str:
     return raw.decode("utf-8", "replace")
 
 
+def published_ports(container: Container) -> list[PublishedPort]:
+    """Read actual bindings from Libpod list or inspect, including port ranges."""
+    ports: list[PublishedPort] = []
+    if "NetworkSettings" in container.attrs:
+        for destination, bindings in (
+            container.attrs["NetworkSettings"].get("Ports") or {}
+        ).items():
+            target, protocol = destination.split("/")
+            for binding in bindings or []:
+                ports.append(
+                    PublishedPort(
+                        target=int(target),
+                        protocol=protocol,
+                        host_ip=binding["HostIp"],
+                        published=int(binding["HostPort"]),
+                    )
+                )
+    else:
+        for binding in container.attrs.get("Ports") or []:
+            # List responses also contain exposed ports without a Host publication.
+            if not binding.get("host_port"):
+                continue
+            for offset in range(binding.get("range", 1)):
+                ports.append(
+                    PublishedPort(
+                        target=binding["container_port"] + offset,
+                        protocol=binding["protocol"],
+                        host_ip=binding["host_ip"],
+                        published=binding["host_port"] + offset,
+                    )
+                )
+    return sorted(
+        ports, key=lambda port: (port.target, port.protocol, port.host_ip, port.published)
+    )
+
+
 def published_tcp_endpoint(container: Container, target_port: int) -> tuple[str, int] | None:
-    bindings = container.attrs.get("NetworkSettings", {}).get("Ports", {}).get(f"{target_port}/tcp")
-    if bindings is None:
+    bindings = [
+        port
+        for port in published_ports(container)
+        if port.target == target_port and port.protocol == "tcp"
+    ]
+    if not bindings:
         return None
-    if not isinstance(bindings, list) or len(bindings) != 1:
+    if len(bindings) != 1:
         raise RuntimeError(
             f"container port {target_port}/tcp must have exactly one Host publication"
         )
-    binding = bindings[0]
-    if not isinstance(binding, dict):
-        raise RuntimeError(f"container port {target_port}/tcp has invalid publication metadata")
-    host_ip = binding.get("HostIp")
-    host_port = binding.get("HostPort")
-    if not isinstance(host_ip, str) or not isinstance(host_port, str) or not host_port.isdigit():
-        raise RuntimeError(f"container port {target_port}/tcp has invalid publication metadata")
-    return _host_ip(host_ip), int(host_port)
+    return bindings[0].host_ip, bindings[0].published
 
 
 class _ContainerNotRunning(Exception):

@@ -414,7 +414,10 @@ class ControlPlane:
             resource.host,
             port,
         )
-        if configured_publication is not None and endpoint != configured_publication:
+        if configured_publication is not None and (
+            remote_host != configured_publication[0]
+            or (configured_publication[1] is not None and remote_port != configured_publication[1])
+        ):
             raise ResourceConflict(
                 f"service {actual.id!r} tunnel port {port} has stale publication metadata; "
                 "reapply it"
@@ -423,7 +426,7 @@ class ControlPlane:
             resource.host,
             route.host,
             port=remote_port,
-            local_port=None if configured_publication is None else remote_port,
+            local_port=None if configured_publication is None else configured_publication[1],
             remote_host=remote_host,
             options=[],
             connection_id=actual.container_id,

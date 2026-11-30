@@ -19,6 +19,8 @@ single-process/single-worker，operation 不持久恢复或跨 worker 协调。
   本机内存，缺失直接失败，不降级明文，不进入 Web/日志。更新 token 后重启控制面。
 - Workspace SSH publication 只绑定 Host loopback，tunnel 只开放 allowlist；其他非
   loopback 入口须显式配置认证/网络边界。Host socket 只授予 maintenance owner。
+- 应用端口省略 published 时由 Podman 分配；实际映射只读 Podman metadata，重建后可变。
+  配置不回写分配结果，Web 不以 desired port 或 SSH alias 推测可访问地址。
 
 ## Lifecycle & Side Effects
 
