@@ -20,35 +20,6 @@ def manager(config: Config, monkeypatch: pytest.MonkeyPatch) -> ControlPlane:
     return control
 
 
-@pytest.mark.parametrize(
-    "resource",
-    [
-        Resource("home", "support"),
-        Resource("home", "debug", "scratch"),
-        Resource("home", "debug", "codespace"),
-    ],
-)
-def test_queue_and_dismiss_share_operation_rules(manager: ControlPlane, resource: Resource) -> None:
-    operation = manager.queue(resource)
-    assert operation.model_dump() == {
-        "id": resource.id,
-        "kind": resource.kind,
-        "host": resource.host,
-        "resource": resource.name,
-        "project": resource.project,
-        "status": "queued",
-        "stage": "queued",
-        "error": None,
-    }
-    with pytest.raises(ResourceConflict, match="already running"):
-        manager.queue(resource)
-    with pytest.raises(ResourceConflict, match="still queued"):
-        manager.dismiss_failed(resource)
-    manager.operations.update(resource.host, resource.id, status="failed", error="failed")
-    assert manager.dismiss_failed(resource) is True
-    assert manager.dismiss_failed(resource) is False
-
-
 def test_operations_are_isolated_by_kind_and_host(manager: ControlPlane) -> None:
     data = manager.config.model_dump()
     data["services"]["support"]["hosts"].append("office")

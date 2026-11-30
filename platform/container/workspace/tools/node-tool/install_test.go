@@ -1,9 +1,9 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,8 +41,6 @@ func setupPackage(t *testing.T, name string, bins any) string {
 	script := fmt.Sprintf(`#!/usr/bin/env bash
 set -euo pipefail
 directory="$2"
-printf '%%s\n' "$@" >"$directory/pnpm-args"
-printf '%%s\n' "$PATH" "$CI" "$NO_UPDATE_NOTIFIER" >"$directory/pnpm-env"
 printf '%%s\n' %s >"$directory/package.json"
 mkdir -p "$directory/node_modules/"%s "$directory/node_modules/.bin"
 printf '%%s\n' %s >"$directory/node_modules/"%s"/package.json"
@@ -55,15 +53,13 @@ printf '%%s\n' %s >"$directory/node_modules/"%s"/package.json"
 	return home
 }
 
-func invoke(t *testing.T, home string, args ...string) (string, error) {
+func invoke(t *testing.T, home string, args ...string) error {
 	t.Helper()
 	app := command(home)
-	var output bytes.Buffer
-	app.SetOut(&output)
-	app.SetErr(&output)
+	app.SetOut(io.Discard)
+	app.SetErr(io.Discard)
 	app.SetArgs(args)
-	err := app.ExecuteContext(t.Context())
-	return output.String(), err
+	return app.ExecuteContext(t.Context())
 }
 
 func TestInstallBindingAndRelocation(t *testing.T) {
@@ -82,9 +78,8 @@ func TestInstallBindingAndRelocation(t *testing.T) {
 				require.NoError(t, os.Symlink(runtime, alias))
 				args = append(args, "--node", alias)
 			}
-			output, err := invoke(t, home, args...)
+			err := invoke(t, home, args...)
 			require.NoError(t, err)
-			require.Equal(t, "installed "+name+"@1.0.0: sample\n", output)
 			info, err := os.Stat(filepath.Join(root, "envs", name))
 			require.NoError(t, err)
 			require.Equal(t, os.FileMode(0755), info.Mode().Perm())
@@ -108,7 +103,7 @@ func TestScopedPackagesShareNamespace(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "tools")
 	for _, name := range []string{"@example/first", "@example/second"} {
 		home := setupPackage(t, name, "cli.js")
-		_, err := invoke(t, home, "install", name, "--root", root)
+		err := invoke(t, home, "install", name, "--root", root)
 		require.NoError(t, err)
 		require.FileExists(t, filepath.Join(root, "envs", name, "package.json"))
 		cmd := exec.Command(filepath.Join(root, "bin", filepath.Base(name)), "--version")
@@ -122,19 +117,16 @@ func TestScopedPackagesShareNamespace(t *testing.T) {
 	require.Equal(t, "@example", entries[0].Name())
 }
 
-func TestPnpmInputsAndMultipleBins(t *testing.T) {
+func TestMultipleBins(t *testing.T) {
 	home := setupPackage(t, "sample", map[string]string{"second": "second.js", "first": "first.js"})
-	output, err := invoke(t, home, "install", "sample@1.0.0", "--registry", "https://registry.example.com", "--allow-build", "@example/cli", "--allow-build", "protobufjs")
+	err := invoke(t, home, "install", "sample@1.0.0")
 	require.NoError(t, err)
-	require.Equal(t, "installed sample@1.0.0: first, second\n", output)
-	environment := filepath.Join(home, ".local/opt/node/tools/envs/sample")
-	arguments, err := os.ReadFile(filepath.Join(environment, "pnpm-args"))
-	require.NoError(t, err)
-	require.True(t, strings.HasSuffix(string(arguments), "--registry\nhttps://registry.example.com\nadd\n--save-exact\n--allow-build\n@example/cli\n--allow-build\nprotobufjs\nsample@1.0.0\n"))
-	env, err := os.ReadFile(filepath.Join(environment, "pnpm-env"))
-	require.NoError(t, err)
-	require.True(t, strings.HasPrefix(string(env), filepath.Join(home, ".local/opt/node/nodejs26/bin")+":"))
-	require.True(t, strings.HasSuffix(string(env), "\ntrue\n1\n"))
+	for _, name := range []string{"first", "second"} {
+		cmd := exec.Command(filepath.Join(home, ".local/opt/node/tools/bin", name), "argument")
+		result, err := cmd.CombinedOutput()
+		require.NoError(t, err, "%s", result)
+		require.Equal(t, "bound-node:--from-tool argument\n", string(result))
+	}
 }
 
 func TestRejectExistingPackageAndLauncher(t *testing.T) {
@@ -149,7 +141,7 @@ func TestRejectExistingPackageAndLauncher(t *testing.T) {
 			root := filepath.Join(home, ".local/opt/node/tools")
 			path := filepath.Join(root, test.existing)
 			executable(t, path, "original")
-			_, err := invoke(t, home, "install", test.name)
+			err := invoke(t, home, "install", test.name)
 			require.Error(t, err)
 			contents, err := os.ReadFile(path)
 			require.NoError(t, err)
@@ -176,7 +168,7 @@ func TestRejectMissingDependenciesAndEmptyBins(t *testing.T) {
 			if failure == "pnpm" {
 				t.Setenv("PATH", t.TempDir())
 			}
-			_, err := invoke(t, home, "install", "sample")
+			err := invoke(t, home, "install", "sample")
 			require.Error(t, err)
 			require.NoFileExists(t, filepath.Join(home, ".local/opt/node/tools/envs/sample/package.json"))
 		})

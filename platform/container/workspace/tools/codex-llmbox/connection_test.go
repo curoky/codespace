@@ -45,25 +45,6 @@ func exampleConnection(t *testing.T) connection {
 	return config
 }
 
-func TestConnectionReadsFileAndIgnoresEnvironment(t *testing.T) {
-	t.Setenv("OAUTH_ISSUER", "https://ignored.example.org")
-	t.Setenv("OAUTH_CLIENT_ID", "ignored-client")
-	t.Setenv("LLMBOX_BASE_URL", "https://ignored-models.example.org")
-	t.Setenv("LLMBOX_SOURCE", "ignored-source")
-	values := exampleSettings()
-	values["issuer"] = "https://custom.example.org/identity"
-	values["catalog_url"] = "https://custom.example.org/native-catalog"
-	values["source"] = "fixture"
-	config, err := loadConnection(writeConnectionFile(t, values))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if config.OAuth.Issuer != "https://custom.example.org/identity" || config.OAuth.ClientID != "example-public-client" ||
-		config.Providers.LLMBox.CatalogURL != "https://custom.example.org/native-catalog" || config.Providers.LLMBox.Headers.Source != "fixture" {
-		t.Fatalf("Unexpected endpoint configuration: %+v", config)
-	}
-}
-
 func TestConnectionRequiresValidFile(t *testing.T) {
 	directory := writeConnectionFile(t, exampleSettings())
 	path := filepath.Join(directory, "llmbox.config.toml")

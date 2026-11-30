@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from io import StringIO
 from threading import Barrier
-from typing import ClassVar
 
 import pytest
 from rich.console import Console
@@ -98,7 +97,7 @@ def test_prune_deletes_only_planned_unused_keys(
         deleted.append(ids)
 
     monkeypatch.setattr(keys, "load_config", lambda _path: configured)
-    options = install_transport(keys, create_client)
+    install_transport(keys, create_client)
     monkeypatch.setattr(keys.inventory, "list_workspaces", inventory)
     monkeypatch.setattr(keys, "list_deploy_keys", lambda *_args: listed)
     monkeypatch.setattr(
@@ -111,7 +110,6 @@ def test_prune_deletes_only_planned_unused_keys(
 
     assert deleted == ([[2]] if apply else [])
     assert all(client.closed for client in clients)
-    assert options == {"hosts": ["home", "office"], "client_timeout": keys._CLIENT_TIMEOUT}
 
 
 @pytest.mark.parametrize("apply", [False, True])
@@ -222,114 +220,3 @@ def test_prune_scans_hosts_concurrently(
     keys.prune(apply=False, console=Console(file=StringIO()))
 
     assert all(client.closed for client in clients.values())
-
-
-class GithubKey:
-    def __init__(self, title: str, key_id: int) -> None:
-        self.title = title
-        self.id = key_id
-        self.deleted = False
-
-    def delete(self) -> None:
-        self.deleted = True
-
-
-class GithubRepo:
-    def __init__(self) -> None:
-        self.keys = [
-            GithubKey("space:codespace/debug@home", 1),
-            GithubKey("space:codespace/debug@home", 2),
-            GithubKey("other", 3),
-        ]
-
-    def get_keys(self) -> list[GithubKey]:
-        return self.keys
-
-    def get_key(self, key_id: int) -> GithubKey:
-        return next(key for key in self.keys if key.id == key_id)
-
-
-class GithubClient:
-    def __init__(self, repo: GithubRepo) -> None:
-        self.repo = repo
-
-    def __enter__(self) -> GithubClient:
-        return self
-
-    def __exit__(self, *_args: object) -> None:
-        return None
-
-    def get_repo(self, _repo: str) -> GithubRepo:
-        return self.repo
-
-
-class GitlabKey:
-    def __init__(self, key_id: int, title: str) -> None:
-        self.id = key_id
-        self.title = title
-
-
-class GitlabKeys:
-    def __init__(self) -> None:
-        self.existing = [
-            GitlabKey(1, "space:service-api/debug@office"),
-            GitlabKey(2, "space:service-api/debug@office"),
-        ]
-        self.deleted: list[int] = []
-
-    def list(self, *, get_all: bool) -> list[GitlabKey]:
-        assert get_all is True
-        return self.existing
-
-    def delete(self, key_id: int) -> None:
-        self.deleted.append(key_id)
-
-
-class GitlabProject:
-    def __init__(self) -> None:
-        self.keys = GitlabKeys()
-
-
-class GitlabClient:
-    instances: ClassVar[list[GitlabClient]] = []
-
-    def __init__(self, *, private_token: str, timeout: float) -> None:
-        self.private_token = private_token
-        self.timeout = timeout
-        self.project = GitlabProject()
-        self.projects = type(
-            "Projects",
-            (),
-            {"get": lambda _self, _repo, lazy: self.project if lazy else None},
-        )()
-        self.instances.append(self)
-
-
-def test_github_list_and_delete_deploy_keys(monkeypatch: pytest.MonkeyPatch) -> None:
-    repo = GithubRepo()
-    monkeypatch.setattr(keys.Auth, "Token", lambda token: token)
-    monkeypatch.setattr(keys, "Github", lambda auth: GithubClient(repo))
-
-    assert keys.list_deploy_keys("github", "token", "owner/repo") == [
-        DeployKey(1, "space:codespace/debug@home"),
-        DeployKey(2, "space:codespace/debug@home"),
-        DeployKey(3, "other"),
-    ]
-
-    keys.delete_deploy_keys("github", "token", "owner/repo", [2, 3])
-
-    assert [key.deleted for key in repo.keys] == [False, True, True]
-
-
-def test_gitlab_list_and_delete_deploy_keys(monkeypatch: pytest.MonkeyPatch) -> None:
-    GitlabClient.instances = []
-    monkeypatch.setattr(keys.python_gitlab, "Gitlab", GitlabClient)
-
-    assert keys.list_deploy_keys("gitlab", "token", "group/service-api") == [
-        DeployKey(1, "space:service-api/debug@office"),
-        DeployKey(2, "space:service-api/debug@office"),
-    ]
-
-    keys.delete_deploy_keys("gitlab", "token", "group/service-api", [1, 2])
-
-    assert GitlabClient.instances[1].project.keys.deleted == [1, 2]

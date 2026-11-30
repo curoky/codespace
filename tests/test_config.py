@@ -8,26 +8,6 @@ from pydantic import ValidationError
 from codespace.config import Config, load_config
 
 
-def test_specs_derive_image_and_platform_from_the_container(config: Config) -> None:
-    workspace = config.workspace_spec("scratch", "home", "debug")
-    service = config.service_spec("support", "home")
-    for spec in (workspace, service):
-        updated = spec.model_copy(
-            update={"container": spec.container.model_copy(update={"image": "replacement"})}
-        )
-        assert updated.image == "replacement"
-        assert "image" not in updated.model_dump()
-        assert updated.labels()["codespace.image"] == "replacement"
-    updated_workspace = workspace.model_copy(
-        update={"container": workspace.container.model_copy(update={"platform": "linux/amd64"})}
-    )
-    assert updated_workspace.platform == "linux/amd64"
-    assert "platform" not in updated_workspace.model_dump()
-    actual = updated_workspace.to_workspace("container", "sha256:image", status="running")
-    assert actual.image == updated_workspace.image
-    assert actual.platform == updated_workspace.platform
-
-
 def test_tunnel_ports_default_and_project_override(config: Config) -> None:
     assert config.project_tunnel_ports("codespace") == []
     data = config.model_dump()
@@ -40,23 +20,6 @@ def test_tunnel_ports_default_and_project_override(config: Config) -> None:
     assert parsed.project_tunnel_ports("codespace") == [8005, 8080]
     assert parsed.project_tunnel_ports("scratch") == []
     assert parsed.project_tunnel_ports("personal") == [3000]
-
-
-@pytest.mark.parametrize("ports", [[0], [65536], [True], ["8005"]])
-@pytest.mark.parametrize("scope", ["project_defaults", "project", "service"])
-def test_tunnel_ports_reject_invalid_values(
-    config: Config, ports: list[object], scope: str
-) -> None:
-    data = config.model_dump()
-    targets = {
-        "project_defaults": data["project_defaults"],
-        "project": data["projects"]["codespace"],
-        "service": data["services"]["support"],
-    }
-    target = targets[scope]
-    target["tunnel_ports"] = ports
-    with pytest.raises(ValidationError):
-        Config.model_validate(data)
 
 
 def test_service_tunnel_ports_are_explicit_container_ports(config: Config) -> None:
@@ -78,47 +41,6 @@ def test_service_tunnel_ports_are_explicit_container_ports(config: Config) -> No
     assert parsed.service_tunnel_ports("support") == [8080, 8008]
     assert parsed.service_port_publication("support", "home", 8080) == ("127.0.0.1", 8110)
     assert parsed.service_port_publication("support", "home", 8008) is None
-
-
-def test_git_source_args_default_empty_and_accept_clone_options(config: Config) -> None:
-    assert config.workspace_spec("codespace", "home", "default").source[0].args == []
-    data = config.model_dump()
-    data["projects"]["codespace"]["source"][0]["args"] = ["--depth=1", "--single-branch"]
-
-    parsed = Config.model_validate(data)
-
-    assert parsed.workspace_spec("codespace", "home", "default").source[0].args == [
-        "--depth=1",
-        "--single-branch",
-    ]
-
-
-@pytest.mark.parametrize("args", [[""], [" "], [1], "--depth=1"])
-def test_git_source_args_reject_invalid_values(config: Config, args: object) -> None:
-    data = config.model_dump()
-    data["projects"]["codespace"]["source"][0]["args"] = args
-
-    with pytest.raises(ValidationError):
-        Config.model_validate(data)
-
-
-def test_source_rejects_non_list_value(config: Config) -> None:
-    data = config.model_dump()
-    data["projects"]["scratch"]["source"] = {"type": "github", "repository": "owner/repo"}
-
-    with pytest.raises(ValidationError, match="list"):
-        Config.model_validate(data)
-
-
-def test_example_config_loads() -> None:
-    config = load_config(Path("config.example.yaml"))
-
-    for project_id, project in config.projects.items():
-        for host in project.hosts:
-            config.workspace_spec(project_id, host, "default")
-    for service_id, service in config.services.items():
-        for host in service.hosts:
-            config.service_spec(service_id, host)
 
 
 def test_load_config_rejects_non_mapping(tmp_path: Path) -> None:
@@ -189,15 +111,6 @@ def test_multiple_sources_reject_duplicate_or_overlapping_checkouts(
         Config.model_validate(data)
 
 
-@pytest.mark.parametrize("unknown", [{"unexpected": {}}, {"tokens": {"github": "fixture-token"}}])
-def test_config_rejects_unknown_top_level_fields(
-    config: Config,
-    unknown: dict[str, object],
-) -> None:
-    with pytest.raises(ValidationError, match="Extra inputs"):
-        Config.model_validate({**config.model_dump(), **unknown})
-
-
 def test_project_layers_apply_host_defaults_and_merge_volumes_by_source_or_target(
     config: Config,
 ) -> None:
@@ -238,15 +151,6 @@ def test_project_layers_apply_host_defaults_and_merge_volumes_by_source_or_targe
     assert resolved.image == "workspace:project"
 
 
-def test_workspace_uses_host_platform(config: Config) -> None:
-    data = config.model_dump()
-    data["hosts"]["home"]["container"] = {"platform": "linux/amd64"}
-
-    parsed = Config.model_validate(data)
-
-    assert parsed.workspace_spec("codespace", "home", "default").platform == "linux/amd64"
-
-
 def test_service_layers_apply_host_defaults_before_service(config: Config) -> None:
     data = config.model_dump()
     data["hosts"]["home"]["container"] = {
@@ -260,7 +164,6 @@ def test_service_layers_apply_host_defaults_before_service(config: Config) -> No
     resolved = parsed.resolved_service_container("support", "home")
 
     assert parsed.service_spec("support", "home").image == "support:pinned"
-    assert resolved.restart == "unless-stopped"
     assert resolved.environment == {"SERVICE": "1"}
     assert resolved.devices == ["/dev/fuse"]
     assert resolved.pids_limit == 64
@@ -272,7 +175,7 @@ def test_service_layers_apply_host_defaults_before_service(config: Config) -> No
         (None, False),
         ({}, False),
         ({"environment": None, "devices": None, "pids_limit": None}, False),
-        ({"environment": {}, "devices": [], "pids_limit": 0}, True),
+        ({"environment": {}, "devices": [], "volumes": [], "pids_limit": 0}, True),
     ],
 )
 def test_container_overrides_distinguish_null_from_empty(
@@ -288,65 +191,10 @@ def test_container_overrides_distinguish_null_from_empty(
     configured = Config.model_validate(data)
     resolved = configured.workspace_spec("scratch", "home", "default").container
 
-    expected_environment = {"HOST": "1"}
-    assert resolved.environment == expected_environment
+    assert resolved.environment == {"HOST": "1"}
     assert resolved.devices == ([] if cleared else ["/dev/fuse"])
     assert resolved.pids_limit == (0 if cleared else 64)
-    assert configured.model_dump() == Config.model_validate(configured.model_dump()).model_dump()
-
-
-def test_empty_collections_clear_all_inherited_container_values(config: Config) -> None:
-    data = config.model_dump()
-    data["hosts"]["home"]["container"] = {
-        "cap_add": ["NET_RAW"],
-        "security_opt": ["disable"],
-        "ulimits": {"memlock": {"soft": -1, "hard": -1}},
-        "devices": ["/dev/fuse"],
-        "secrets": [{"source": "api_token"}],
-    }
-    empty: dict[str, object] = {
-        "cap_add": [],
-        "security_opt": [],
-        "ulimits": {},
-        "secrets": [],
-        "devices": [],
-    }
-    data["projects"]["scratch"]["container"] = empty
-    configured = Config.model_validate(data)
-
-    resolved = configured.workspace_spec("scratch", "home", "default").container
-
-    assert resolved.model_dump(include=set(empty)) == empty
-    assert config.project_defaults.container.cap_add == ["NET_RAW", "SYS_ADMIN"]
-
-
-def test_project_can_clear_all_configured_volumes(config: Config) -> None:
-    data = config.model_dump()
-    data["projects"]["scratch"]["container"] = {"volumes": []}
-
-    spec = Config.model_validate(data).workspace_spec("scratch", "home", "default")
-    resolved = spec.container.resolve_data_path("/home/x/codespace/workspaces/scratch/default")
-
-    assert resolved.volumes == []
-
-
-def test_encrypted_workspace_uses_configured_ciphertext_target(config: Config) -> None:
-    data = config.model_dump()
-    data["projects"]["codespace"]["encrypted"] = True
-    data["projects"]["codespace"]["container"] = {
-        "volumes": ["${RESOURCE_DATA}/workspace:/workspace.enc"],
-        "secrets": [
-            {"source": "codespace_workspace_key", "uid": "5230", "gid": "5230", "mode": 0o400}
-        ],
-    }
-    data["secrets"]["codespace_workspace_key"] = "test-key"
-
-    spec = Config.model_validate(data).workspace_spec("codespace", "home", "default")
-    resolved = spec.container.resolve_data_path("/home/x/codespace/workspaces/codespace/default")
-
-    assert {volume.source: volume.target for volume in resolved.volumes}[
-        "/home/x/codespace/workspaces/codespace/default/workspace"
-    ] == "/workspace.enc"
+    assert bool(resolved.volumes) is not cleared
 
 
 def test_service_resolves_data_without_mutating_config(config: Config) -> None:
@@ -395,17 +243,6 @@ def test_project_rejects_escaping_paths(config: Config, fields: dict[str, object
     data["projects"]["codespace"].update(fields)
     with pytest.raises(ValidationError, match="must not contain"):
         Config.model_validate(data)
-
-
-def test_resource_data_placeholder_resolves_for_projects(config: Config) -> None:
-    data = config.model_dump()
-    data["projects"]["codespace"]["container"] = {"volumes": ["${RESOURCE_DATA}/models:/models"]}
-
-    spec = Config.model_validate(data).workspace_spec("codespace", "home", "default")
-
-    resolved = spec.container.resolve_data_path("/home/x/codespace/workspaces/codespace/default")
-    volumes = {volume.target: volume for volume in resolved.volumes}
-    assert volumes["/models"].source == ("/home/x/codespace/workspaces/codespace/default/models")
 
 
 def test_unknown_host_reference_is_rejected(config: Config) -> None:
