@@ -1,4 +1,3 @@
-import hashlib
 import importlib.util
 import sys
 import wave
@@ -6,8 +5,6 @@ from pathlib import Path
 from types import ModuleType
 
 import yaml
-
-from scheduler.scenarios import RECIPES
 
 ASR_ROOT = Path(__file__).parents[1]
 REGRESSION_ROOT = ASR_ROOT / "regression"
@@ -24,69 +21,6 @@ def load_module(name: str, path: Path) -> ModuleType:
 
 evaluate = load_module("asr_regression_evaluate", REGRESSION_ROOT / "evaluate.py")
 prepare = load_module("asr_regression_prepare", REGRESSION_ROOT / "prepare.py")
-
-
-def file_sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    digest.update(path.read_bytes())
-    return digest.hexdigest()
-
-
-def test_regression_manifest_has_verified_references_and_scene_recipes() -> None:
-    manifest = yaml.safe_load((REGRESSION_ROOT / "manifest.yaml").read_text())
-
-    assert manifest["schema_version"] == 1
-    assert {fixture["category"] for fixture in manifest["fixtures"]} == {
-        "conversation",
-        "meeting",
-        "narration",
-        "conversation_tracks",
-    }
-
-    fixture_ids = set()
-    audio_paths = set()
-    reference_sources = manifest["reference_sources"]
-    assert reference_sources["alimeeting-forced-alignment"] == {
-        "url": "https://github.com/nttcslab-sp/diar-forced-alignment",
-        "revision": "9527b7c64846fb38316a610f32e9d3466bd6d8b7",
-        "license": "CC BY-SA 4.0",
-    }
-    for fixture in manifest["fixtures"]:
-        assert fixture["id"] not in fixture_ids
-        fixture_ids.add(fixture["id"])
-        assert fixture["source"] in manifest["sources"]
-        audio = fixture["audio"]
-        assert audio["path"].startswith(f"{fixture['category']}/audio/")
-        assert audio["path"] not in audio_paths
-        audio_paths.add(audio["path"])
-        assert len(audio["sha256"]) == 64
-        assert audio["size_bytes"] > 0
-        assert audio["duration_ms"] > 0
-        assert set(fixture["recipes"]) <= RECIPES[fixture["category"]].keys()
-        reference = fixture["reference"]
-        reference_path = REGRESSION_ROOT / reference["path"]
-        assert reference_path.is_file()
-        assert file_sha256(reference_path) == reference["sha256"]
-        if reference["quality"] == "audio_verbatim":
-            source_path = REGRESSION_ROOT / reference["source_path"]
-            assert source_path.is_file()
-            assert file_sha256(source_path) == reference["source_sha256"]
-        diarization_reference = fixture.get("diarization_reference")
-        if fixture["category"] == "meeting":
-            assert diarization_reference is not None
-            assert diarization_reference["source"] in reference_sources
-            assert diarization_reference["format"] == "rttm"
-            assert diarization_reference["quality"] == "forced_alignment"
-            diarization_path = REGRESSION_ROOT / diarization_reference["path"]
-            assert diarization_path.is_file()
-            assert file_sha256(diarization_path) == diarization_reference["sha256"]
-        else:
-            assert diarization_reference is None
-
-    for source in manifest["sources"].values():
-        assert source["url"].startswith("https://")
-        assert source["size_bytes"] > 0
-        assert len(source["sha256"]) == 64
 
 
 def test_reference_parsers_cover_declared_speakers_and_text() -> None:

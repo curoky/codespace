@@ -16,6 +16,16 @@ from models.vllm import (
 from protocol import InferenceRequest, InferenceResult
 
 
+def sse_response(request: httpx2.Request, text: str, finish: str | None) -> httpx2.Response:
+    event = {"choices": [{"delta": {"content": text}, "finish_reason": finish}]}
+    return httpx2.Response(
+        200,
+        text="data: " + json.dumps(event) + "\n\ndata: [DONE]\n\n",
+        headers={"content-type": "text/event-stream"},
+        request=request,
+    )
+
+
 @pytest.mark.parametrize("finish,done", [("length", True), ("stop", False)])
 def test_partial_generation_is_never_accepted(finish: str, done: bool) -> None:
     event = {"choices": [{"delta": {"content": "只转了一半"}, "finish_reason": finish}]}
@@ -69,21 +79,51 @@ def test_vllm_stream_uses_standard_sse_framing() -> None:
     assert asyncio.run(run()) == "完整"
 
 
-def test_vllm_retries_repetitive_generation_with_penalty() -> None:
+@pytest.mark.parametrize(
+    ("failure", "expected_options", "warning"),
+    [
+        (
+            "repetition",
+            [
+                {},
+                {"repetition_penalty": 1.1},
+                {"repetition_penalty": 1.2},
+                {"repetition_penalty": 1.3},
+            ],
+            "repetitive_generation_retry:1.3",
+        ),
+        (
+            "length",
+            [{}, {"temperature": 0.5, "top_p": 0.9, "seed": 2}],
+            "generation_length_retry:sampling",
+        ),
+        (
+            "persistent",
+            [
+                {},
+                {"repetition_penalty": 1.1},
+                {"repetition_penalty": 1.2},
+                {"repetition_penalty": 1.3},
+                {"temperature": 0.5, "top_p": 0.9, "seed": 2},
+            ],
+            "repetitive_generation_retry:sampling",
+        ),
+    ],
+)
+def test_vllm_retries_incomplete_generation(
+    failure: str, expected_options: list[GenerationOptions], warning: str
+) -> None:
     attempts: list[GenerationOptions] = []
 
     async def run() -> InferenceResult:
         def respond(request: httpx2.Request) -> httpx2.Response:
-            penalty = float(request.url.params.get("repetition_penalty", "1"))
-            text = "完整" if penalty == 1.3 else "对" * 64
-            finish = "stop" if penalty == 1.3 else None
-            event = {"choices": [{"delta": {"content": text}, "finish_reason": finish}]}
-            payload = "data: " + json.dumps(event) + "\n\ndata: [DONE]\n\n"
-            return httpx2.Response(
-                200,
-                text=payload,
-                headers={"content-type": "text/event-stream"},
-                request=request,
+            recovered = request.url.params.get("temperature") == "0.5" or (
+                failure == "repetition" and request.url.params.get("repetition_penalty") == "1.3"
+            )
+            return sse_response(
+                request,
+                "完整" if recovered else "异常长输出" if failure == "length" else "对" * 64,
+                "stop" if recovered else "length" if failure == "length" else None,
             )
 
         async with httpx2.AsyncClient(transport=httpx2.MockTransport(respond)) as client:
@@ -96,97 +136,10 @@ def test_vllm_retries_repetitive_generation_with_penalty() -> None:
 
     result = asyncio.run(run())
     assert result.text == "完整"
-    assert result.warnings == ["repetitive_generation_retry:1.3"]
+    assert result.warnings == [warning]
     assert isinstance(result.raw, dict)
-    assert result.raw["repetition_penalty"] == 1.3
-    assert attempts == [
-        {},
-        {"repetition_penalty": 1.1},
-        {"repetition_penalty": 1.2},
-        {"repetition_penalty": 1.3},
-    ]
-
-
-def test_vllm_retries_generation_limit_with_sampling() -> None:
-    attempts: list[GenerationOptions] = []
-
-    async def run() -> InferenceResult:
-        def respond(request: httpx2.Request) -> httpx2.Response:
-            sampled = request.url.params.get("temperature") == "0.5"
-            event = {
-                "choices": [
-                    {
-                        "delta": {"content": "完整" if sampled else "异常长输出"},
-                        "finish_reason": "stop" if sampled else "length",
-                    }
-                ]
-            }
-            payload = "data: " + json.dumps(event) + "\n\ndata: [DONE]\n\n"
-            return httpx2.Response(
-                200,
-                text=payload,
-                headers={"content-type": "text/event-stream"},
-                request=request,
-            )
-
-        async with httpx2.AsyncClient(transport=httpx2.MockTransport(respond)) as client:
-
-            def source(options: GenerationOptions) -> EventSourceContext:
-                attempts.append(options)
-                return client.sse("http://model", params=options)
-
-            return await complete_with_generation_retry(source)
-
-    result = asyncio.run(run())
-    assert result.text == "完整"
-    assert result.warnings == ["generation_length_retry:sampling"]
-    assert isinstance(result.raw, dict)
-    assert result.raw["temperature"] == 0.5
-    assert result.raw["top_p"] == 0.9
-    assert result.raw["seed"] == 2
-    assert attempts == [{}, {"temperature": 0.5, "top_p": 0.9, "seed": 2}]
-
-
-def test_vllm_retries_persistent_repetition_with_sampling() -> None:
-    attempts: list[GenerationOptions] = []
-
-    async def run() -> InferenceResult:
-        def respond(request: httpx2.Request) -> httpx2.Response:
-            sampled = request.url.params.get("temperature") == "0.5"
-            event = {
-                "choices": [
-                    {
-                        "delta": {"content": "完整" if sampled else "对" * 64},
-                        "finish_reason": "stop" if sampled else None,
-                    }
-                ]
-            }
-            payload = "data: " + json.dumps(event) + "\n\ndata: [DONE]\n\n"
-            return httpx2.Response(
-                200,
-                text=payload,
-                headers={"content-type": "text/event-stream"},
-                request=request,
-            )
-
-        async with httpx2.AsyncClient(transport=httpx2.MockTransport(respond)) as client:
-
-            def source(options: GenerationOptions) -> EventSourceContext:
-                attempts.append(options)
-                return client.sse("http://model", params=options)
-
-            return await complete_with_generation_retry(source)
-
-    result = asyncio.run(run())
-    assert result.text == "完整"
-    assert result.warnings == ["repetitive_generation_retry:sampling"]
-    assert attempts == [
-        {},
-        {"repetition_penalty": 1.1},
-        {"repetition_penalty": 1.2},
-        {"repetition_penalty": 1.3},
-        {"temperature": 0.5, "top_p": 0.9, "seed": 2},
-    ]
+    assert result.raw.items() >= expected_options[-1].items()
+    assert attempts == expected_options
 
 
 @pytest.mark.parametrize(
@@ -209,14 +162,7 @@ def test_vllm_transcription_clients_keep_model_specific_fields(
         nonlocal body
         body = request.read()
         text = "[0.0][S01]完成[1.0]" if model == "moss-td" else "完成"
-        event = {"choices": [{"delta": {"content": text}, "finish_reason": "stop"}]}
-        payload = "data: " + json.dumps(event) + "\n\ndata: [DONE]\n\n"
-        return httpx2.Response(
-            200,
-            text=payload,
-            headers={"content-type": "text/event-stream"},
-            request=request,
-        )
+        return sse_response(request, text, "stop")
 
     async def run() -> InferenceResult:
         async with httpx2.AsyncClient(transport=httpx2.MockTransport(respond)) as client:
@@ -252,30 +198,15 @@ def test_vibevoice_uses_upstream_transcription_request(tmp_path: Path, mode: str
         output.setframerate(16000)
         output.writeframes(b"\0\0" * 16000)
     payload = None
-    event = {
-        "choices": [
-            {
-                "delta": {
-                    "content": (
-                        'assistant\n[{"Start":0,"End":1,"Speaker":0,"Content":"测试"},'
-                        '{"Start":1,"End":2,"Content":"[Silence]"}]'
-                    )
-                },
-                "finish_reason": "stop",
-            }
-        ]
-    }
+    response_text = (
+        'assistant\n[{"Start":0,"End":1,"Speaker":0,"Content":"测试"},'
+        '{"Start":1,"End":2,"Content":"[Silence]"}]'
+    )
 
     def respond(request: httpx2.Request) -> httpx2.Response:
         nonlocal payload
         payload = json.loads(request.content)
-        content = "data: " + json.dumps(event) + "\n\ndata: [DONE]\n\n"
-        return httpx2.Response(
-            200,
-            text=content,
-            headers={"content-type": "text/event-stream"},
-            request=request,
-        )
+        return sse_response(request, response_text, "stop")
 
     async def run() -> None:
         async with httpx2.AsyncClient(transport=httpx2.MockTransport(respond)) as client:

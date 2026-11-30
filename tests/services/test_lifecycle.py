@@ -170,43 +170,25 @@ def test_remove_can_purge_service_data(
     assert events == ["container", "data"]
 
 
-def test_logs_reads_podman_output(
-    manager: ControlPlane,
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("published", [None, 8110])
+def test_tunnel_uses_deployed_publication(
+    manager: ControlPlane, monkeypatch: pytest.MonkeyPatch, published: int | None
 ) -> None:
-    running = SimpleNamespace()
-    calls: list[object] = []
-    monkeypatch.setattr(lifecycle.container, "find_container", lambda *_args, **_kwargs: running)
-    monkeypatch.setattr(
-        lifecycle.container,
-        "container_logs",
-        lambda actual: (calls.append(actual), "service line\n")[-1],
-    )
-
-    assert manager.logs(Resource("home", "support")) == "service line\n"
-    assert calls == [running]
-
-
-def test_tunnel_forwards_explicitly_configured_loopback_port(
-    manager: ControlPlane,
-    config: Config,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    data = config.model_dump()
+    data = manager.config.model_dump()
     data["services"]["support"]["tunnel_ports"] = [8080]
-    data["services"]["support"]["container"]["ports"] = [
-        {"target": 8080, "published": 8110, "host_ip": "127.0.0.1"}
-    ]
+    if published is not None:
+        data["services"]["support"]["container"]["ports"] = [
+            {"target": 8080, "published": published, "host_ip": "127.0.0.1"}
+        ]
     manager.config = Config.model_validate(data)
+    host_port = published or 42345
     running = SimpleNamespace(
         id="deployed-container",
         labels=manager.config.service_spec("support", "home").labels(),
         attrs={
             "State": {"Status": "running"},
             "NetworkSettings": {
-                "Ports": {
-                    "8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": "8110"}],
-                }
+                "Ports": {"8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": str(host_port)}]}
             },
         },
     )
@@ -218,45 +200,8 @@ def test_tunnel_forwards_explicitly_configured_loopback_port(
             "home",
             "home",
             {
-                "port": 8110,
-                "local_port": 8110,
-                "remote_host": "127.0.0.1",
-                "options": [],
-                "connection_id": "deployed-container",
-            },
-        )
-    ]
-
-
-def test_tunnel_forwards_randomly_published_service_port(
-    manager: ControlPlane,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    data = manager.config.model_dump()
-    data["services"]["support"]["tunnel_ports"] = [8008]
-    manager.config = Config.model_validate(data)
-    running = SimpleNamespace(
-        id="deployed-container",
-        labels=manager.config.service_spec("support", "home").labels(),
-        attrs={
-            "State": {"Status": "running"},
-            "NetworkSettings": {
-                "Ports": {
-                    "8008/tcp": [{"HostIp": "127.0.0.1", "HostPort": "42345"}],
-                }
-            },
-        },
-    )
-    monkeypatch.setattr(lifecycle.container, "find_container", lambda *_args, **_kwargs: running)
-
-    assert manager.open_tunnel(Resource("home", "support"), 8008) == 49123
-    assert manager.transport.tcp_forwards == [  # type: ignore[attr-defined]
-        (
-            "home",
-            "home",
-            {
-                "port": 42345,
-                "local_port": None,
+                "port": host_port,
+                "local_port": published,
                 "remote_host": "127.0.0.1",
                 "options": [],
                 "connection_id": "deployed-container",
@@ -272,9 +217,11 @@ def test_tunnel_rejects_unconfigured_service_port(
         manager.open_tunnel(Resource("home", "support"), 8110)
 
 
-def test_tunnel_requires_service_reapply_for_missing_publication(
-    manager: ControlPlane,
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("status", "error"), [("exited", "is not running"), ("running", "reapply")]
+)
+def test_tunnel_rejects_unavailable_service_publication(
+    manager: ControlPlane, monkeypatch: pytest.MonkeyPatch, status: str, error: str
 ) -> None:
     data = manager.config.model_dump()
     data["services"]["support"]["tunnel_ports"] = [8008]
@@ -282,30 +229,10 @@ def test_tunnel_requires_service_reapply_for_missing_publication(
     running = SimpleNamespace(
         id="deployed-container",
         labels=manager.config.service_spec("support", "home").labels(),
-        attrs={"State": {"Status": "running"}, "NetworkSettings": {"Ports": {}}},
+        attrs={"State": {"Status": status}, "NetworkSettings": {"Ports": {}}},
     )
     monkeypatch.setattr(lifecycle.container, "find_container", lambda *_args, **_kwargs: running)
 
-    with pytest.raises(lifecycle.ResourceConflict, match="reapply"):
+    with pytest.raises(lifecycle.ResourceConflict, match=error):
         manager.open_tunnel(Resource("home", "support"), 8008)
-
-
-def test_tunnel_rejects_stopped_service(
-    manager: ControlPlane,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    data = manager.config.model_dump()
-    data["services"]["support"]["tunnel_ports"] = [8080]
-    data["services"]["support"]["container"]["ports"] = [
-        {"target": 8080, "published": 8110, "host_ip": "127.0.0.1"}
-    ]
-    manager.config = Config.model_validate(data)
-    running = SimpleNamespace(
-        id="deployed-container",
-        labels=manager.config.service_spec("support", "home").labels(),
-        attrs={"State": {"Status": "exited"}},
-    )
-    monkeypatch.setattr(lifecycle.container, "find_container", lambda *_args, **_kwargs: running)
-
-    with pytest.raises(lifecycle.ResourceConflict, match="is not running"):
-        manager.open_tunnel(Resource("home", "support"), 8080)
+    assert manager.transport.tcp_forwards == []  # type: ignore[attr-defined]

@@ -76,17 +76,17 @@ artifact 行为变化构建 Dockerfile 的最终 `workspace` target，验证无 
 发布配方变化另运行 `docker buildx bake -f platform/container/workspace/docker-bake.hcl --print`，
 核对 variants、tags、cache refs 和 output；`--print` 不构建或发布镜像。
 定时 source 同步的本地 remote 回归见 [test_workspace_pull_sources.py](../../../tests/test_workspace_pull_sources.py)。
-工具文件发现、原生解析与覆盖语义见 [test_tool_config.py](../../../tests/test_tool_config.py)；
-原生工具或能力缺失会 skip，SSH 补全回归需要 Zsh 的 `zsh/zpty` 模块；须记录并在所属平台
-补验证。共享 profile/home 变化同时检查
-[macOS 装配](../../macos/AGENTS.md)；fixture 不证明真实 GUI、服务或平台已生效。
-Paseo 变化运行 [tests](../../../tests/test_workspace_paseo.py)，追加主 image 的原生模块、
+工具默认配置与 AI 正文/分发链接按根指南 review diff，共享 profile/home 同时核对
+[macOS 装配](../../macos/AGENTS.md)。Shell 的 PATH、SSH 登录和自有补全逻辑回归见
+[test_shell.py](../../../tests/test_shell.py)，SSH 补全需要 Zsh 的 `zsh/zpty` 模块；缺失时
+记录未验证范围。fixture 不证明真实 GUI、服务或平台已生效。
+Paseo 启动/认证逻辑变化运行 [tests](../../../tests/test_workspace_paseo.py)，追加主 image 的原生模块、
 daemon/Web UI、s6 readiness 与 Codex 验证；fixture 不证明真实 LLMBox 模型权限。
-T3 Code 变化运行 [tests](../../../tests/test_workspace_t3code.py)，追加最终 image 的用户入口、
+T3 Code 启动/认证逻辑变化运行 [tests](../../../tests/test_workspace_t3code.py)，追加最终 image 的用户入口、
 原生 policy/PTY、server/Web UI、s6 readiness、停止与持久状态验证；无 Resource 也须可用，
 fixture 与 `--version` 不证明真实 LLMBox 模型权限。
-AI 分发与正文一致性由 [ai.bats](../../macos/tests/ai.bats) 检查；历史重写 helper 依赖 GNU
-`date`，在 disposable repository 中验证，不改写本仓库历史。
+[ai.bats](../../macos/tests/ai.bats) 保留 home 装配的数据保护和历史重写回归；历史重写
+helper 依赖 GNU `date`，在 disposable repository 中验证，不改写本仓库历史。
 Doctor helper 的 cgroup、软件入口与日志隐私回归见 [tests](../../../tests/test_workspace_doctor.py)；
 fixture 不证明真实服务 readiness，原生检查仍受当前权限与可选 payload 限制。
 Resource 可在仓库外临时配方裁剪无关工具，但保留受影响工具的真实 payload/binding/权限/

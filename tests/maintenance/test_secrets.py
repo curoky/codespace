@@ -45,7 +45,7 @@ class FakeClient:
 
 
 @pytest.mark.parametrize("apply", [False, True])
-def test_sync_only_writes_with_apply(
+def test_sync_plans_all_hosts_before_applying_changes(
     config: Config,
     monkeypatch: pytest.MonkeyPatch,
     install_transport: TransportInstaller,
@@ -60,6 +60,13 @@ def test_sync_only_writes_with_apply(
     }
     clients: list[FakeClient] = []
     stream = StringIO()
+    create = FakeSecrets.create
+
+    def create_after_plan(store: FakeSecrets, name: str, value: bytes) -> None:
+        assert all(item.inspected == ["api_token", "new"] for item in stores.values())
+        assert "home" in stream.getvalue() and "office" in stream.getvalue()
+        assert "Applied" not in stream.getvalue()
+        create(store, name, value)
 
     def create_client(host: str) -> FakeClient:
         client = FakeClient(stores[host])
@@ -67,6 +74,7 @@ def test_sync_only_writes_with_apply(
         return client
 
     monkeypatch.setattr(secrets, "load_config", lambda _path: configured)
+    monkeypatch.setattr(FakeSecrets, "create", create_after_plan)
     options = install_transport(secrets, create_client)
 
     secrets.sync(apply=apply, console=Console(file=stream, width=120))
@@ -79,48 +87,12 @@ def test_sync_only_writes_with_apply(
     assert stores["office"].values == ({"api_token": b"value", "new": b"created"} if apply else {})
     assert ("Applied" if apply else "Dry run") in stream.getvalue()
     assert all(store.inspected == ["api_token", "new"] for store in stores.values())
-    if apply:
-        assert "Applied 4 secret(s)." in stream.getvalue()
-
-
-def test_sync_checks_all_hosts_and_prints_plan_before_writing(
-    config: Config,
-    monkeypatch: pytest.MonkeyPatch,
-    install_transport: TransportInstaller,
-) -> None:
-    configured = Config.model_validate(
-        {**config.model_dump(), "secrets": {"replace": "updated", "create": "new"}}
+    assert stores["home"].writes == (
+        [("remove", "api_token"), ("create", "api_token"), ("create", "new")] if apply else []
     )
-    stores = {
-        "home": FakeSecrets({"replace": b"old"}),
-        "office": FakeSecrets(),
-    }
-    stream = StringIO()
-    create = stores["home"].create
-
-    def create_after_plan(name: str, value: bytes) -> None:
-        assert all(store.inspected == ["create", "replace"] for store in stores.values())
-        assert "home" in stream.getvalue()
-        assert "office" in stream.getvalue()
-        assert "replace" in stream.getvalue()
-        assert "Applied" not in stream.getvalue()
-        create(name, value)
-
-    def create_client(host: str) -> FakeClient:
-        return FakeClient(stores[host])
-
-    monkeypatch.setattr(secrets, "load_config", lambda _path: configured)
-    install_transport(secrets, create_client)
-    monkeypatch.setattr(stores["home"], "create", create_after_plan)
-
-    secrets.sync(apply=True, console=Console(file=stream, width=120))
-
-    assert stores["home"].values == {"replace": b"updated", "create": b"new"}
-    assert stores["home"].writes == [
-        ("create", "create"),
-        ("remove", "replace"),
-        ("create", "replace"),
-    ]
+    assert stores["office"].writes == (
+        [("create", "api_token"), ("create", "new")] if apply else []
+    )
 
 
 @pytest.mark.parametrize("failure", ["connect", "inventory"])

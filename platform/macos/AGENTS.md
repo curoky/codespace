@@ -23,8 +23,9 @@
 
 ### Validation
 
-[tests](tests/) 隔离 HOME 检查装配、权限和 SSH；配置/profile 变化另运行
-[test_tool_config.py](../../tests/test_tool_config.py)，AI 分发变化运行 [ai.bats](tests/ai.bats)。
+[tests](tests/) 隔离 HOME 检查安装失败、覆盖收敛、权限和用户数据保护；声明与分发清单
+按根指南 review diff。Shell 逻辑变化运行 [test_shell.py](../../tests/test_shell.py)，
+动态 SSH route 的生成与原生消费由 [控制面测试](../../tests/workspaces/test_ssh.py) 覆盖。
 检查必须使用目标工具 PATH/binding；fixture 与 skip 不证明原生入口已生效。
 原生安装与检查范围由 [check-macos](../../.github/workflows/check-macos.yaml) 拥有；
 plist/Swift 变化追加原生验证，共享输入按根索引联动。

@@ -13,26 +13,19 @@ from codespace.config import Config
 
 
 @pytest.fixture(scope="session")
-def workspace_binaries(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
+def workspace_agent_binary(tmp_path_factory: pytest.TempPathFactory) -> Path:
     workspace = Path(__file__).resolve().parents[1] / "platform/container/workspace"
     output = tmp_path_factory.mktemp("workspace-binaries")
-    binaries = {}
-    for name, package in {
-        "node-tool": "./tools/node-tool",
-        "java-tool": "./tools/java-tool",
-        "workspace-agent": "./agent",
-    }.items():
-        binary = output / name
-        subprocess.run(  # noqa: S603
-            ["go", "build", "-mod=readonly", "-trimpath", "-o", str(binary), package],  # noqa: S607
-            cwd=workspace,
-            env={**os.environ, "CGO_ENABLED": "0"},
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-        binaries[name] = binary
-    return binaries
+    binary = output / "workspace-agent"
+    subprocess.run(  # noqa: S603
+        ["go", "build", "-mod=readonly", "-trimpath", "-o", str(binary), "./agent"],  # noqa: S607
+        cwd=workspace,
+        env={**os.environ, "CGO_ENABLED": "0"},
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return binary
 
 
 @pytest.fixture
@@ -72,15 +65,6 @@ def config(monkeypatch: pytest.MonkeyPatch) -> Config:
                         "${RESOURCE_DATA}/workspace:/workspace",
                         "${RESOURCE_DATA}/control:/run/codespace-control",
                         "${RESOURCE_DATA}/cache/.vscode-server/cli:/home/x/.vscode-server/cli",
-                        "${RESOURCE_DATA}/cache/.vscode-server/extensions:/home/x/.vscode-server/extensions",
-                        "${RESOURCE_DATA}/cache/.trae/bin:/home/x/.trae/bin",
-                        "${RESOURCE_DATA}/cache/.trae/extensions:/home/x/.trae/extensions",
-                        "${RESOURCE_DATA}/cache/.trae-cn/bin:/home/x/.trae-cn/bin",
-                        "${RESOURCE_DATA}/cache/.trae-cn/extensions:/home/x/.trae-cn/extensions",
-                        "${RESOURCE_DATA}/cache/.trae-server/bin:/home/x/.trae-server/bin",
-                        "${RESOURCE_DATA}/cache/.trae-server/extensions:/home/x/.trae-server/extensions",
-                        "${RESOURCE_DATA}/cache/.trae-cn-server/bin:/home/x/.trae-cn-server/bin",
-                        "${RESOURCE_DATA}/cache/.trae-cn-server/extensions:/home/x/.trae-cn-server/extensions",
                     ],
                 },
             },

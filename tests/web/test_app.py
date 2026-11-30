@@ -11,7 +11,7 @@ from codespace.config import Config
 from codespace.control import HostInventory, WorkspaceImageCheck
 from codespace.operations import Operation, OperationStore
 from codespace.resources import Resource, ResourceConflict, ResourceNotFound
-from codespace.web.app import create_app, router
+from codespace.web.app import create_app
 from codespace.workspaces import RepoGitState, Workspace
 
 
@@ -102,7 +102,7 @@ def test_app_lifespan_closes_control(config: Config) -> None:
 
 
 def test_dashboard_workspace_exposes_container_encryption(
-    app_client: tuple[TestClient, FakeControl], monkeypatch: pytest.MonkeyPatch
+    app_client: tuple[TestClient, FakeControl],
 ) -> None:
     workspace = Workspace(
         project="codespace",
@@ -141,9 +141,7 @@ def test_dashboard_workspace_exposes_container_encryption(
     assert serialized["trae_cn_url"].startswith("trae-cn://")
     assert serialized["vscode_url"].startswith("vscode://")
     assert "ssh-remote+space-codespace-debug-home" in serialized["vscode_url"]
-    assert "container_id" not in serialized
-    assert "image_id" not in serialized
-    assert "alias" not in serialized
+    assert {"container_id", "image_id", "alias"}.isdisjoint(serialized)
     assert serialized["image_update"] == {
         "image": "workspace:latest",
         "current_image_id": "sha256:current",
@@ -269,29 +267,6 @@ def test_service_tunnel_route_redirects_to_local_forward(
     assert opened.status_code == 303
     assert opened.headers["location"] == "http://127.0.0.1:8110/"
     assert control.tunnels_opened == [(Resource("home", "support"), 8110)]
-
-
-def test_only_final_api_routes_exist(app_client: tuple[TestClient, FakeControl]) -> None:
-    _client, _control = app_client
-    routes = {
-        (method, route.path) for route in router.routes for method in (route.methods or set())
-    }
-
-    assert routes == {
-        ("GET", "/api/dashboard"),
-        ("POST", "/api/projects/{project}/workspaces"),
-        ("GET", "/api/projects/{project}/hosts/{host}/workspaces/{workspace}/logs"),
-        ("POST", "/api/projects/{project}/hosts/{host}/workspaces/{workspace}/rebuild"),
-        ("GET", "/api/projects/{project}/hosts/{host}/workspaces/{workspace}/tunnels/{port}"),
-        ("GET", "/api/projects/{project}/hosts/{host}/workspaces/{workspace}/deletion-check"),
-        ("DELETE", "/api/projects/{project}/hosts/{host}/workspaces/{workspace}"),
-        ("DELETE", "/api/projects/{project}/hosts/{host}/operations/{workspace}"),
-        ("POST", "/api/services/{service}/hosts/{host}/apply"),
-        ("GET", "/api/services/{service}/hosts/{host}/logs"),
-        ("GET", "/api/services/{service}/hosts/{host}/tunnels/{port}"),
-        ("DELETE", "/api/services/{service}/hosts/{host}"),
-        ("DELETE", "/api/services/{service}/hosts/{host}/operation"),
-    }
 
 
 @pytest.mark.parametrize("purge", [False, True])

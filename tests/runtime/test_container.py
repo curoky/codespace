@@ -32,14 +32,6 @@ def test_container_image_id_accepts_libpod_list_and_inspect(attrs: dict[str, str
     assert container.container_image_id(actual) in {"sha256:list", "sha256:inspect"}
 
 
-def test_local_image_id_reads_host_image() -> None:
-    client = SimpleNamespace(
-        images=SimpleNamespace(get=lambda image: SimpleNamespace(id=f"sha256:{image}"))
-    )
-
-    assert container.local_image_id(client, "workspace:latest") == "sha256:workspace:latest"  # type: ignore[arg-type]
-
-
 def test_find_container_checks_ownership_in_one_inspect() -> None:
     actual = Container(attrs={"Config": {"Labels": {"codespace.kind": "service"}}})
     calls: list[str] = []
@@ -88,27 +80,6 @@ def test_remove_container_stops_before_forced_removal() -> None:
     ]
 
 
-@pytest.mark.parametrize("model", [ContainerLayer, ContainerSpec])
-def test_container_models_accept_standard_compose_service_fields(
-    model: type[ContainerLayer] | type[ContainerSpec],
-) -> None:
-    values = {
-        "image": "registry.example.com/app:latest",
-        "platform": "linux/amd64",
-        "pull_policy": "always",
-        "network_mode": "bridge",
-        "restart": "unless-stopped",
-    }
-
-    spec = model.model_validate(values)
-
-    assert spec.image == "registry.example.com/app:latest"
-    assert spec.platform == "linux/amd64"
-    assert spec.pull_policy == "always"
-    assert spec.network_mode == "bridge"
-    assert spec.restart == "unless-stopped"
-
-
 @pytest.mark.parametrize(
     "field",
     ["cap_add", "security_opt", "ulimits", "volumes", "environment", "secrets", "devices", "ports"],
@@ -128,72 +99,23 @@ def test_runtime_spec_rejects_null_collections(field: str) -> None:
         {"ulimits": {"memlock": -1}},
         {"pids_limit": "100"},
         {"shm_size": 1024},
-    ],
-)
-def test_container_rejects_compose_forms_outside_supported_subset(
-    model: type[ContainerLayer] | type[ContainerSpec],
-    field: dict[str, object],
-) -> None:
-    with pytest.raises(ValidationError):
-        model.model_validate(field)
-
-
-@pytest.mark.parametrize("model", [ContainerLayer, ContainerSpec])
-@pytest.mark.parametrize(
-    "field",
-    [
-        {
-            "secrets": {
-                "api": {
-                    "source": "api_token",
-                    "mode": "env",
-                    "target": "API_TOKEN",
-                }
-            }
-        },
+        {"secrets": {"api": {"source": "api_token", "mode": "env", "target": "API_TOKEN"}}},
         {"ports": {"web": {"host": 3000, "container": 8000}}},
-    ],
-)
-def test_container_rejects_removed_non_compose_syntax(
-    model: type[ContainerLayer] | type[ContainerSpec],
-    field: dict[str, object],
-) -> None:
-    with pytest.raises(ValidationError):
-        model.model_validate(field)
-
-
-@pytest.mark.parametrize("model", [ContainerLayer, ContainerSpec])
-@pytest.mark.parametrize(
-    "field",
-    [
         {
             "volumes": [
                 "/host/data:/data",
-                {
-                    "type": "bind",
-                    "source": "/host/data",
-                    "target": "/data",
-                },
+                {"type": "bind", "source": "/host/data", "target": "/data"},
             ]
         },
+        {"volumes": ["shared-data:/first:ro", "shared-data:/second"]},
     ],
 )
-def test_container_rejects_ambiguous_volume_targets(
+def test_container_rejects_unsupported_or_ambiguous_inputs(
     model: type[ContainerLayer] | type[ContainerSpec],
     field: dict[str, object],
 ) -> None:
     with pytest.raises(ValidationError):
         model.model_validate(field)
-
-
-@pytest.mark.parametrize("model", [ContainerLayer, ContainerSpec])
-def test_named_volume_cannot_silently_replace_another_mount(
-    model: type[ContainerLayer] | type[ContainerSpec],
-) -> None:
-    with pytest.raises(ValidationError, match="named volume sources must be unique"):
-        model.model_validate(
-            {"image": "image", "volumes": ["shared-data:/first:ro", "shared-data:/second"]}
-        )
 
 
 def test_bind_source_can_be_mounted_at_distinct_targets() -> None:

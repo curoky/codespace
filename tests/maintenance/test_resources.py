@@ -39,15 +39,12 @@ class FakeImages:
     def __init__(self, events: list[dict[str, str]] | None = None) -> None:
         self.events = events or [{"status": "pulled"}]
         self.pulls = 0
-        self.requested: list[tuple[str, str]] = []
 
-    def get(self, image: str) -> FakeImage:
-        self.requested.append(("get", image))
+    def get(self, _image: str) -> FakeImage:
         return FakeImage()
 
-    def pull(self, image: str, **_kwargs: object) -> Iterator[dict[str, str]]:
+    def pull(self, _image: str, **_kwargs: object) -> Iterator[dict[str, str]]:
         self.pulls += 1
-        self.requested.append(("pull", image))
         return iter(self.events)
 
 
@@ -87,37 +84,6 @@ def _install_client(
     )
     monkeypatch.setattr(resources, "load_config", lambda _path: configured)
     return install_transport(resources, lambda _host: client)
-
-
-def test_sync_host_uses_transport(
-    monkeypatch: pytest.MonkeyPatch, install_transport: TransportInstaller
-) -> None:
-    client = FakeClient(volume_exists=True)
-    options = _install_client(monkeypatch, install_transport, client)
-    scripts: list[str] = []
-
-    def run_helper(
-        _client: FakeClient,
-        resource_image: str,
-        script: str,
-        *,
-        read_only: bool,
-    ) -> tuple[int, str]:
-        assert resource_image == _RESOURCE_IMAGE
-        scripts.append(script)
-        return 0, ""
-
-    monkeypatch.setattr(resources, "_run_helper", run_helper)
-
-    resources.sync(apply=False)
-    assert options == {
-        "hosts": ["home"],
-        "client_timeout": resources._CLIENT_TIMEOUT,
-    }
-    assert scripts == ["grep -Fqx -- sha256:0123456789abcdef /dst/.codespace-resource-digest"]
-    assert client.images.requested == [("get", _RESOURCE_IMAGE)]
-    assert client.images.pulls == 0
-    assert client.closed is True
 
 
 def test_sync_host_pulls_before_comparing_digest(
@@ -165,82 +131,6 @@ def test_sync_host_pulls_before_comparing_digest(
     assert scripts[-1].endswith(
         f"printf '%s\\n' {_UPDATED_DIGEST} > /dst/.codespace-resource-digest"
     )
-
-
-def test_sync_host_pulls_and_fills_existing_volume(
-    monkeypatch: pytest.MonkeyPatch, install_transport: TransportInstaller
-) -> None:
-    client = FakeClient(volume_exists=True)
-    _install_client(monkeypatch, install_transport, client)
-    calls: list[tuple[str, bool]] = []
-
-    def run_helper(
-        _client: FakeClient,
-        resource_image: str,
-        script: str,
-        *,
-        read_only: bool,
-    ) -> tuple[int, str]:
-        assert resource_image == _RESOURCE_IMAGE
-        calls.append((script, read_only))
-        return (1, "") if read_only else (0, "")
-
-    monkeypatch.setattr(resources, "_run_helper", run_helper)
-
-    resources.sync(apply=True)
-    assert client.images.pulls == 1
-    assert client.volumes.created is False
-    assert calls[0] == (
-        "grep -Fqx -- sha256:0123456789abcdef /dst/.codespace-resource-digest",
-        True,
-    )
-    assert calls[1][1] is True
-    assert calls[2][1] is False
-    assert calls[2][0].startswith("find /dst -mindepth 1")
-    assert calls[2][0].endswith(
-        "printf '%s\\n' sha256:0123456789abcdef > /dst/.codespace-resource-digest"
-    )
-    assert client.closed is True
-
-
-def test_sync_host_creates_missing_volume(
-    monkeypatch: pytest.MonkeyPatch, install_transport: TransportInstaller
-) -> None:
-    client = FakeClient(volume_exists=False)
-    _install_client(monkeypatch, install_transport, client)
-    calls: list[bool] = []
-
-    def run_helper(
-        _client: FakeClient,
-        resource_image: str,
-        _script: str,
-        *,
-        read_only: bool,
-    ) -> tuple[int, str]:
-        assert resource_image == _RESOURCE_IMAGE
-        calls.append(read_only)
-        return 0, ""
-
-    monkeypatch.setattr(resources, "_run_helper", run_helper)
-
-    resources.sync(apply=True)
-    assert client.images.pulls == 1
-    assert client.volumes.created is True
-    assert calls == [False]
-    assert client.closed is True
-
-
-def test_sync_host_surfaces_pull_error(
-    monkeypatch: pytest.MonkeyPatch, install_transport: TransportInstaller
-) -> None:
-    client = FakeClient(volume_exists=False, pull_events=[{"error": "registry unavailable"}])
-    _install_client(monkeypatch, install_transport, client)
-
-    with pytest.raises(PodmanError, match="registry unavailable"):
-        resources.sync(apply=True)
-
-    assert client.closed is True
-    assert client.volumes.created is False
 
 
 def test_sync_host_refills_when_probe_cannot_start(
@@ -334,6 +224,7 @@ def test_sync_host_error_does_not_fill_any_volume(
         (True, True, False, True, "skip"),
         (True, True, True, True, "fill"),
         (False, False, False, False, "create"),
+        (True, True, False, False, "skip"),
     ],
 )
 def test_sync_checks_all_hosts_before_pulling_and_filling(

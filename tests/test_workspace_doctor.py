@@ -265,38 +265,11 @@ def test_s6_down_ready_is_not_reported_healthy(
     assert result["notification_fd"]["value"] == 3
 
 
-def test_log_metrics_do_not_count_as_errors(logs: ModuleType) -> None:
-    result = logs.summarize(
-        [
-            json.dumps(
-                {
-                    "level": 30,
-                    "msg": "ws_runtime_metrics",
-                    "counters": {"errors": 5},
-                    "token": "private-token",
-                }
-            )
-        ]
-    )
-    assert result["levels"] == {"info": 1}
-    assert not result["signatures"]
-    assert "private-token" not in json.dumps(result)
-
-
-def test_plain_warning_with_error_in_message_keeps_warning_level(logs: ModuleType) -> None:
-    result = logs.summarize(["WARN unexpected error decrypting CEK: bad key"])
-    assert result["levels"] == {"warning": 1}
-
-
-def test_plain_log_without_level_keeps_unknown_severity(logs: ModuleType) -> None:
-    result = logs.summarize(["list cache tags timed out"])
-    assert result["levels"] == {"unclassified": 1}
-    assert result["signatures"] == {"cache_index_timeout": 1}
-
-
 @pytest.mark.parametrize(
     "line,severity",
     [
+        ("WARN unexpected error decrypting CEK: bad key", "warning"),
+        ("list cache tags timed out", "unclassified"),
         ("request completed with error counter=0", "unclassified"),
         ("INFO request completed with error counter=0", "info"),
         ("time=2026-11-30 level=error message=failed", "error"),
@@ -312,6 +285,14 @@ def test_log_summary_never_returns_messages_or_private_fields(logs: ModuleType) 
         [
             json.dumps(
                 {
+                    "level": 30,
+                    "msg": "ws_runtime_metrics",
+                    "counters": {"errors": 5},
+                    "token": "private-token",
+                }
+            ),
+            json.dumps(
+                {
                     "level": 40,
                     "msg": "Background provider refresh failed password=short-secret",
                     "provider": "copilot",
@@ -324,6 +305,8 @@ def test_log_summary_never_returns_messages_or_private_fields(logs: ModuleType) 
             "cache index refreshed: 10 entries",
         ]
     )
+    assert result["levels"].get("info") == 1
+    assert not result["levels"].get("error")
     assert result["signatures"] == {
         "provider_refresh_failed": 1,
         "history_bad_key": 1,

@@ -90,7 +90,15 @@ func TestArchiveBindingAndRelocation(t *testing.T) {
 		t.Run(format, func(t *testing.T) {
 			home := setupJava(t)
 			archive := makeArchive(t, format, []string{"payload/bin/sample"})
-			output, err := invoke(t, home, "install", "sample@1.0", artifacts(t, archive), "--extract", "--executable", "sample=bin/sample")
+			java := filepath.Join(home, ".local/opt/java/openjdk27")
+			args := []string{"install", "sample@1.0", artifacts(t, archive), "--extract", "--executable", "sample=bin/sample"}
+			if format == "zip" {
+				alias := filepath.Join(t.TempDir(), "selected java")
+				require.NoError(t, os.Symlink(java, alias))
+				java = alias
+				args = append(args, "--java", java)
+			}
+			output, err := invoke(t, home, args...)
 			require.NoError(t, err)
 			require.Equal(t, "installed sample@1.0: sample\n", output)
 			root := filepath.Join(home, ".local/opt/java/tools")
@@ -107,7 +115,7 @@ func TestArchiveBindingAndRelocation(t *testing.T) {
 			cmd.Env = []string{"PATH=/usr/bin:/bin", "JAVA_HOME=/missing"}
 			result, err := cmd.CombinedOutput()
 			require.NoError(t, err, "%s", result)
-			require.Equal(t, "java-home:"+filepath.Join(home, ".local/opt/java/openjdk27")+"\nargs:two words it's quoted\n", string(result))
+			require.Equal(t, "java-home:"+java+"\nargs:two words it's quoted\n", string(result))
 		})
 	}
 }
@@ -165,18 +173,6 @@ func TestExecutableDirectoryAndInheritance(t *testing.T) {
 	result, err := cmd.CombinedOutput()
 	require.NoError(t, err, "%s", result)
 	require.Equal(t, "java-home:/project/jdk\nargs:build\n", string(result))
-}
-
-func TestExplicitRuntimePreservesSymlinkBinding(t *testing.T) {
-	home := setupJava(t)
-	alias := filepath.Join(t.TempDir(), "selected java")
-	require.NoError(t, os.Symlink(filepath.Join(home, ".local/opt/java/openjdk27"), alias))
-	archive := makeArchive(t, "zip", []string{"sample/bin/sample"})
-	_, err := invoke(t, home, "install", "sample@1", artifacts(t, archive), "--extract", "--executable", "sample=bin/sample", "--java", alias)
-	require.NoError(t, err)
-	launcher, err := os.ReadFile(filepath.Join(home, ".local/opt/java/tools/bin/sample"))
-	require.NoError(t, err)
-	require.Contains(t, string(launcher), "JAVA_HOME="+shellescape.Quote(alias))
 }
 
 func TestRejectUnsafePathsAndInvalidLayout(t *testing.T) {
