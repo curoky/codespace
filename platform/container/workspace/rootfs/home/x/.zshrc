@@ -50,6 +50,7 @@ setopt HIST_FIND_NO_DUPS HIST_SAVE_NO_DUPS
 # completions
 typeset -U fpath FPATH
 fpath=(
+  "$HOME/.local/share/zsh/site-functions"
   /usr/local/share/zsh/site-functions
   "$ZSH/custom/plugins/zsh-completions/src"
   "$ZSH/custom/plugins/conda-zsh-completion"
@@ -64,6 +65,11 @@ fpath=(
 autoload -Uz compinit
 compinit -i -d "$ZSH_CACHE_DIR/zcompdump"
 source "$ZSH/lib/completion.zsh"
+
+# Generic host matches make _ssh_hosts return before reading SSH config/Include.
+zstyle ':completion:*:ssh:*:hosts' hosts
+# The remote target is a host; do not enumerate local users as user@ candidates.
+zstyle ':completion:*:*:ssh:argument-1:*' tag-order hosts -
 
 # oh-my-zsh
 source "$ZSH/lib/key-bindings.zsh"

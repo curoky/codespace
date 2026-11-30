@@ -117,6 +117,7 @@ file_mode() {
     .config/starship.toml \
     .config/tmux/tmux.conf \
     .local/bin/eza-wrapper \
+    .local/share/zsh/site-functions/_ssh_hosts \
     .vimrc; do
     [ -L "$HOME/$relative_path" ]
     [ "$HOME/$relative_path" -ef "$WORKSPACE_HOME/$relative_path" ]
