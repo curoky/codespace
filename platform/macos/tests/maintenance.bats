@@ -133,6 +133,8 @@ file_mode() {
     .ssh/codespace/known_hosts/codespace \
     .zshrc \
     .codex/AGENTS.md \
+    .t3/userdata/settings.json \
+    .t3/userdata/keybindings.json \
     .warp/settings.toml; do
     [ -L "$HOME/$relative_path" ]
     [ "$HOME/$relative_path" -ef "$MACOS_HOME/$relative_path" ]
@@ -265,6 +267,118 @@ file_mode() {
     [ ! -d "$config" ]
     cmp "$config" "$source"
   done
+}
+
+@test "T3 links converge without managing private runtime state" {
+  local config relative_path
+  mkdir -p "$HOME/.t3/userdata/secrets" "$HOME/.t3/caches"
+  local private_paths=(
+    .t3/userdata/desktop-settings.json
+    .t3/userdata/connection-catalog.json
+    .t3/userdata/statev2.sqlite
+    .t3/userdata/secrets/server-signing-key.bin
+    .t3/caches/codex.json
+  )
+  for relative_path in "${private_paths[@]}"; do
+    printf 'fixture-private-state\n' >"$HOME/$relative_path"
+  done
+  for config in settings client-settings keybindings; do
+    mkdir "$HOME/.t3/userdata/$config.json"
+    touch "$HOME/.t3/userdata/$config.json/stale"
+  done
+
+  local _
+  for _ in 1 2; do
+    run "$MACOS_DIR/maintenance/home-links.sh"
+    [ "$status" -eq 0 ]
+    [[ "$output" != *fixture-private-state* ]]
+    for config in settings keybindings; do
+      [ -L "$HOME/.t3/userdata/$config.json" ]
+      [ "$HOME/.t3/userdata/$config.json" -ef "$MACOS_HOME/.t3/userdata/$config.json" ]
+      [ "$(file_mode "$HOME/.t3/userdata/$config.json")" = 600 ]
+    done
+    [ ! -L "$HOME/.t3/userdata/client-settings.json" ]
+    [ ! "$HOME/.t3/userdata/client-settings.json" -ef "$MACOS_HOME/.t3/userdata/client-settings.json" ]
+    cmp "$HOME/.t3/userdata/client-settings.json" "$MACOS_HOME/.t3/userdata/client-settings.json"
+    [ "$(file_mode "$HOME/.t3/userdata/client-settings.json")" = 600 ]
+    for relative_path in "${private_paths[@]}"; do
+      [ ! -L "$HOME/$relative_path" ]
+      [ "$(<"$HOME/$relative_path")" = fixture-private-state ]
+    done
+  done
+}
+
+@test "T3 configuration leaves existing Codex profile homes and credentials untouched" {
+  mkdir -p "$HOME/.codex/skills" "$HOME/.t3/codex/sessions" \
+    "$HOME/.codex-profile-llmbox/sessions"
+  printf 'model_provider = "llmbox"\n' >"$HOME/.codex/llmbox.config.toml"
+  printf 'fixture-token\n' >"$HOME/.codex/llmbox.auth.json"
+  printf 'old-session\n' >"$HOME/.t3/codex/sessions/keep"
+  printf 'profile-session\n' >"$HOME/.codex-profile-llmbox/sessions/keep"
+  local path
+  for path in config.toml AGENTS.md skills; do
+    mkdir "$HOME/.codex-profile-llmbox/$path"
+    touch "$HOME/.codex-profile-llmbox/$path/stale"
+  done
+
+  local _
+  for _ in 1 2; do
+    run "$MACOS_DIR/maintenance/home-links.sh"
+    [ "$status" -eq 0 ]
+    [[ "$output" != *fixture-token* ]]
+    for path in config.toml AGENTS.md skills; do
+      [ ! -L "$HOME/.codex-profile-llmbox/$path" ]
+      [ -f "$HOME/.codex-profile-llmbox/$path/stale" ]
+    done
+    [ ! -e "$HOME/.codex-profile-llmbox/llmbox.auth.json" ]
+    [ ! -e "$HOME/.codex-profile-llmbox/auth.json" ]
+    [ "$(<"$HOME/.codex/llmbox.auth.json")" = fixture-token ]
+    [ "$(<"$HOME/.t3/codex/sessions/keep")" = old-session ]
+    [ "$(<"$HOME/.codex-profile-llmbox/sessions/keep")" = profile-session ]
+  done
+}
+
+@test "T3 client device state cannot write back to the source" {
+  cp "$MACOS_HOME/.t3/userdata/client-settings.json" "$TEST_ROOT/client.expected"
+  run "$MACOS_DIR/maintenance/home-links.sh"
+  [ "$status" -eq 0 ]
+  printf '{"onboardingCompletedAt":"fixture-date","voiceMicrophones":[{"deviceId":"fixture-device"}]}\n' \
+    >"$HOME/.t3/userdata/client-settings.json"
+  cmp "$MACOS_HOME/.t3/userdata/client-settings.json" "$TEST_ROOT/client.expected"
+
+  run "$MACOS_DIR/maintenance/home-links.sh"
+  [ "$status" -eq 0 ]
+  cmp "$HOME/.t3/userdata/client-settings.json" "$TEST_ROOT/client.expected"
+  [ ! -L "$HOME/.t3/userdata/client-settings.json" ]
+}
+
+@test "T3 configuration does not follow unrelated Codex profile home symlinks" {
+  mkdir "$TEST_ROOT/profile-source"
+  printf 'keep-source\n' >"$TEST_ROOT/profile-source/config.toml"
+  local target
+  for target in "$TEST_ROOT/profile-source" "$TEST_ROOT/missing"; do
+    ln -s "$target" "$HOME/.codex-profile-llmbox"
+    run "$MACOS_DIR/maintenance/home-links.sh"
+    [ "$status" -eq 0 ]
+    [ "$(readlink "$HOME/.codex-profile-llmbox")" = "$target" ]
+    [ "$(<"$TEST_ROOT/profile-source/config.toml")" = keep-source ]
+    [ -L "$HOME/.t3/userdata/settings.json" ]
+    [ ! -e "$TEST_ROOT/missing" ]
+    rm "$HOME/.codex-profile-llmbox"
+  done
+}
+
+@test "T3 configuration can precede credentials without creating a home profile" {
+  mkdir -p "$HOME/.t3/codex"
+  printf 'user-config\n' >"$HOME/.t3/codex/config.toml"
+  run "$MACOS_DIR/maintenance/home-links.sh"
+  [ "$status" -eq 0 ]
+  [ ! -e "$HOME/.codex-profile-llmbox" ]
+  [ ! -L "$HOME/.codex-profile-llmbox" ]
+  [ -L "$HOME/.t3/userdata/settings.json" ]
+  [ ! -e "$HOME/.codex/llmbox.auth.json" ]
+  [ "$(<"$HOME/.t3/codex/config.toml")" = user-config ]
+  [ ! -e "$HOME/.t3/codex/AGENTS.md" ]
 }
 
 @test "editor links converge independently" {

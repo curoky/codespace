@@ -1,0 +1,26 @@
+{
+  "projectSettingsFolded": true,
+  "idleCompaction": "onReturn",
+  "providerInstances": {
+    "codex": {
+      "driver": "codex",
+      "displayName": "Codex LLMBox",
+      "config": {
+        "binaryPath": "/opt/homebrew/bin/codex",
+        "homePath": "~/workspace/codespace/platform/macos/rootfs/Users/x/.codex-profile-llmbox"
+      }
+    },
+    "claudeAgent": {
+      "driver": "claudeAgent",
+      "enabled": false
+    }
+  },
+  "defaultModelSelection": {
+    "instanceId": "codex",
+    "model": "gpt-6.1-sol"
+  },
+  "textGenerationModelSelection": {
+    "instanceId": "codex",
+    "model": "gpt-6.1-sol"
+  }
+}

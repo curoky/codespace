@@ -24,6 +24,7 @@ description: 增量或全量安装并持续维护本项目的 macOS 开发环境
 | Node.js runtime 缺失或声明变化 | `platform/macos/maintenance/node-runtime.sh` |
 | Node CLI 缺失或版本变化 | `platform/macos/maintenance/node-tools.sh` |
 | 安装或升级 Codex，或需要恢复 LLMBox | 按下方规则检查 LLMBox |
+| T3 Code 需要接入已有的 Codex LLMBox profile | `platform/macos/maintenance/home-links.sh` 仅装配 T3 配置；T3 原生使用 `~/workspace/codespace/platform/macos/rootfs/Users/x/.codex-profile-llmbox`，运行状态由该子目录 `.gitignore` 排除。依赖本机 Codex 与 LLMBox profile/auth/helper，不在 home 额外装配 profile，不重新认证或迁移旧 Codex home |
 | Go 缺失或版本变化 | `platform/macos/maintenance/go.sh` |
 | Rust toolchain 缺失或需要更新 | `platform/macos/maintenance/rust.sh` |
 | GNU GCC 或其用户命令链接缺失 | `platform/macos/maintenance/homebrew.sh` |
