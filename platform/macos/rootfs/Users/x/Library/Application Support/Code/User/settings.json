@@ -233,6 +233,7 @@
       "text": "Write commit messages in English and follow Conventional Commits 1.0.0: https://www.conventionalcommits.org/"
     }
   ],
+  // gopls uses an editor-selected command; headless CI checks its declaration only.
   "go.alternateTools": {
     "dlv": "/Users/x/.local/profile/go/bin/dlv",
     "dlv-dap": "/Users/x/.local/profile/go/bin/dlv-dap",

@@ -260,6 +260,10 @@ jobs:
           settings = Path("platform/macos/rootfs/Users/x/Library/Application Support/Code/User/settings.json").read_text()
           tools = json.loads(re.search(r'"go.alternateTools":\s*({[^}]+})', settings).group(1))
           for name, path in tools.items():
+              if name == "gopls":
+                  # The user-selected editor command is not a declared standalone CLI.
+                  assert path == "trae-gopls"
+                  continue
               assert os.access(path, os.X_OK), f"missing editor tool: {name}: {path}"
           PY
           work_dir="$(mktemp -d)"

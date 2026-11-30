@@ -106,7 +106,9 @@ def test_dashboard_keeps_actual_metadata_when_config_changes(
     }
     projects = {item["id"]: item for item in dashboard["projects"]}
     services = {item["id"]: item for item in dashboard["services"]}
-    assert "/workspace/codespace?" in workspaces[("codespace", "debug", "home")]["trae_url"]
+    assert workspaces[("codespace", "debug", "home")]["trae_url"] == (
+        "trae://vscode-remote/ssh-remote+space-codespace-debug-home/workspace/codespace"
+    )
     assert projects["codespace"]["tunnel_ports"] == [8005]
     assert projects["scratch"]["tunnel_ports"] == []
     support_host = services["support"]["hosts"][0]

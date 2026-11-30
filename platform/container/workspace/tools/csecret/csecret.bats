@@ -4,6 +4,15 @@ setup_file() {
   bats_require_minimum_version 1.5.0
 }
 
+file_mode() {
+  # uname is mocked by the secret fixtures; OSTYPE still identifies the native stat ABI.
+  case "$OSTYPE" in
+    darwin*) /usr/bin/stat -f %Lp "$1" ;;
+    linux*) /usr/bin/stat -c %a "$1" ;;
+    *) return 1 ;;
+  esac
+}
+
 setup() {
   TOOL="$BATS_TEST_TMPDIR/tool"
   SCRIPT="$TOOL/csecret.sh"
@@ -89,13 +98,13 @@ prepare_custom_job() {
   run --separate-stderr "$SCRIPT" encrypt
   [ "$status" -eq 0 ]
   [ -z "$output" ]
-  [ "$(stat -c %a "$TOOL/secrets.json.gpg")" = 600 ]
+  [ "$(file_mode "$TOOL/secrets.json.gpg")" = 600 ]
   unlink "$TOOL/secrets.json"
   run --separate-stderr "$SCRIPT" decrypt
   [ "$status" -eq 0 ]
   [ -z "$output" ]
   cmp "$BATS_TEST_TMPDIR/expected" "$TOOL/secrets.json"
-  [ "$(stat -c %a "$TOOL/secrets.json")" = 600 ]
+  [ "$(file_mode "$TOOL/secrets.json")" = 600 ]
 }
 
 @test "get preserves raw values without creating plaintext" {
@@ -285,9 +294,9 @@ secrets:
   jq '{access_token: .llmbox_access_token, expires_at: .llmbox_expires_at}' \
     "$TOOL/secrets.json" >"$BATS_TEST_TMPDIR/expected.auth"
   cmp "$BATS_TEST_TMPDIR/expected.auth" "$HOME/.codex/llmbox.auth.json"
-  [ "$(stat -c %a "$HOME/.codex")" = 700 ]
-  [ "$(stat -c %a "$HOME/.codex/llmbox.config.toml")" = 600 ]
-  [ "$(stat -c %a "$HOME/.codex/llmbox.auth.json")" = 600 ]
+  [ "$(file_mode "$HOME/.codex")" = 700 ]
+  [ "$(file_mode "$HOME/.codex/llmbox.config.toml")" = 600 ]
+  [ "$(file_mode "$HOME/.codex/llmbox.auth.json")" = 600 ]
   [ -z "$(find "$HOME/.codex" -name '.custom-job.*' -print -quit)" ]
 }
 

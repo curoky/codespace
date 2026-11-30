@@ -47,7 +47,7 @@ rclone remotes、Paseo 结构化配置与共享 Atuin client 文件继续由原�
 | Trae CLI / customizations | `.trae/traecli.toml` 统一由 Workspace 来源维护，`.trae-cn` 相对链接复用；macOS 两个目标分别强制 copy，`sandbox.json` 共享。`plugin-config.json`、`skill-config.json` 保留区域用户偏好和原生空集合；plugin 只记录 `user_enabled`，不回存派生的 `app_origin_enabled` 或安装/删除记录 |
 | Antigravity preferences / MCP | 共享 `.gemini/antigravity-cli/settings.json`、`.gemini/config/config.json` 和 `mcp_config.json` 由 CLI 原生读写；`trustedWorkspaces`、`sidecars`、迁移标记与凭据不回存来源。`--settings` 是会话覆盖，见 [官方说明](https://antigravity.google/docs/cli/settings) |
 | Antigravity plugins / manifests | 原生 plugin 目录为 `.gemini/config/plugins/`，以 `plugin.json` 为标记；`plugins.json`、`skills.json` 的 `entries`/`inherits` 只用于额外来源，不创建空清单或复制安装产物，见 [官方说明](https://antigravity.google/docs/plugins?tab=cli#cli-filesystem-location) |
-| VS Code / Trae editor settings、keybindings、snippets，Warp、Snipaste、mpv | 原生 GUI/user 配置，Shell 变量不表达这些选项；editor 模板不是已生效的 runtime config |
+| VS Code / Trae editor settings、keybindings、snippets，Warp、Snipaste、mpv | 原生 GUI/user 配置，Shell 变量不表达这些选项；editor 模板不是已生效的 runtime config。macOS `go.alternateTools.gopls` 是用户选择的 editor command，不属于受管 CLI；headless CI 只核对声明，命令可用性须在 editor 环境验证 |
 | SSH client/server、Nginx、sudo、sysctl、FUSE、cron | 专属文件/definition 合同；环境不能等价替代现有安全、连接、服务规则 |
 | zsh SSH completion | Workspace home 的 `_ssh_hosts` 由两端用户 `site-functions` 优先加载，macOS 单文件 link；复用 Zsh 原生解析流程，以内存拆分替代逐行 here-string，不缓存 Host 列表。两端 `.zshrc` 用零元素 `hosts` style 避免通用主机匹配后提前返回；远程目标只补全 `hosts`，不枚举本机 `user@`，显式 `user@host` 和 `-l` 仍可用。其他命令的主机补全不受影响 |
 | Podman containers/storage/registries/policy/mounts | `CONTAINERS_*_CONF` 是 selector；`STORAGE_DRIVER` 会忽略文件中的 storage options，不能为补齐配置破坏 storage 合同 |
