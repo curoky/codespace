@@ -32,6 +32,7 @@ rclone remotes、Paseo 结构化配置与共享 Atuin client 文件继续由原�
 
 | 当前文件设置 | 保留文件的原因 |
 | --- | --- |
+| SSH login cwd | Workspace `.zlogin` 在 SSH 交互式登录时读取 s6 保存的 `CODESPACE_OPEN_PATH`，复用已部署的项目打开路径；不放入共享 profile 或 macOS home 分发 |
 | npm prefix、bat theme、Conda auto_activate | 分别由共享 `.npmrc`、`.config/bat/config`、Workspace `.config/conda/condarc` 拥有；不添加环境覆盖；macOS `.npmrc` 按平台指南安装独立副本 |
 | Atuin client settings | 共享 `.config/atuin/config.toml` 由 Shell client、s6 daemon 与 macOS daemon 原生读取；不复制 scalar/array 到 profile 或 plist，保留文件 watcher 的修改入口 |
 | Nix CLI 默认值 | Workspace `/etc/nix/nix.conf`、macOS `.config/nix/nix.conf` 拥有设置，不反向生成 `NIX_CONFIG` |
