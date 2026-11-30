@@ -100,6 +100,12 @@ enabled = true
 show_panel_in_restored_windows = false
 hide_title_bar_search_bar = true
 use_latest_prompt_as_title = true
+display_granularity = "tabs"
+tab_item_mode = "focused_session"
+view_mode = "compact"
+primary_info = "command"
+compact_subtitle = "working_directory"
+show_details_on_hover = true
 
 [appearance.themes]
 theme = "gruvbox_dark"
@@ -113,6 +119,7 @@ font_name = "UbuntuMono Nerd Font Mono"
 tab_close_button_position = "left"
 
 [terminal]
+osc52_clipboard_access = "write_only"
 
 [terminal.input]
 input_box_type_setting = "universal"
