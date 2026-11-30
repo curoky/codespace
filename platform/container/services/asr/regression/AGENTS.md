@@ -2,20 +2,15 @@
 
 ## Scope
 
-[manifest.yaml](manifest.yaml) 拥有真实语料来源/revision/checksum/转换/reference/Recipe；
-audio 是可重建、不入 Git 的 cache，results 是 committed baseline，
+拥有真实音频质量验收与基线审查；语料与 reference 约定读 [manifest.yaml](manifest.yaml)，
 [metrics.json](metrics.json) 由 evaluate 生成，[provenance.json](provenance.json) 记录来源。
 
 ## Key Contracts
 
-- reference 口径以 manifest 为准，区分 audio-verbatim 与原文底本；narration 无 gold
-  speaker timing，不统计 speaker 指标。meeting 使用官方 TextGrid 正文与固定
-  forced-alignment RTTM，DER 保留 overlap、零 collar；conversation 使用逐字/speaker gold。
-- 双轨用真实独立头戴麦克风与官方时间 reference，身份固定对应 channel 0/1/S01/S02，
-  保留静音/overlap；不能用复制单声道替代质量回归，合成样本只检查时间映射。
 - 混音 SA-CER/DER 可全局排列 speaker，双轨不可排列掩盖轨道交换；双轨正文以逐轨 CER/
   固定身份 SA-CER 为主并审计 channel/segment/token，全局 CER 受 overlap 排序影响。
-  双轨 DER 来自含段内静音的 transcript timing，不与 meeting 的口径混同。
+  DER 保留 overlap、零 collar；双轨 DER 来自含段内静音的 transcript timing，不与
+  meeting 的 forced-alignment 口径混同。
 - manifest 与场景登记一致，完整基线执行全部候选并使用日常共享容量并发路径；单 Recipe
   只定位问题。审计状态/正文/时间/unknown speaker/flags/raw/revision/参数，null/标记不修饰。
   区分 Client prepare/request 与 server/模型等待/推理，并发耗时不能相加为批次耗时。

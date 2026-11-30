@@ -43,6 +43,10 @@ Linux 是唯一受管 remote Host；本机控制面通过 OpenSSH 管理 Host �
 
 ### Documentation
 
+- 配置即文档：值、清单和依赖以声明为准；配置局部的重要上下文（用途、发现/覆盖语义、
+  条件、原因与例外）在文件头部或相关字段旁维护，不在 `AGENTS.md` 逐文件解释。
+  不支持注释的格式保持原生 schema，必要说明放在直接消费它的代码旁，不新增说明文件。
+  `AGENTS.md` 只保留职责、跨文件/模块合同、流程、验证与必要入口；修改配置时先读其注释。
 - 按 [write-agents-md](platform/container/workspace/rootfs/home/x/.codex/skills/write-agents-md/SKILL.md)
   维护项目指南；行为变化同步最近文档，共享用户规则正文同步对应平台与工具。
   按需使用 `DESIGN.md`，不新增 `README.md`。

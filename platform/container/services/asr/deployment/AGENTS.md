@@ -2,16 +2,14 @@
 
 ## Scope
 
-拥有单场景部署输入与 GPU pipeline 图；模型/地址/容量/placement 以场景的 models.env
-和 scheduler.yaml 为准。[measurements.json](measurements.json) 是历史数据，不代表当前
-预算或验证结论。
+拥有单场景部署输入与 GPU pipeline 图；修改部署先读对应场景的 `scheduler.yaml` 与
+`models.env`。[measurements.json](measurements.json) 是历史数据，不代表当前预算或验证结论。
 
 ## Key Contracts
 
-- 每次只部署一个场景的全部 Recipe 模型并集，含条件复听；常驻实例共享、不为方案复制
-  模型组，全部加载/预热 ready 后接收请求。切换前等待当前请求结束，不提交缺依赖的场景。
-- 将对应 environment 与只读 scheduler.yaml 一起部署；device/mount/secret/publication
-  属于 Codespace 配置，不把全模型示例当单场景输入。
+- 每次只部署一个场景，全部加载/预热 ready 后接收请求；切换前等待当前请求结束，不提交
+  缺依赖的场景。Scheduler 配置只读挂载，device/mount/secret/publication 属于 Codespace
+  配置，不由本模块管理。
 - 手动部署使用 [test-asr](../../../../../.agents/skills/test-asr/SKILL.md)；
   Models/Scheduler 用专用 network，模型不发布 Host port，
   Scheduler 只发布 loopback。核对物理卡/容器 GPU 编号，只注入所需设备，不为填满卡加载模型。

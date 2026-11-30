@@ -8,10 +8,8 @@ operation 为进程内状态，不承诺持久恢复或跨 worker 协调。工�
 
 ## Key Contracts
 
-- 不修改已加载配置；frozen Pydantic 不保证嵌套 collection 不可变。Host 拥有 SSH、
-  forwarded environment 和 container override，Project/Service 只声明差异与 placement；
-  覆盖语义见 [配置示例](../../config.example.yaml) 与 [schema](config.py)，runtime-only
-  输入只注入最终 spec，不写回配置。
+- 不修改已加载配置；frozen Pydantic 不保证嵌套 collection 不可变。runtime-only 输入只
+  注入最终 spec，不写回配置；配置语义由 [示例](../../config.example.yaml)/[schema](config.py) 拥有。
 - identity 从 `Resource` 派生，不在调用方另写算法；变化须覆盖 name/labels/inventory/
   operation key/API path。写操作先占用 operation；成功记录删除，失败保留到 dismiss
   或下次操作。Web 后台操作同步 queue 并校验后才注册，同步删除失败仍向 HTTP 抛出，
@@ -25,10 +23,8 @@ operation 为进程内状态，不承诺持久恢复或跨 worker 协调。工�
 - Workspace SSH publication 只绑定 Host loopback，其他 publication 按显式 IP 配置；
   非 loopback 入口须有认证与网络边界，tunnel 只开放 allowlist port。
   Host rootful Podman socket 只授予明确的 maintenance owner。
-- [runtime/container.py](runtime/container.py) 是字段到 podman-py kwargs 的唯一映射。
-  绝对路径与 `${RESOURCE_DATA}` source 为 bind，其余为 named volume；placeholder 不得
-  逃逸 data root，named source 不可重复以免 SDK 映射丢项，bind 可挂不同 target。
-  encryption 只覆盖业务数据，不覆盖 control socket 或 IDE cache。
+- [runtime/container.py](runtime/container.py) 是字段到 podman-py kwargs 的唯一映射；
+  schema/spec 变化须同步它，不在业务调用方另做映射。
 
 ### Pitfalls
 

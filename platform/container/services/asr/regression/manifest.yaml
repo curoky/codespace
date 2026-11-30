@@ -1,3 +1,10 @@
+# 真实语料、固定 revision/checksum、转换、reference 与候选 Recipe 的唯一声明；路径相对此文件。
+# audio 是可重建、不入 Git 的 cache；results 是审查后提交的 baseline，不手工修饰产物。
+# reference.quality 区分 audio_verbatim 与 source 底本；narration 无 gold speaker timing，不统计 speaker 指标。
+# conversation 使用逐字/speaker gold；meeting 正文用官方 TextGrid，DER 用固定 forced-alignment RTTM。
+# conversation_tracks 必须是真实独立头戴麦克风与官方时间 reference，channel 0/1 对应 S01/S02；
+# 保留静音/overlap，不用复制单声道替代质量回归；合成样本只验证时间映射。
+# 评分口径与审计要求见 AGENTS.md；修改来源/转换/reference 时同步 provenance 并重新验证基线。
 schema_version: 1
 
 sources:

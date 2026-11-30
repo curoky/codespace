@@ -1,4 +1,6 @@
 # Private Codespace control-plane configuration.
+# 本机配置位置为 ~/.config/codespace/config.yaml；只声明 desired state，不含已部署 metadata。
+# Host 拥有 SSH、forward_environment 与 container 基线；Project/Service 声明差异与 placement。
 # container 覆盖顺序：Project 为 project_defaults -> Host -> Project；Service 为 Host -> Service。
 # null 继承；除 environment/volumes 外，字段整项替换，空集合可清空继承项。
 # schema 与特殊合并规则见 src/codespace/config.py；示例不是实际部署状态的来源。
@@ -59,6 +61,9 @@ project_defaults:
       memlock: {soft: -1, hard: -1}
     # 同 source 或 target 的条目替换，否则追加；volumes: [] 清空继承挂载。
     # ${RESOURCE_DATA} 由控制面解析为该 Host 上此实例的受管 data root。
+    # 绝对 source 与 ${RESOURCE_DATA} 为 bind，其余为 named volume；named source 不可重复以免 SDK 映射丢项。
+    # 同一 bind source 可挂不同 target。
+    # placeholder 不得逃逸 data root；加密只覆盖业务数据，不覆盖 control socket 或 IDE cache。
     volumes:
       - codespace-resource:/opt/resource:ro
       - ${RESOURCE_DATA}/workspace:/workspace.enc
@@ -82,6 +87,8 @@ projects:
     hosts: [cpu1, h100, cpu2]
     encrypted: false
     container:
+      # Paseo 手机直连 Host IP，不通过 SSH tunnel；仅限可信 LAN/VPN，公网须额外配置 HTTPS 与防火墙。
+      # 非 loopback publication 须有认证与网络边界。
       ports:
         - {target: 8030, published: 8030, host_ip: 0.0.0.0}
       volumes:
@@ -172,6 +179,8 @@ services:
       pids_limit: -1
       devices: [nvidia.com/gpu=all]
       environment:
+        # 全模型示例，不用于单场景部署；部署时与对应场景的 scheduler.yaml 成对替换。
+        # ASR_MODELS 只选择预编译 s6 服务；ASR_PLACEMENT 使用容器可见 GPU 编号。
         ASR_MODELS: firered-llm,firered-punc,firered-vad,moss-audio,moss-td,nemotron-diarization,paraformer,pyannote-community-1,qwen3-aligner,qwen3-asr-1.7b,sensevoice,vibevoice,whisper-large-v3
         ASR_PLACEMENT: '{"firered-llm":[0,1],"moss-audio":[2],"moss-td":[3],"nemotron-diarization":[1],"paraformer":[6],"pyannote-community-1":[1],"qwen3-aligner":[7],"qwen3-asr-1.7b":[4],"sensevoice":[5],"vibevoice":[5],"whisper-large-v3":[7]}'
       volumes:

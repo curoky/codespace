@@ -1,3 +1,5 @@
+# macOS 原生 package/cask 声明；全量维护会清理声明外的软件与 cache。
+# 第三方 cask 的 tap/trust 必须随声明维护；跳过 cask 安装不能跳过 tap/trust。
 tap "julyx10/lap", trusted: { casks: ["lap"] }
 
 cask "codex"

@@ -563,7 +563,7 @@ def test_macos_and_workspace_shells_prepare_xdg_directories(system: str, tmp_pat
         "PATH=/usr/bin:/bin; "
         f"uname() {{ printf '%s\\n' {system}; }}; "
         "function /opt/homebrew/bin/brew() { :; }; "
-        'eval "$1"; tempfile="$("$3")"; '
+        'eval "$1"; tempfile="$("$3" "$TMPDIR/test.XXXXXX")"; '
         'test "${tempfile%/*}" = "$TMPDIR"; test -f "$tempfile"; '
         'expected="$PATH"; . "$2"; test "$PATH" = "$expected"; "$4" -0'
     )

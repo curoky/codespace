@@ -1,3 +1,6 @@
+# Scheduler 全模型配置；单场景部署使用 ../deployment/<scenario>/scheduler.yaml 与 models.env。
+# instances 是常驻 HTTP 实例，不按 Recipe 复制；capacity 为实例跨请求/Recipe 的共享在途额度，默认 1。
+# cpu_requests 限制 CPU 准备并发；它和 capacity 都不是 GPU 显存硬上限，调整后须做端到端实测。
 instances:
   - {model: firered-llm, url: 'http://codespace-service-asr-models:8000', capacity: 2}
   - {model: firered-punc, url: 'http://codespace-service-asr-models:8001'}

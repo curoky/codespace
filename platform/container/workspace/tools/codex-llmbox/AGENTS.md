@@ -8,15 +8,10 @@
 
 ## Key Contracts
 
-- 工具与 Codex 读取同一 profile，issuer/catalog/`X-Source` 由配置拥有，字段以
-  [connection.go](connection.go) 为准，不增加归一化或通用校验层。
+- 工具与 Codex 读取同一 profile，局部配置限制见 [template](../../rootfs/home/x/.codex/llmbox.config.toml.template)，
+  字段以 [connection.go](connection.go) 为准，不增加归一化或通用校验层。
 - token helper 完全离线，不续期；临近过期显式 login，login/helper 使用同一 HOME。
   独立 app-server 使用自身配置；成功登录不代表模型访问权限。
-
-### Codex & Gateway Constraints
-
-`_llmbox` 扩展 key 不支持 Codex `--strict-config`；`X-Source` 须为登记 tenant，空目录或
-401 `tenant not found` 应核对 profile/网关登记，不能用重新登录代替权限核对。
 
 ### Validation
 

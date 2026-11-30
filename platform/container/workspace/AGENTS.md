@@ -33,12 +33,7 @@
 
 ### Runtime Environment
 
-- Shell 保持原生启动规则；共享 [app.sh](rootfs/etc/profile.d/app.sh) 只维护默认环境与 PATH，
-  不执行启动操作。
-  PATH 按声明顺序补齐缺失目录，首次加载受管工具优先，重复加载保留调用方顺序。
-  平台差异留在原有工具分组，不建第二份 PATH 清单或 profile 运行模式，容器路径不进入 macOS。
-- 两端 `.zshrc` 拥有 XDG/TMPDIR 设置与目录创建。非登录 Bash 继承环境或显式加载 profile，
-  不增加 wrapper、BASH_ENV 或依赖主 runtime stage 的 OCI ENV。
+- Shell 保持原生启动规则；默认环境/PATH 的装配合同见共享 [app.sh](rootfs/etc/profile.d/app.sh)。
 - 工具默认文件由 [home rootfs](rootfs/home/x/) 分发；s6 不自动加载 Shell profile，共享文件
   由消费者直接读取，启动专属设置留在 definition。WSL 继承文件/profile，不依赖控制面注入环境。
 - GCC 由 Nix、LLVM 由 Resource 提供，不改变 Framework/CUDA 兼容组合；Go/LLVM 精确
@@ -51,25 +46,18 @@
 - Conda ToS 用系统 metadata 供 root/x 共用；条款变化显式接受并同步 rootfs，不自动接受
   未来版本。
 - 内置 rootless Podman 只服务 Workspace 用户，不连接 Host、不共享持久 storage 或迁移
-  driver。保留 subordinate IDs/setuid helper/必要权限/unlimited pids；内部禁用 cgroups，
-  构建用 chroot isolation，GPU CDI 按运行期注入设备/driver 生成。
+  driver。保留 subordinate IDs/setuid helper/必要权限/unlimited pids；GPU CDI 按运行期
+  注入设备/driver 生成，内部 runtime 配置由 [containers.conf](rootfs/etc/containers/containers.conf) 拥有。
 
 ### Pitfalls
 
-- Nix 的 `nix-path` 不展开 `~`，用户 rootfs 配置固定 `/home/x`；环境使用 `$HOME`。
-- Kerberos 使用 MIT 的 `default_ccache_name` 与 `FILE:` cache type；macOS Heimdal 的
-  key/发现路径不同，不共享同一份 Kerberos 文件。
-- Codex app-server 不接受 `-p`；Paseo 使用独立 `CODEX_HOME` 链接 LLMBox profile 与
-  rules/skills，不继承 base config 或共享历史。`HOME` 不变，helper 复用原凭据。
-- LLMBox 启动初始化以安装密文为准，会覆盖本地 auth；重新 login 后须显式回存并同步
-  密文，否则下次启动恢复旧凭据。维护入口见 [use-secrets](rootfs/home/x/.codex/skills/use-secrets/SKILL.md)。
 - Linux LLVM archive 不含 sysroot；Clang 项目须显式配置 Nix GCC headers、启动对象与
   runtime/linker，不能用 `clang --version` 或单个 `--gcc-install-dir` 证明可用，也不加 wrapper
   或重复 compiler 隐藏限制。
 - 系统认证依赖发行版 setuid su 与静态 sudo 可校验的 SHA-512 hash，软件替换/密码初始化
   不能丢失这两个条件。root-password 以 `x` 从 csecret 读取 `codespace_root_password`，
   再由 root 调用 chpasswd；只接受非空单行密码，不挂载独立的 Podman password secret。
-  WSL 显式跳过初始化。归档 Ollama 未预装 executable，恢复前按定义安装。
+  WSL 显式跳过初始化。
 - ORAS setup Action 使用内嵌 release 列表；升级 CLI 同时核对 Action 的版本/平台支持。
 
 ### Validation
@@ -97,11 +85,7 @@ macOS helper 从本仓库 GHCR/ORAS 获取，首次安装需先发布，不含 r
 Linux image 从源码构建，不依赖 helper tag。构建/发布入口见
 [publish-workspace-tools](../../../.github/workflows/publish-workspace-tools.yaml)。
 
-[Paseo](rootfs/etc/s6/s6-rc.d/paseo/) 的依赖由 s6 声明，认证从 csecret 的 `paseo_password` 读取。
-[原生配置](rootfs/home/x/.paseo/config.json) 拥有开关，语音功能按需开启以避免自动下载模型；
-不加环境覆盖遮蔽 Web UI 修改，按原生要求 reload/restart。
-手机直连 Host IP 的 publication 见[配置示例](../../../config.example.yaml)；仅限可信 LAN/VPN，
-公网须额外配置 HTTPS 与防火墙，不通过 SSH tunnel。其他服务仍默认监听 loopback。
+Paseo 的配置与启动边界见下表；Host publication 由[控制面配置](../../../config.example.yaml) 拥有。
 
 ## Architecture
 
@@ -116,6 +100,8 @@ Go Agent/tools 共用 [go.mod](go.mod)；构建输入、默认值与业务入口
 | [Workspace Agent](agent/AGENTS.md) | bootstrap、checkout 授权与 Git-state 协议；变更时联动控制面 client |
 | [node-tool](tools/node-tool/AGENTS.md) / [java-tool](tools/java-tool/AGENTS.md) | 隔离 CLI 安装、payload 布局与 runtime binding |
 | [Codex LLMBox](tools/codex-llmbox/AGENTS.md) | OAuth、离线 token helper 与模型目录；初始化由本模块的 custom-job 拥有 |
+| [LLMBox template](rootfs/home/x/.codex/llmbox.config.toml.template) / [use-secrets](rootfs/home/x/.codex/skills/use-secrets/SKILL.md) | profile 局部限制与密文维护入口；修改认证配置或重新登录时阅读 |
+| [Paseo config](rootfs/home/x/.paseo/config.json) / [run.sh](rootfs/etc/s6/s6-rc.d/paseo/run.sh) | 原生开关与启动/认证、独立 Codex 环境的消费入口 |
 | [Csecret](tools/csecret/AGENTS.md) | secret CLI 与密文读写；消费者拥有认证和凭据分发 |
 | [s6 definitions](rootfs/etc/s6/s6-rc.d/) / [default bundle](rootfs/etc/s6/s6-rc.d/default/contents.d/) / [archive](rootfs/etc/s6/archive/) | 依赖、默认启用项与归档定义；共享变化联动 Service/WSL |
 | [Codex template](rootfs/home/x/.codex/AGENTS.md) / [skills](rootfs/home/x/.codex/skills/) | 分发的用户级规则与通用 skills；Antigravity 相对链接复用单文件规则，环境正文同步 [Trae rule](rootfs/home/x/.trae/user_rules/container-environment.md)，按消费用途组织 |

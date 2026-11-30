@@ -20,9 +20,6 @@
 - Shell 加载共享 profile；GUI/LaunchAgent 不保证继承 Shell 环境，须原生读取配置。
   平台配置映射见 Config Surfaces，环境/PATH 合同由 [Workspace](../container/workspace/AGENTS.md) 拥有。
 - 服务启用、默认应用和账户登录是独立操作，不随安装隐式执行。
-- 第三方 cask 的 tap/trust 由 Brewfile 声明；跳过 cask 安装不能跳过该声明。
-- binman macOS GnuPG 存在 locale/libiconv 缺陷，可能错误编码非 ASCII 文件名。
-  不过滤其 stderr；更新后运行 `task csecret:test` 验证。
 
 ### Validation
 
