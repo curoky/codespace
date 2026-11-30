@@ -64,6 +64,8 @@ link_home_path "$macos_home" ".gitconfig"
 link_home_path "$macos_home" ".ssh/config"
 
 link_home_path "$macos_home" ".zshrc"
+link_home_path "$macos_home" ".config/homebrew/brew.env"
+link_home_path "$macos_home" ".config/homebrew/brew.env" ".homebrew/brew.env"
 link_home_path "$workspace_home" ".bazelrc"
 link_home_path "$workspace_home" ".config/ruff/ruff.toml"
 link_home_path "$workspace_home" ".config/mypy/config"
@@ -75,7 +77,7 @@ link_home_path "$macos_home" ".config/nix/nix.conf"
 link_home_path "$macos_home" ".config/uv/uv.toml"
 link_home_path "$macos_home" "Library/Preferences/edu.mit.Kerberos"
 link_home_path "$workspace_home" ".config/starship.toml"
-link_home_path "$workspace_home" ".config/tmux/tmux.conf"
+link_home_path "$macos_home" ".config/tmux/tmux.conf"
 link_home_path "$workspace_home" ".local/bin/eza-wrapper" ".local/bin/eza-wrapper" 0755
 link_home_path "$workspace_home" ".vimrc"
 

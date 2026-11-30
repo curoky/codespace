@@ -1,1 +1,2 @@
+# Ruff uses this user default only when no project configuration is selected.
 cache-dir = "~/.cache/ruff"

@@ -1,4 +1,4 @@
 interface:
   display_name: "工具配置同步"
-  short_description: "同步工具默认配置，不反向导出或机械补齐凭据、用户状态及专属服务设置"
-  default_prompt: "使用 $maintain-tool-config 检查指定工具配置，仅为已有环境默认值补安全的原生文件，不反向增加环境变量或机械补齐凭据/本机状态文件；s6/LaunchAgent 专属设置只维护启动入口，并验证实际生效值及跨平台分发。"
+  short_description: "以原生文件单独管理工具持久默认值，核实消费者后删除等价环境声明"
+  default_prompt: "使用 $maintain-tool-config 检查指定工具配置，核实消费者、原生发现路径及优先级；普通工具已有等价文件设置时删除环境声明，缺失时先迁入安全原生文件，不保留双份默认值。保留无等价文件入口或必要进程输入；不修改 Service 镜像，s6/LaunchAgent 既有环境变量继续留在 definition，不迁入配置文件或配置生成脚本。不机械补齐凭据或本机状态，并验证实际生效值及跨平台分发。"

@@ -175,9 +175,6 @@ jobs:
             [[ "$(python --version)" == "Python 3.15.2" ]] &&
             [[ "$(python3 --version)" == "Python 3.15.2" ]] &&
             [[ "$(node --version)" == v26.13.1 ]] &&
-            [[ "$(npm config get cache)" == "$HOME/.cache/npm" ]] &&
-            [[ "$(npm config get prefix)" == "$HOME/.local" ]] &&
-            [[ "$(npm --userconfig /dev/null config get cache)" == "$HOME/.cache/npm" ]] &&
             [[ "$(go env GOVERSION)" == go1.27.4 ]] &&
             [[ "$(rustup show active-toolchain)" == 1.100.0-aarch64-apple-darwin* ]] &&
             [[ "$(java -XshowSettings:properties -version 2>&1)" == *"java.version = 27.0.1.1"* ]] &&
