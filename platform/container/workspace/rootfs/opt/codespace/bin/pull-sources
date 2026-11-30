@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+# A caller's repository overrides must not redirect a declared source's writes.
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_NAMESPACE \
+  GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_SHALLOW_FILE GIT_ATTR_SOURCE
+export GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never GIT_OPTIONAL_LOCKS=0 GIT_NO_REPLACE_OBJECTS=1
+export GIT_SSH_COMMAND='ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15'
+
+git_safe() {
+  local -a command=(git -c core.hooksPath=/dev/null -c core.fsmonitor=false
+    -c gc.auto=0 -c maintenance.auto=false -c submodule.recurse=false)
+  # Bound network waits, not local writes: killing merge can leave a partial checkout.
+  if [[ $1 == fetch ]]; then
+    command=(timeout --kill-after=5s 60s "${command[@]}")
+  fi
+  "${command[@]}" "$@"
+}
+
+# Called only inside the per-source subshell; skipping must not stop other sources.
+skip() {
+  printf 'pull-sources: skip %q: %s\n' "$checkout" "$1"
+  exit 0
+}
+
+clean_checkout() {
+  local state status flags sparse
+  for state in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-merge rebase-apply \
+    sequencer BISECT_LOG index.lock HEAD.lock ORIG_HEAD.lock packed-refs.lock shallow.lock; do
+    [[ ! -e ".git/$state" ]] || skip "Git operation or lock: $state"
+  done
+  [[ ! -e ".git/$branch.lock" ]] || skip 'branch ref lock'
+  if sparse=$(git_safe config --bool --get core.sparseCheckout); then
+    [[ $sparse != true ]] || skip 'sparse checkout'
+  else
+    [[ $? == 1 ]] || return 1
+  fi
+  flags=$(git_safe ls-files -v) || return 1
+  [[ ! $flags =~ (^|$'\n')[a-zS] ]] || skip 'assume-unchanged or skip-worktree entries'
+  status=$(git_safe status --porcelain --untracked-files=all --ignore-submodules=none) || return 1
+  [[ -z $status ]] || skip 'uncommitted or untracked files'
+}
+
+safe_tree() {
+  local revision=$1 modes source _ value
+  local -a args
+  modes=$(git_safe ls-tree -r --format='%(objectmode)' "$revision") || return 1
+  [[ ! $modes =~ (^|$'\n')160000($|$'\n') ]] || skip 'submodules require manual synchronization'
+  git_safe ls-tree -r --name-only -z "$revision" >"$scratch/paths" || return 1
+  git_safe ls-files -z >>"$scratch/paths" || return 1
+  # status can run clean filters; merge can run smudge/process filters. Inspect
+  # worktree, index and commit attributes before either command can execute them.
+  for source in worktree index "$revision"; do
+    args=(check-attr --stdin -z filter)
+    case $source in
+      worktree) ;;
+      index) args+=(--cached) ;;
+      *) args+=(--source="$source") ;;
+    esac
+    git_safe "${args[@]}" <"$scratch/paths" >"$scratch/attributes" || return 1
+    while IFS= read -r -d '' _ && IFS= read -r -d '' _ && IFS= read -r -d '' value; do
+      [[ $value == unspecified || $value == unset ]] || skip 'checkout filters require manual synchronization'
+    done <"$scratch/attributes"
+  done
+}
+
+pull_source() (
+  local checkout=$1 branch head upstream remote remote_ref spec target status scratch
+  local format='%(upstream)%09%(upstream:remotename)%09%(upstream:remoteref)'
+  [[ -d "$checkout/.git" && ! -L "$checkout/.git" ]] || skip 'checkout not ready or not standalone'
+  cd -- "$checkout" || exit 1
+  branch=$(git_safe symbolic-ref --quiet HEAD) || skip 'detached HEAD'
+  head=$(git_safe rev-parse --verify HEAD) || skip 'unborn HEAD'
+  spec=$(git_safe for-each-ref --format="$format" "$branch") || exit 1
+  IFS=$'\t' read -r upstream remote remote_ref <<<"$spec"
+  [[ $upstream == refs/remotes/* && -n $remote && $remote != . && $remote_ref == refs/heads/* ]] ||
+    skip 'no remote branch upstream'
+  scratch=$(mktemp -d) || exit 1
+  trap 'rm -rf -- "$scratch"' EXIT
+  safe_tree "$head" || exit 1
+  clean_checkout || exit 1
+  git_safe merge-base --is-ancestor "$head" "$upstream" || skip 'local branch ahead or diverged'
+
+  # Ignore configured refmaps: only this remote branch's tracking ref may change.
+  git_safe fetch --quiet --no-tags --no-prune --no-prune-tags --no-recurse-submodules \
+    --no-auto-maintenance --no-write-commit-graph --no-write-fetch-head --refmap= \
+    -- "$remote" "+$remote_ref:$upstream" || exit 1
+  target=$(git_safe rev-parse --verify "$upstream^{commit}") || exit 1
+  safe_tree "$target" || exit 1
+
+  # Fetch may take time. Recheck instead of stashing or overwriting intervening work.
+  clean_checkout || exit 1
+  status=$(git_safe symbolic-ref --quiet HEAD) || skip 'HEAD changed during fetch'
+  [[ $status == "$branch" ]] || skip 'branch changed during fetch'
+  status=$(git_safe rev-parse --verify HEAD) || exit 1
+  [[ $status == "$head" ]] || skip 'HEAD changed during fetch'
+  status=$(git_safe for-each-ref --format="$format" "$branch") || exit 1
+  [[ $status == "$spec" ]] || skip 'upstream changed during fetch'
+  git_safe merge-base --is-ancestor "$head" "$target" || skip 'upstream no longer fast-forwards HEAD'
+  git_safe merge --ff-only --no-squash --no-autostash --no-overwrite-ignore "$target" || exit 1
+)
+
+main() {
+  local sources checkout failed=0
+  # Validate the complete input before touching any source. Paths come from the
+  # control plane; do not discover additional repositories or derive clone paths.
+  sources=$(jq -ces '
+    if length == 1 and (.[0] | type == "array" and all(.[];
+      (.type == "git" or .type == "github" or .type == "gitlab") and
+      (.checkout_path | type == "string" and startswith("/") and (contains("\u0000") | not))
+    )) then .[0] else error("invalid CODESPACE_SOURCES") end
+  ' <<<"${CODESPACE_SOURCES-[]}") || return 1
+  while IFS= read -r -d '' checkout; do
+    if ! pull_source "$checkout"; then
+      printf 'pull-sources: failed %q; inspect repository\n' "$checkout" >&2
+      failed=1
+    fi
+  done < <(jq -j '.[] | .checkout_path, "\u0000"' <<<"$sources")
+  return "$failed"
+}
+
+main "$@"
