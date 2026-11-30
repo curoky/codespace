@@ -27,6 +27,9 @@ shift
 echo "rc.init: running s6-rc-init"
 s6-rc-init -c /etc/s6/db /run/service
 
+# Workspace users can observe services, but control and events remain private.
+/usr/local/bin/s6-svperms -g :5230 /run/service/*
+
 # 2. Start the wanted set of services by bringing up the bundle named after the
 #    runlevel ($rl, the maker's `default` bundle unless an image overrides it).
 echo "rc.init: bringing up runlevel $rl"

@@ -13,6 +13,7 @@ includes:
 
 vars:
   WORKSPACE_IMAGE: platform/container/workspace
+  WORKSPACE_DOCTOR: '{{.WORKSPACE_IMAGE}}/rootfs/home/x/.codex/skills/doctor-workspace/scripts'
   ASR_SERVICE: platform/container/services/asr
 
 tasks:
@@ -41,7 +42,7 @@ tasks:
   format:
     desc: 格式化 Python、Go 与 Shell
     cmds:
-      - uv run ruff format src tests {{.ASR_SERVICE}}
+      - uv run ruff format src tests {{.ASR_SERVICE}} {{.WORKSPACE_DOCTOR}}
       - cd {{.WORKSPACE_IMAGE}} && go tool goimports -w agent tools
       - >-
         find {{.ASR_SERVICE}}/models -maxdepth 2 -type f -name run -print0 |
@@ -57,7 +58,7 @@ tasks:
   format:check:
     desc: 检查 Python、Go 与 Shell 格式
     cmds:
-      - uv run ruff format --check src tests {{.ASR_SERVICE}}
+      - uv run ruff format --check src tests {{.ASR_SERVICE}} {{.WORKSPACE_DOCTOR}}
       - cd {{.WORKSPACE_IMAGE}} && test -z "$(go tool goimports -l agent tools)"
       - >-
         find {{.ASR_SERVICE}}/models -maxdepth 2 -type f -name run -print0 |
@@ -73,7 +74,7 @@ tasks:
   lint:
     desc: 运行 Ruff、Go lint 与 ShellCheck
     cmds:
-      - uv run ruff check src tests {{.ASR_SERVICE}}
+      - uv run ruff check src tests {{.ASR_SERVICE}} {{.WORKSPACE_DOCTOR}}
       # Wait on the shared temporary-directory lock instead of failing concurrent lint runs.
       - cd {{.WORKSPACE_IMAGE}} && go tool golangci-lint run --allow-serial-runners
       - >-
@@ -91,6 +92,7 @@ tasks:
     desc: 运行 strict Mypy 与 Go vet
     cmds:
       - uv run mypy --no-incremental src/codespace
+      - uv run mypy --no-incremental {{.WORKSPACE_DOCTOR}}
       - cd {{.WORKSPACE_IMAGE}} && go vet ./...
       - >-
         MYPYPATH={{.ASR_SERVICE}} uv run --project {{.ASR_SERVICE}}/scheduler mypy --strict --no-incremental
@@ -127,6 +129,7 @@ tasks:
     desc: 校验 uv 与 Go lock
     cmds:
       - uv lock --check
+      - uv lock --check --project {{.WORKSPACE_DOCTOR}}
       - cd {{.WORKSPACE_IMAGE}} && go mod tidy -diff
       - cd {{.WORKSPACE_IMAGE}} && go mod verify
       - uv lock --project {{.ASR_SERVICE}}/scheduler --check

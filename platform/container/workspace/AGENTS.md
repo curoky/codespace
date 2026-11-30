@@ -15,6 +15,11 @@
   bundle 并重建，不在启动时重建 graph。
 - 通用 AI rules/skills 随 home rootfs 分发，不在构建或启动时从外部仓库安装。共享 skills
   在 Codex source 维护，Trae 与 Antigravity 用逐项相对链接。
+  无症状环境体检使用 [Workspace Doctor](rootfs/home/x/.codex/skills/doctor-workspace/SKILL.md)，
+  分别检查基础系统与已部署镜像定制环境；快速入口有界并行采集并默认输出紧凑事实，
+  只对必要异常深入，不隐式修复、
+  提权或操作 Host。依赖按 helper lock 在运行时的临时 uv 环境准备，不预装到镜像；
+  该容器专属 skill 不分发到 macOS。
 - Resource Python 在固定 mount path 安装完整 payload；主 image 只链接 runtime 供 uv
   discovery，不移动 virtualenv 或改写 binding。主 image CLI 绑定默认 interpreter，
   Resource TensorBoard 保留独立 binding。
@@ -25,6 +30,9 @@
 
 - root service 只用 root-owned 命令路径；用户 `x` 的挂载身份与 Host 一致，s6 用户服务
   显式设置 HOME。用户软件/cache 与系统内容分离。
+- Workspace 的 [rc.init](rootfs/etc/s6/skel/rc.init) 在 `s6-rc-init` 完成后、启动
+  bundle 前授权组 `5230` 读 supervision 状态，不开放 control/event。
+  Service 拥有独立 `rc.init`；WSL 使用独立 boot，不应用 Workspace 的启动授权。
 - Runtime 装配用 `COPY --chown` 设置 home/payload 归属，系统 rootfs 保持 root-owned；
   保留 `COPY --link` 的独立 payload 缓存。rootfs/standalone tools 到位后配置系统与生成
   s6，再复制 SDK；后续不能添加依赖完整 filesystem 的 `RUN`，避免热构建解包/合并所有
@@ -74,6 +82,8 @@ Paseo 变化运行 [tests](../../../tests/test_workspace_paseo.py)，追加主 i
 daemon/Web UI、s6 readiness 与 Codex 验证；fixture 不证明真实 LLMBox 模型权限。
 AI 分发与正文一致性由 [ai.bats](../../macos/tests/ai.bats) 检查；历史重写 helper 依赖 GNU
 `date`，在 disposable repository 中验证，不改写本仓库历史。
+Doctor helper 的 cgroup、软件入口与日志隐私回归见 [tests](../../../tests/test_workspace_doctor.py)；
+fixture 不证明真实服务 readiness，原生检查仍受当前权限与可选 payload 限制。
 Resource 可在仓库外临时配方裁剪无关工具，但保留受影响工具的真实 payload/binding/权限/
 测试；接口变化同时检查主 image 的挂载、链接与调用。discovery 测试从真实 runtime 构造
 链接，不借用 Homebrew/系统 Python 布局。完整矩阵由 CI 构建，交付说明裁剪与未验证范围；
