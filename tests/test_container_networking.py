@@ -5,6 +5,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -1189,17 +1190,125 @@ def test_workspace_podman_separates_image_files_from_user_data() -> None:
     assert "/usr/local/libexec/codespace" not in configure
 
 
-def test_workspace_configures_system_and_s6_after_payload_assembly() -> None:
+def test_workspace_configures_system_and_s6_before_sdk_assembly() -> None:
     dockerfile = (_CONTAINER / "workspace/Dockerfile").read_text()
     runtime = dockerfile.split("FROM docker.io/$BASE_IMAGE AS workspace\n", 1)[1]
     copies = [line for line in runtime.splitlines() if line.startswith("COPY ")]
 
     assert all(line.startswith("COPY --link ") for line in copies)
     assert runtime.count("\nRUN ") == 1
-    assert runtime.rindex("\nCOPY ") < runtime.index("\nRUN ")
+    configure = runtime.index("\nRUN ")
+    assert runtime.index("COPY --link --from=stage_sb /usr/local /usr/local") < configure
+    for directory in ("etc", "opt", "usr", "home/x"):
+        assert runtime.index(f"platform/container/workspace/rootfs/{directory}/") < configure
+    for stage in ("nix", "python", "conda", "node", "go", "rust", "java"):
+        assert configure < runtime.index(f"--from=stage_{stage} ")
     assert "scripts/configure-system.sh,target=/tmp/configure-system.sh" in runtime
     assert "scripts/install-s6.sh,target=/tmp/install-s6.sh" in runtime
     assert "bash /tmp/configure-system.sh \\\n  && bash /tmp/install-s6.sh" in runtime
+
+
+def test_workspace_publish_shares_solver_without_sharing_cache_export_refs() -> None:
+    workflows = _CONTAINER.parent.parent / ".github/workflows"
+    publish = yaml.safe_load((workflows / "publish-workspace-images.yaml").read_text())
+    build = publish["jobs"]["build"]
+    assert build["runs-on"] == "ubuntu-24.04"
+    assert "strategy" not in build
+    assert publish["concurrency"]["group"] == "publish-workspace-images"
+    assert publish["concurrency"]["cancel-in-progress"] is False
+    steps = build["steps"]
+    setup = next(
+        step for step in steps if step.get("uses", "").startswith("docker/setup-buildx-action@")
+    )
+    assert setup["with"]["cleanup"] is False
+    bake = next(step for step in steps if step.get("uses", "").startswith("docker/bake-action@"))
+    assert bake["with"]["source"] == "."
+    assert bake["with"]["targets"] == "workspace"
+    assert bake["with"]["provenance"] is False
+    assert bake["with"]["allow"] == "network.host"
+    assert "github.event_name == 'schedule'" in bake["with"]["no-cache"]
+    assert "inputs.disable_docker_cache == true" in bake["with"]["no-cache"]
+    definition = (_CONTAINER.parent.parent / bake["with"]["files"]).read_text()
+    assert 'name = "workspace-${replace(image.tag, ".", "-")}"' in definition
+    assert "BASE_IMAGE = image.base" in definition
+    assert 'platforms  = ["linux/amd64"]' in definition
+    assert "mode=max" in definition
+    assert definition.count("ref=ghcr.io/curoky/codespace-cache:workspace-${image.tag}-amd64") == 2
+    assert (
+        "type=image,push=true,oci-mediatypes=true,compression=zstd,compression-level=3"
+        in definition
+    )
+
+
+@pytest.mark.skipif(shutil.which("docker") is None, reason="Docker Buildx is required")
+@pytest.mark.parametrize("no_cache", [False, True])
+def test_workspace_bake_resolves_publication_plan(no_cache: bool) -> None:
+    root = _CONTAINER.parent.parent
+    arguments = [
+        "docker",
+        "buildx",
+        "bake",
+        "--file",
+        "platform/container/workspace/docker-bake.hcl",
+        "--provenance=false",
+        "--print",
+    ]
+    if no_cache:
+        arguments.append("--no-cache")
+    result = subprocess.run(
+        [*arguments, "workspace"],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    plan = json.loads(result.stdout)
+    variants = {"debian10": "debian:10", "debian13": "debian:13", "ubuntu26.04": "ubuntu:26.04"}
+    assert set(plan["target"]) == {f"workspace-{tag.replace('.', '-')}" for tag in variants}
+    assert set(plan["group"]["workspace"]["targets"]) == set(plan["target"])
+    for tag, base in variants.items():
+        target = plan["target"][f"workspace-{tag.replace('.', '-')}"]
+        assert target["args"] == {"BASE_IMAGE": base}
+        assert target["target"] == "workspace"
+        assert target["platforms"] == ["linux/amd64"]
+        assert target["tags"] == [f"ghcr.io/curoky/codespace:workspace-{tag}"]
+        assert target.get("no-cache", False) is no_cache
+        reference = f"ghcr.io/curoky/codespace-cache:workspace-{tag}-amd64"
+        assert target["cache-from"] == [{"type": "registry", "ref": reference}]
+        assert target["cache-to"] == [
+            {
+                "type": "registry",
+                "ref": reference,
+                "mode": "max",
+                "oci-mediatypes": "true",
+                "compression": "zstd",
+                "compression-level": "3",
+            }
+        ]
+        assert target["output"] == [
+            {
+                "type": "image",
+                "push": "true",
+                "oci-mediatypes": "true",
+                "compression": "zstd",
+                "compression-level": "3",
+            }
+        ]
+
+
+def test_workspace_build_caches_are_not_image_layers() -> None:
+    dockerfile = (_CONTAINER / "workspace/Dockerfile").read_text()
+    for path in (
+        "/go/pkg/mod",
+        "/root/.cache/go-build",
+        "/root/.cache/uv",
+        "/home/x/.cache/coursier",
+    ):
+        assert f"--mount=type=cache,target={path}" in dockerfile
+    assert "UV_LINK_MODE=copy" in dockerfile
+    assert "COURSIER_CACHE=/home/x/.cache/coursier/v1" in dockerfile
+    assert "&& rm /tmp/miniconda.sh" in dockerfile
 
 
 def test_workspace_podman_generates_nvidia_cdi_from_runtime_driver() -> None:
