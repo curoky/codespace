@@ -101,7 +101,7 @@ tasks:
         {{.ASR_SERVICE}}/client/asr.py {{.ASR_SERVICE}}/models/vllm.py {{.ASR_SERVICE}}/regression/run.py
 
   test:
-    desc: 运行控制面、Go 与 macOS installer 测试
+    desc: 运行控制面、Go 与 Shell 行为测试
     deps:
       - task: test:python
       - task: test:shell

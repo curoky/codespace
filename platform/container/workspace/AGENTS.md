@@ -75,24 +75,19 @@
 artifact 行为变化构建 Dockerfile 的最终 `workspace` target，验证无 Resource 也能启动。
 发布配方变化另运行 `docker buildx bake -f platform/container/workspace/docker-bake.hcl --print`，
 核对 variants、tags、cache refs 和 output；`--print` 不构建或发布镜像。
-定时 source 同步的本地 remote 回归见 [test_workspace_pull_sources.py](../../../tests/test_workspace_pull_sources.py)。
-工具默认配置与 AI 正文/分发链接按根指南 review diff，共享 profile/home 同时核对
-[macOS 装配](../../macos/AGENTS.md)。Shell 的 PATH、SSH 登录和自有补全逻辑回归见
-[test_shell.py](../../../tests/test_shell.py)，SSH 补全需要 Zsh 的 `zsh/zpty` 模块；缺失时
-记录未验证范围。fixture 不证明真实 GUI、服务或平台已生效。
-Paseo 启动/认证逻辑变化运行 [tests](../../../tests/test_workspace_paseo.py)，追加主 image 的原生模块、
-daemon/Web UI、s6 readiness 与 Codex 验证；fixture 不证明真实 LLMBox 模型权限。
-T3 Code 启动/认证逻辑变化运行 [tests](../../../tests/test_workspace_t3code.py)，追加最终 image 的用户入口、
-原生 policy/PTY、server/Web UI、s6 readiness、停止与持久状态验证；无 Resource 也须可用，
-fixture 与 `--version` 不证明真实 LLMBox 模型权限。
-[ai.bats](../../macos/tests/ai.bats) 保留 home 装配的数据保护和历史重写回归；历史重写
-helper 依赖 GNU `date`，在 disposable repository 中验证，不改写本仓库历史。
-Doctor helper 的 cgroup、软件入口与日志隐私回归见 [tests](../../../tests/test_workspace_doctor.py)；
-fixture 不证明真实服务 readiness，原生检查仍受当前权限与可选 payload 限制。
-Resource 可在仓库外临时配方裁剪无关工具，但保留受影响工具的真实 payload/binding/权限/
-测试；接口变化同时检查主 image 的挂载、链接与调用。discovery 测试从真实 runtime 构造
-链接，不借用 Homebrew/系统 Python 布局。完整矩阵由 CI 构建，交付说明裁剪与未验证范围；
-共享 filesystem/s6 变化按根索引联动 Service/WSL。
+profile、SSH 登录/补全、s6 薄入口、工具默认配置和 AI 分发按根指南 review diff；共享
+profile/home 同时核对 [macOS 装配](../../macos/AGENTS.md)，不为其搭建脚本复制/路径替换测试。
+持久写入逻辑保留定向回归：source 同步用 [本地 Git remote](../../../tests/test_workspace_pull_sources.py)，
+root 密码用 [私密输入与拒绝边界](../../../tests/test_workspace_root_password.py)，custom-job
+凭据发布见 [csecret tests](tools/csecret/csecret.bats)。Doctor 的 cgroup、日志隐私和取消清理
+见 [tests](../../../tests/test_workspace_doctor.py)。
+Paseo/T3 行为变化在最终 image 验证认证、Web UI、s6 readiness、停止与持久状态，
+T3 追加原生 policy/PTY；无 Resource 也须可用，`--version` 不证明 LLMBox 模型权限。
+[history.bats](../../macos/tests/history.bats) 用 GNU `date` 和 disposable repository 验证
+历史重写 helper，不改写本仓库历史。
+Resource 可在仓库外临时配方裁剪无关工具，但须保留受影响工具的真实 payload/binding/权限；
+接口变化同时检查主 image 的挂载、链接与调用。完整矩阵由 CI 构建，交付说明裁剪与未验证范围；
+共享 filesystem/s6 变化按根索引联动 Service/WSL，fixture 不证明真实平台或服务已生效。
 
 ## Main Flows
 
