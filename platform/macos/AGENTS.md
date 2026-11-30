@@ -29,11 +29,11 @@
 
 ### Validation
 
-[tests](tests/) 隔离 HOME 检查安装失败、覆盖收敛、权限和用户数据保护；声明与分发清单
-按根指南 review diff。Shell 逻辑变化运行 [test_shell.py](../../tests/test_shell.py)，
-动态 SSH route 的生成与原生消费由 [控制面测试](../../tests/workspaces/test_ssh.py) 覆盖。
-检查必须使用目标工具 PATH/binding；fixture 与 skip 不证明原生入口已生效。
+[tests](tests/) 仅保留 home 目标替换与用户数据保护、Atuin 凭据解析和历史重写行为；
+软件安装脚本、profile 和分发声明按根指南 review diff，不搭建伪造安装器或版本/路径矩阵。
+动态 SSH route 由 [控制面测试](../../tests/workspaces/test_ssh.py) 覆盖。
 原生安装与检查范围由 [check-macos](../../.github/workflows/check-macos.yaml) 拥有；
+保留真实 payload 执行、编译和自有 CLI binding 检查，fixture 不证明平台已生效。
 plist/Swift 变化追加原生验证，共享输入按根索引联动。
 
 ## Main Flows

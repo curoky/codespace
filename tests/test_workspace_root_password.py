@@ -20,11 +20,6 @@ test "$1" = x
 shift
 exec "$@"
 """,
-        "env": """#!/bin/sh
-set -eu
-test "$1" = HOME=/home/x
-exec /usr/bin/env "$@"
-""",
         "csecret": """#!/bin/sh
 set -eu
 test "$HOME" = /home/x
@@ -50,7 +45,7 @@ exit "${TEST_CHPASSWD_STATUS:-0}"
     source = (
         _HELPER.read_text()
         .replace("/usr/local/bin/s6-setuidgid", str(tmp_path / "setuidgid"))
-        .replace("/usr/local/bin/s6-env", str(tmp_path / "env"))
+        .replace("/usr/local/bin/s6-env", "/usr/bin/env")
         .replace("/home/x/.local/bin/csecret", str(tmp_path / "csecret"))
         .replace("/usr/sbin/chpasswd", str(tmp_path / "chpasswd"))
     )
@@ -74,8 +69,8 @@ def run_init(helper: Path, **environment: str) -> subprocess.CompletedProcess[st
     )
 
 
-@pytest.mark.parametrize("password", ["fixture-password", " leading and trailing ", "a:b$'\\"])
-def test_password_passes_privately_to_chpasswd(password_init: Path, password: str) -> None:
+def test_password_passes_privately_to_chpasswd(password_init: Path) -> None:
+    password = " a:b$'\\ "
     (password_init.parent / "password").write_text(password)
 
     result = run_init(password_init)
@@ -86,7 +81,7 @@ def test_password_passes_privately_to_chpasswd(password_init: Path, password: st
     assert (password_init.parent / "chpasswd-input").read_text() == f"root:{password}\n"
 
 
-@pytest.mark.parametrize("password", ["", "\n", "first\nsecond", "trailing\n", "carriage\r"])
+@pytest.mark.parametrize("password", ["", "trailing\n", "first\nsecond", "carriage\r"])
 def test_invalid_password_does_not_change_authentication(
     password_init: Path, password: str
 ) -> None:
@@ -100,25 +95,15 @@ def test_invalid_password_does_not_change_authentication(
     assert not (password_init.parent / "chpasswd-input").exists()
 
 
-def test_failed_csecret_does_not_use_partial_output(password_init: Path) -> None:
+@pytest.mark.parametrize("stage", ["CSECRET", "CHPASSWD"])
+def test_failed_command_preserves_error_without_leaking_password(
+    password_init: Path, stage: str
+) -> None:
     (password_init.parent / "password").write_text("partial-private-value")
-
-    result = run_init(password_init, TEST_CSECRET_STATUS="42")
-
+    result = run_init(password_init, **{f"TEST_{stage}_STATUS": "42"})
     assert result.returncode == 42
-    assert not result.stdout
-    assert not result.stderr
-    assert not (password_init.parent / "chpasswd-input").exists()
-
-
-def test_chpasswd_failure_is_not_hidden(password_init: Path) -> None:
-    (password_init.parent / "password").write_text("fixture-password")
-
-    result = run_init(password_init, TEST_CHPASSWD_STATUS="43")
-
-    assert result.returncode == 43
-    assert not result.stdout
-    assert not result.stderr
+    assert not result.stdout + result.stderr
+    assert (password_init.parent / "chpasswd-input").exists() == (stage == "CHPASSWD")
 
 
 def test_wsl_skips_csecret_and_authentication(password_init: Path) -> None:

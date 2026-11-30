@@ -16,7 +16,9 @@
 
 ### Validation
 
-`task csecret:test` 使用真实 GPG/jq/yq；image 验证遵循 Workspace 文档。
+`task csecret:test` 用真实 GPG 验证 CLI 的私密输出与失败时的文件保护；custom-job 直接
+提供 secret 输入，只验证凭据发布与失败边界，不重复加解密，也不重测 YAML/Git 原生语义。
+image 验证遵循 Workspace 文档。
 
 ## External Interactions & Side Effects
 

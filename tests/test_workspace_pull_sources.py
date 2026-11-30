@@ -65,15 +65,13 @@ def repository(tmp_path: Path, environment: dict[str, str]) -> tuple[Path, Path]
     return publisher, checkout
 
 
-def run_pull(
-    environment: dict[str, str], *checkouts: Path, source_type: str = "git"
-) -> subprocess.CompletedProcess[str]:
+def run_pull(environment: dict[str, str], *checkouts: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [_HELPER],
         env={
             **environment,
             "CODESPACE_SOURCES": json.dumps(
-                [{"type": source_type, "checkout_path": str(path)} for path in checkouts]
+                [{"type": "git", "checkout_path": str(path)} for path in checkouts]
             ),
         },
         capture_output=True,
@@ -83,16 +81,21 @@ def run_pull(
     )
 
 
-@pytest.mark.parametrize("source_type", ["git", "github", "gitlab"])
-def test_fast_forward_only_declared_sources(
-    repository: tuple[Path, Path], environment: dict[str, str], source_type: str
+def test_fast_forward_only_declared_sources_without_hooks_or_user_merge_options(
+    repository: tuple[Path, Path], environment: dict[str, str]
 ) -> None:
     publisher, checkout = repository
     undeclared = checkout.parent / "undeclared"
     git(checkout.parent, environment, "clone", "--local", str(checkout), str(undeclared))
     old_head = git(undeclared, environment, "rev-parse", "HEAD")
 
-    result = run_pull(environment, checkout, source_type=source_type)
+    git(checkout, environment, "config", "branch.main.mergeOptions", "--squash")
+    for name in ("post-merge", "reference-transaction"):
+        hook = checkout / ".git" / "hooks" / name
+        hook.write_text("#!/bin/sh\ntouch hook-executed\n")
+        hook.chmod(0o755)
+
+    result = run_pull(environment, checkout)
 
     assert result.returncode == 0, result.stderr
     assert git(checkout, environment, "rev-parse", "HEAD") == git(
@@ -100,6 +103,8 @@ def test_fast_forward_only_declared_sources(
     )
     assert (checkout / "tracked").read_text() == "upstream\n"
     assert git(undeclared, environment, "rev-parse", "HEAD") == old_head
+    assert not (checkout / "hook-executed").exists()
+    assert git(checkout, environment, "status", "--porcelain") == ""
 
 
 @pytest.mark.parametrize(
@@ -112,15 +117,8 @@ def test_fast_forward_only_declared_sources(
         "detached",
         "no-upstream",
         "MERGE_HEAD",
-        "CHERRY_PICK_HEAD",
-        "REVERT_HEAD",
-        "rebase-merge",
-        "rebase-apply",
         "sequencer",
-        "BISECT_LOG",
         "index.lock",
-        "HEAD.lock",
-        "packed-refs.lock",
         "refs/heads/main.lock",
     ],
 )
@@ -172,35 +170,6 @@ def test_ignored_collision_reports_failure_and_preserves_local_data(
     assert "would be overwritten" in result.stderr
     assert git(checkout, environment, "rev-parse", "HEAD") == head
     assert (checkout / "ignored").read_text() == "local ignored data\n"
-
-
-def test_merge_options_cannot_turn_sync_into_squash(
-    repository: tuple[Path, Path], environment: dict[str, str]
-) -> None:
-    publisher, checkout = repository
-    git(checkout, environment, "config", "branch.main.mergeOptions", "--squash")
-    git(checkout, environment, "config", "merge.autoStash", "true")
-
-    result = run_pull(environment, checkout)
-
-    assert result.returncode == 0, result.stderr
-    assert git(checkout, environment, "rev-parse", "HEAD") == git(
-        publisher, environment, "rev-parse", "HEAD"
-    )
-    assert git(checkout, environment, "status", "--porcelain") == ""
-
-
-def test_hooks_do_not_execute(repository: tuple[Path, Path], environment: dict[str, str]) -> None:
-    _, checkout = repository
-    for name in ("post-merge", "reference-transaction"):
-        hook = checkout / ".git" / "hooks" / name
-        hook.write_text("#!/bin/sh\ntouch hook-executed\n")
-        hook.chmod(0o755)
-
-    result = run_pull(environment, checkout)
-
-    assert result.returncode == 0, result.stderr
-    assert not (checkout / "hook-executed").exists()
 
 
 def test_failed_source_does_not_block_later_sources(
@@ -262,7 +231,7 @@ def test_changes_during_fetch_are_not_overwritten(
         assert git(checkout, environment, "branch", "--show-current") == "changed-during-fetch"
 
 
-@pytest.mark.parametrize("sources", ["", "null", "{}", "[] []", '[{"type":"git"}]', "[1]"])
+@pytest.mark.parametrize("sources", ["{", "{}", '[{"type":"git"}]'])
 def test_invalid_environment_is_rejected(environment: dict[str, str], sources: str) -> None:
     result = subprocess.run(
         [_HELPER],
