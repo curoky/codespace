@@ -75,8 +75,13 @@ def test_t3code_native_policy_selects_the_existing_llmbox_provider() -> None:
     assert instance["value"]["driver"] == "codex"
     assert instance["value"]["config"] == {
         "binaryPath": "/nix/var/nix/profiles/default/bin/codex",
-        "homePath": "/home/x/.t3/codex",
+        "homePath": "/home/x/.codex-profile-llmbox",
     }
+    paseo = json.loads((_HOME / ".paseo/config.json").read_text())
+    assert (
+        instance["value"]["config"]["homePath"]
+        == paseo["agents"]["providers"]["codex"]["env"]["CODEX_HOME"]
+    )
     for key in ("defaultModelSelection", "textGenerationModelSelection"):
         assert settings[key] == {
             "value": {"instanceId": "codex", "model": profile["model"]},
@@ -150,10 +155,16 @@ def t3code_entrypoint(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     (codex_home / "llmbox.auth.json").write_text('{"access_token":"fixture-token"}\n')
     (codex_home / "AGENTS.md").write_text("Fixture rules\n")
     (codex_home / "skills").mkdir()
+    shared_home = tmp_path / ".codex-profile-llmbox"
+    shared_home.mkdir()
+    for entry in (_HOME / ".codex-profile-llmbox").iterdir():
+        (shared_home / entry.name).symlink_to(entry.readlink())
+    (tmp_path / ".t3").mkdir()
     t3 = tmp_path / "t3"
     t3.write_text(
         "#!/usr/bin/env bash\nset -eu\n"
         'test "$*" = "serve --host 0.0.0.0 --port 8040 --base-dir $TEST_BASE"\n'
+        'test -s "$HOME/.codex-profile-llmbox/config.toml"\n'
         'printf "%s\\n%s\\n" "$HOME" "$PATH" >"$TEST_RECORD"\n'
         'printf "startup-pairing-token\\n"\nprintf "stderr-only\\n" >&2\n'
     )
@@ -175,18 +186,18 @@ def t3code_entrypoint(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     }
 
 
-def test_t3code_entrypoint_creates_fresh_persistent_state(
+def test_t3code_entrypoint_uses_image_codex_home_without_private_assembly(
     t3code_entrypoint: tuple[Path, dict[str, str]],
 ) -> None:
     script, environment = t3code_entrypoint
     base = Path(environment["TEST_BASE"])
     assert not base.is_symlink()
-    assert not base.exists()
+    assert base.is_dir()
     subprocess.run(
         ["/bin/bash", str(script)], env=environment, capture_output=True, text=True, check=True
     )
-    assert (base / "codex/config.toml").is_symlink()
-    assert "mkdir -p /home/x/.t3/codex" in (_SERVICE / "run.sh").read_text()
+    assert not (base / "codex").exists()
+    assert "ln -s" not in (_SERVICE / "run.sh").read_text()
 
 
 def test_t3code_entrypoint_keeps_pairing_tokens_out_of_logs_and_preserves_state(
@@ -197,9 +208,12 @@ def test_t3code_entrypoint_keeps_pairing_tokens_out_of_logs_and_preserves_state(
     (base / "userdata").mkdir(parents=True)
     settings = base / "userdata/settings.json"
     settings.write_text('{"enableAgentBrowserAccess":true}\n')
-    history = base / "codex/history.jsonl"
-    history.parent.mkdir()
+    history = Path(environment["HOME"]) / ".codex-profile-llmbox/history.jsonl"
     history.write_text("fixture-history\n")
+    previous_home = base / "codex"
+    previous_home.mkdir()
+    previous_config = previous_home / "config.toml"
+    previous_config.write_text("fixture-previous-config\n")
 
     for _ in range(2):
         result = subprocess.run(
@@ -220,8 +234,11 @@ def test_t3code_entrypoint_keeps_pairing_tokens_out_of_logs_and_preserves_state(
         ("AGENTS.md", "AGENTS.md"),
         ("skills", "skills"),
     ):
-        assert (base / "codex" / name).readlink() == Path(home) / ".codex" / target
-    assert not (base / "codex/auth.json").exists()
+        assert (Path(home) / ".codex-profile-llmbox" / name).readlink() == Path(
+            "../.codex"
+        ) / target
+    assert not (Path(home) / ".codex-profile-llmbox/auth.json").exists()
+    assert previous_config.read_text() == "fixture-previous-config\n"
     assert settings.read_text() == '{"enableAgentBrowserAccess":true}\n'
     assert history.read_text() == "fixture-history\n"
 
@@ -238,4 +255,4 @@ def test_t3code_does_not_start_without_llmbox_inputs(
     assert result.returncode != 0
     assert "requires the custom-job LLMBox" in result.stderr
     assert not Path(environment["TEST_RECORD"]).exists()
-    assert not Path(environment["TEST_BASE"]).exists()
+    assert not (Path(environment["TEST_BASE"]) / "codex").exists()

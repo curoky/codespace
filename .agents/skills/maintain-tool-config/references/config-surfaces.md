@@ -37,7 +37,7 @@ rclone remotes、Paseo 结构化配置与共享 Atuin client 文件继续由原�
 | Atuin client settings | 共享 `.config/atuin/config.toml` 由 Shell client、s6 daemon 与 macOS daemon 原生读取；不复制 scalar/array 到 profile 或 plist，保留文件 watcher 的修改入口 |
 | Nix CLI 默认值 | Workspace `/etc/nix/nix.conf`、macOS `.config/nix/nix.conf` 拥有设置，不反向生成 `NIX_CONFIG` |
 | Paseo daemon / features | Workspace `.paseo/config.json` 拥有默认值；不加 `PASEO_LISTEN` 或 feature/relay 环境覆盖，Web UI 保持原生修改能力；密码仍是凭据输入 |
-| T3 Code server / provider defaults | Workspace `/etc/t3code/policy.json` 原生固定受管 Codex 入口，提供可覆盖的 model/browser/worktree 默认值，禁止 telemetry 与自更新；不复制到环境。s6 拥有监听与日志输入，控制面 bind 持久化原生 `~/.t3`；独立 Codex home 只链接 LLMBox profile/rules/skills，不复制凭据，不分发到 macOS |
+| T3 Code server / provider defaults | Workspace `/etc/t3code/policy.json` 原生固定受管 Codex 入口，提供可覆盖的 model/browser/worktree 默认值，禁止 telemetry 与自更新；不复制到环境。s6 拥有监听与日志输入，控制面 bind 持久化原生 `~/.t3`；与 Paseo 共用 `.codex-profile-llmbox` 的 profile/rules/skills 链接和 Codex 状态，该目录不随 `~/.t3` 持久化，不复制凭据，不分发到 macOS |
 | rclone remotes | Workspace `/etc/rclone.conf` 由两个 serve definition 的原生 `--config` 读取，不复制 `RCLONE_CONFIG_<REMOTE>_<OPTION>` |
 | Git `.gitconfig`、身份 include、global ignore | `GIT_CONFIG_COUNT/KEY/VALUE` 是 command scope，会压过 repository config；不能将所有 global defaults 升格成命令覆盖。现有 pull/LFS/ignore/log/useConfigOnly/safe 设置无等价 global-default 环境入口 |
 | Starship format/module settings | `STARSHIP_CONFIG` 只选择文件，`STARSHIP_SHELL/SESSION_KEY` 属于运行状态，不表达这些设置 |

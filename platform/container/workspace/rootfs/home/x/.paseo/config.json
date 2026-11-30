@@ -12,7 +12,7 @@
       "codex": {
         "label": "Codex LLMBox",
         "env": {
-          "CODEX_HOME": "/home/x/.codex-paseo"
+          "CODEX_HOME": "/home/x/.codex-profile-llmbox"
         }
       }
     }
