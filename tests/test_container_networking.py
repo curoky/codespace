@@ -441,8 +441,17 @@ def test_workspace_keeps_required_python_and_bundles_python_tools() -> None:
             )
 
 
+@pytest.mark.parametrize(
+    "environment_yaml",
+    [
+        "name: smoke\ndependencies:\n  - python=3.14\n",
+        "name: 'smoke' # quoted name\ndependencies:\n"
+        "  - pip:\n      - example\n  - 'python=3.14'\n",
+    ],
+)
 def test_conda_uses_the_current_home_for_its_installation_and_environment_helper(
     tmp_path: Path,
+    environment_yaml: str,
 ) -> None:
     home = tmp_path / "client home"
     root = home / ".local/opt/conda"
@@ -462,7 +471,7 @@ def test_conda_uses_the_current_home_for_its_installation_and_environment_helper
     )
     conda.chmod(0o755)
     environment_file = tmp_path / "environment.yaml"
-    environment_file.write_text("name: smoke\ndependencies:\n  - python=3.14\n")
+    environment_file.write_text(environment_yaml)
     # GNU getopt belongs to the Linux image, not the native macOS test environment.
     getopt = tmp_path / "getopt"
     getopt.write_text(
@@ -990,10 +999,11 @@ def test_go_installations_and_editor_tools_use_the_home_local_sdk() -> None:
             assert tools[executable] == f"{home}/.local/opt/go/go1.27/bin/{executable}"
         assert "go-outline" not in tools
         profile = "/usr/local/profile/go" if home == "/home/x" else f"{home}/.local/profile/go"
-        assert tools["gopls"] == f"{profile}/bin/gopls"
+        assert tools["gopls"] == (f"{profile}/bin/gopls" if home == "/home/x" else "trae-gopls")
         for name, path in tools.items():
-            if name not in {"go", "gofmt"}:
-                assert path.startswith(f"{profile}/bin/")
+            if name in {"go", "gofmt"} or (home == "/Users/x" and name == "gopls"):
+                continue
+            assert path.startswith(f"{profile}/bin/")
     assert (
         'destination="$HOME/.local/opt/go/go${version}"'
         in (macos / "maintenance/go.sh").read_text()

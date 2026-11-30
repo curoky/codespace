@@ -75,9 +75,9 @@ echo "cudnn_version: $cudnn_version"
 echo "lock_file: $lock_file"
 echo "clean_cache: $clean_cache"
 
-env_name=$(grep -oP "name: \\K\\S+" "$env_file")
-python_version=$(grep -oP " python=\\K\\S+" "$env_file")
-python_short_version=$(grep -oP " python=\\K\\S+" "$env_file" | cut -d '.' -f1,2)
+env_name=$(yq -er '.name' "$env_file")
+python_version=$(yq -er '.dependencies[] | select(tag == "!!str") | select(test("^python=")) | sub("^python=", "")' "$env_file")
+python_short_version=$(printf '%s' "$python_version" | cut -d '.' -f1,2)
 
 echo "create $env_name($env_file) on $conda_root with python_version=$python_version, python_short_version=$python_short_version"
 

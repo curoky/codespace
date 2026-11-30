@@ -13,6 +13,7 @@ from codespace.runtime.transport import SSHRoute
 from codespace.workspaces import (
     ProviderSource,
     Workspace,
+    editor_url,
     ssh,
 )
 
@@ -73,6 +74,24 @@ def test_macos_contract_resolves_persisted_routes_and_authenticated_tunnels(
     assert resolved["batchmode"] == "yes"
     control = "-o ControlPath=/tmp/host.sock " if internal else ""
     assert resolved["proxycommand"] == f"ssh -o BatchMode=yes {control}-W %h:%p home"
+
+
+@pytest.mark.parametrize(
+    ("scheme", "open_path", "expected_path"),
+    [
+        ("trae", "/workspace/codespace", "/workspace/codespace"),
+        ("vscode", "/workspace/project? branch#1", "/workspace/project%3F%20branch%231"),
+        ("trae-cn", "/workspace/space %", "/workspace/space%20%25"),
+    ],
+)
+def test_editor_url_encodes_the_path_without_a_query(
+    scheme: str,
+    open_path: str,
+    expected_path: str,
+) -> None:
+    assert editor_url("space-codespace-debug-home", open_path, scheme=scheme) == (
+        f"{scheme}://vscode-remote/ssh-remote+space-codespace-debug-home{expected_path}"
+    )
 
 
 def test_write_route_persists_workspace_connection(

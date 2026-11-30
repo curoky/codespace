@@ -135,8 +135,9 @@ def test_dashboard_workspace_exposes_container_encryption(
     assert serialized["encrypted"] is True
     assert serialized["source"] == []
     assert serialized["ssh_command"] == "ssh space-codespace-debug-home"
-    assert "ssh-remote+space-codespace-debug-home" in serialized["trae_url"]
-    assert "/workspace?" in serialized["trae_url"]
+    assert serialized["trae_url"] == (
+        "trae://vscode-remote/ssh-remote+space-codespace-debug-home/workspace"
+    )
     assert serialized["trae_cn_url"].startswith("trae-cn://")
     assert serialized["vscode_url"].startswith("vscode://")
     assert "ssh-remote+space-codespace-debug-home" in serialized["vscode_url"]
