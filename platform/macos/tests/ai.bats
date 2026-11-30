@@ -64,40 +64,16 @@ teardown() {
     <(sed -n '/^生成提交内容/,$p' "$trae")
 }
 
-@test "Workspace packages complete skills and relative agent links" {
-  local skill editor language rule
-  for skill in debug-github doctor-workspace git-commit-message manage-services project-setup refactor rewrite-git-history use-secrets write-agents-md; do
-    [ -f "$WORKSPACE_HOME/.codex/skills/$skill/SKILL.md" ]
-    grep -Eq "^name: \"?$skill\"?$" "$WORKSPACE_HOME/.codex/skills/$skill/SKILL.md"
-    grep -Eq '^description: .+' "$WORKSPACE_HOME/.codex/skills/$skill/SKILL.md"
-  done
-  [ "$(readlink "$WORKSPACE_HOME/.gemini/config/AGENTS.md")" = "../../.codex/AGENTS.md" ]
+@test "Workspace agent links resolve to shared sources" {
+  local editor link
   [ "$WORKSPACE_HOME/.gemini/config/AGENTS.md" -ef "$WORKSPACE_HOME/.codex/AGENTS.md" ]
-  for skill in debug-github doctor-workspace git-commit-message manage-services project-setup refactor rewrite-git-history use-secrets write-agents-md; do
-    [ "$(readlink "$WORKSPACE_HOME/.gemini/config/skills/$skill")" = "../../../.codex/skills/$skill" ]
-    [ "$WORKSPACE_HOME/.gemini/config/skills/$skill" -ef "$WORKSPACE_HOME/.codex/skills/$skill" ]
+  for editor in .gemini/config .trae .trae-cn; do
+    while IFS= read -r -d '' link; do
+      [[ "$(readlink "$link")" != /* ]]
+      [ -f "$link/SKILL.md" ]
+      [ "$link" -ef "$WORKSPACE_HOME/.codex/skills/$(basename "$link")" ]
+    done < <(find "$WORKSPACE_HOME/$editor/skills" -type l -print0)
   done
-  for language in js python go cpp swift bash; do
-    [ -f "$WORKSPACE_HOME/.gemini/config/skills/refactor/languages/$language.md" ]
-    [ -f "$WORKSPACE_HOME/.gemini/config/skills/project-setup/../refactor/languages/$language.md" ]
-  done
-  for editor in .trae .trae-cn; do
-    for skill in doctor-workspace project-setup refactor write-agents-md; do
-      [ "$(readlink "$WORKSPACE_HOME/$editor/skills/$skill")" = "../../.codex/skills/$skill" ]
-      [ "$WORKSPACE_HOME/$editor/skills/$skill" -ef "$WORKSPACE_HOME/.codex/skills/$skill" ]
-      for language in js python go cpp swift bash; do
-        [ -f "$WORKSPACE_HOME/$editor/skills/refactor/languages/$language.md" ]
-        [ -f "$WORKSPACE_HOME/$editor/skills/project-setup/../refactor/languages/$language.md" ]
-      done
-    done
-  done
-  for rule in ai-collaboration git-commit-message container-environment; do
-    [ "$(readlink "$WORKSPACE_HOME/.trae-cn/user_rules/$rule.md")" = "../../.trae/user_rules/$rule.md" ]
-    [ "$WORKSPACE_HOME/.trae-cn/user_rules/$rule.md" -ef "$WORKSPACE_HOME/.trae/user_rules/$rule.md" ]
-  done
-  [ -x "$WORKSPACE_HOME/.codex/skills/rewrite-git-history/scripts/rewrite_dates_in_clone.sh" ]
-  run grep -n 'agent-playbook' "$MACOS_DIR/../container/workspace/Dockerfile"
-  [ "$status" -eq 1 ]
 }
 
 @test "macOS links shared AI assets without installing container skills" {

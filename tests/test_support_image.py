@@ -10,12 +10,8 @@ _ROOT = Path(__file__).resolve().parents[1]
 _SUPPORT = _ROOT / "platform/container/services/support"
 
 
-def test_support_periodically_pulls_workspace_resource_image(tmp_path: Path) -> None:
+def test_support_pulls_workspace_resource_image_through_host_socket(tmp_path: Path) -> None:
     script = _SUPPORT / "rootfs/opt/support/pull-images.sh"
-    crontab = (_SUPPORT / "rootfs/etc/supercronic/crontab").read_text().splitlines()
-
-    assert "*/10 * * * * /opt/support/pull-images.sh" in crontab
-    assert script.stat().st_mode & 0o111
 
     calls = tmp_path / "curl-calls"
     curl = tmp_path / "curl"

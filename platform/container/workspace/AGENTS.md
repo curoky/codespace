@@ -76,8 +76,9 @@ artifact 行为变化构建 Dockerfile 的最终 `workspace` target，验证无 
 发布配方变化另运行 `docker buildx bake -f platform/container/workspace/docker-bake.hcl --print`，
 核对 variants、tags、cache refs 和 output；`--print` 不构建或发布镜像。
 定时 source 同步的本地 remote 回归见 [test_workspace_pull_sources.py](../../../tests/test_workspace_pull_sources.py)。
-工具文件/环境声明与原生解析见 [test_tool_config.py](../../../tests/test_tool_config.py)；
-原生工具缺失会 skip，须记录并在所属平台补验证。共享 profile/home 变化同时检查
+工具文件发现、原生解析与覆盖语义见 [test_tool_config.py](../../../tests/test_tool_config.py)；
+原生工具或能力缺失会 skip，SSH 补全回归需要 Zsh 的 `zsh/zpty` 模块；须记录并在所属平台
+补验证。共享 profile/home 变化同时检查
 [macOS 装配](../../macos/AGENTS.md)；fixture 不证明真实 GUI、服务或平台已生效。
 Paseo 变化运行 [tests](../../../tests/test_workspace_paseo.py)，追加主 image 的原生模块、
 daemon/Web UI、s6 readiness 与 Codex 验证；fixture 不证明真实 LLMBox 模型权限。

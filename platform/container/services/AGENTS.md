@@ -20,7 +20,7 @@
 ### Leaf Build Constraints
 
 - [Chatbox](chatbox/) revision/pnpm/renderer/patch 作为构建单元；patch 用 `--fuzz=0`，
-  避免上游变化被模糊套用，配置测试见 [test_chatbox.py](../../../tests/test_chatbox.py)。
+  避免上游变化被模糊套用。
 - [SGLang](sglang/) source/PyTorch/kernel/deep-gemm/toolkit/JIT 必须同一 CUDA stack，
   删除 resolver 带入的错误 major 并保留 import/compile smoke check。
 - [vLLM](vllm/) revision/distribution/Python/PyTorch CUDA index 同步，安装后检查实际 import version。
@@ -28,7 +28,8 @@
 ### Validation
 
 image 行为变化构建受影响 leaf；共享 s6/Workspace install-s6/skel/日志/cron 变化构建全部
-直接或间接 consumer。Chatbox 变化运行对应测试，具体构建输入以 Dockerfile 为准。
+直接或间接 consumer。Chatbox 变化验证构建后的 renderer 与 API upstream，具体构建输入
+以 Dockerfile 为准。
 
 ## Main Flows
 

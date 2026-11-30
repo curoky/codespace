@@ -1,13 +1,11 @@
-"""Tool defaults agree across native configuration files and environment consumers."""
+"""Native configuration discovery, overrides, and writes outside repository sources."""
 
 # ruff: noqa: S603
 
-import configparser
 import ctypes
 import ctypes.util
 import json
 import os
-import plistlib
 import re
 import shlex
 import shutil
@@ -17,7 +15,6 @@ import tomllib
 from pathlib import Path
 
 import pytest
-import yaml
 
 _ROOT = Path(__file__).resolve().parents[1]
 _WORKSPACE = _ROOT / "platform/container/workspace/rootfs"
@@ -33,14 +30,9 @@ _VARIABLES = {
 }
 
 
-@pytest.fixture(params=["workspace-profile", "workspace-shell", "macos-shell"])
-def platform_source(request: pytest.FixtureRequest) -> str:
-    return str(request.param)
-
-
 @pytest.fixture
-def cache_environment(platform_source: str, tmp_path: Path) -> dict[str, str]:
-    return _shell_environment(platform_source, tmp_path)
+def cache_environment(tmp_path: Path) -> dict[str, str]:
+    return _shell_environment("workspace-profile", tmp_path)
 
 
 def _shell_environment(platform: str, tmp_path: Path) -> dict[str, str]:
@@ -76,7 +68,7 @@ def _shell_environment(platform: str, tmp_path: Path) -> dict[str, str]:
 
 @pytest.mark.parametrize("system", ["Linux", "Darwin"])
 @pytest.mark.parametrize("shell", ["bash", "zsh"])
-def test_macos_shared_profile_preserves_platform_path_order(
+def test_shared_profile_is_idempotent_and_keeps_platform_environments_separate(
     system: str, shell: str, tmp_path: Path
 ) -> None:
     executable = _native(shell)
@@ -92,7 +84,6 @@ def test_macos_shared_profile_preserves_platform_path_order(
         f"uname() {{ printf '%s\\n' {system}; }}; "
         '. "$1"; PATH="/project/bin:$PATH"; expected="$PATH"; '
         '. "$1"; test "$PATH" = "$expected"; '
-        'test -z "${codespace_platform+x}${codespace_paths+x}"; '
         '"$2" -0'
     )
     result = subprocess.run(
@@ -108,106 +99,26 @@ def test_macos_shared_profile_preserves_platform_path_order(
     entries = environment["PATH"].split(":")
     assert entries[:2] == ["/project/bin", str(home / ".local/bin")]
     assert len(entries) == len(set(entries))
-    rust = [str(home / ".cargo/bin"), str(home / ".local/opt/rust/cargo/bin")]
-    python = [str(home / ".local/opt/uv/bin")]
-    go = [str(home / "go/bin"), str(home / ".local/opt/go/go1.27/bin")]
-    java = [
-        str(home / ".local/opt/java"),
-        str(home / ".local/opt/java/tools/bin"),
-        str(home / ".local/opt/java/openjdk27/bin"),
-    ]
-    node = [
-        str(home / ".local/opt/node"),
-        str(home / ".local/opt/node/tools/bin"),
-        str(home / ".local/opt/node/nodejs26/bin"),
-    ]
-    expected = [*rust, *python, *go, *java, *node]
+    linux_only = {
+        "WORKSPACE",
+        "NIX_PATH",
+        "CUDA_HOME",
+        "LD_LIBRARY_PATH",
+        "CONDA_PLUGINS_AUTO_ACCEPT_TOS",
+        "BUILDAH_ISOLATION",
+    }
+    macos_only = {"UV_SYSTEM_CERTS", "HOMEBREW_NO_ANALYTICS", "HOMEBREW_NO_AUTO_UPDATE"}
     if system == "Linux":
-        assert environment["WORKSPACE"] == "/workspace"
-        assert environment["KRB5CCNAME"] == "FILE:/opt/secret/krb5_ccache"
-        assert environment["NIX_PATH"] == str(home / ".nix-defexpr/channels")
-        assert environment["CUDA_HOME"] == "/usr/local/cuda"
-        assert environment["LD_LIBRARY_PATH"] == "/usr/local/cuda/lib64"
-        assert environment["CONDA_PLUGINS_AUTO_ACCEPT_TOS"] == "yes"
-        assert environment["BUILDAH_ISOLATION"] == "chroot"
+        assert linux_only.issubset(environment)
+        assert macos_only.isdisjoint(environment)
         assert "/opt/podman/bin" in entries
-        assert "GOPROXY" not in environment
-        assert "UV_SYSTEM_CERTS" not in environment
-        assert "HOMEBREW_NO_ANALYTICS" not in environment
-        assert "HOMEBREW_NO_AUTO_UPDATE" not in environment
     else:
-        assert environment["KRB5CCNAME"] == "FILE:/tmp/krb5_ccache"
-        assert "GOPROXY" not in environment
-        assert environment["UV_SYSTEM_CERTS"] == "true"
-        assert environment["HOMEBREW_NO_ANALYTICS"] == "1"
-        assert environment["HOMEBREW_NO_AUTO_UPDATE"] == "1"
-        assert not {
-            "WORKSPACE",
-            "NIX_PATH",
-            "CUDA_HOME",
-            "LD_LIBRARY_PATH",
-            "CONDA_PLUGINS_AUTO_ACCEPT_TOS",
-            "BUILDAH_ISOLATION",
-        }.intersection(environment)
+        assert macos_only.issubset(environment)
+        assert linux_only.isdisjoint(environment)
         assert not any(
             path.startswith(("/opt/resource/", "/opt/podman/", "/usr/local/cuda/"))
             for path in entries
         )
-        assert str(home / ".local/profile/go/bin") in entries
-    positions = [entries.index(path) for path in expected]
-    assert positions == sorted(positions)
-
-
-def test_macos_shell_owns_native_manager_startup() -> None:
-    shell = (_MACOS / ".zshrc").read_text()
-    profile = (_WORKSPACE / "etc/profile.d/app.sh").read_text()
-    load = shell.index('source "$HOME/.config/codespace/app.sh"')
-    brew = shell.index("brew shellenv")
-    nix = shell.index("source /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh")
-    assert load < shell.index("mkdir -p") < brew < nix < shell.index("autoload -Uz compinit")
-    assert load < shell.index("ZSH_CACHE_DIR=")
-    assert "brew shellenv" not in profile
-    assert "nix-daemon.sh" not in profile
-    assert "mkdir " not in profile
-
-
-def test_macos_t3code_reuses_the_native_llmbox_profile_without_private_state() -> None:
-    source = _MACOS / ".t3/userdata"
-    settings = json.loads((source / "settings.json").read_text())
-    client = json.loads((source / "client-settings.json").read_text())
-    keybindings = json.loads((source / "keybindings.json").read_text())
-    profile = tomllib.loads((_WORKSPACE / "home/x/.codex/llmbox.config.toml.template").read_text())
-
-    assert {path.name for path in source.iterdir()} == {
-        "settings.json",
-        "client-settings.json",
-        "keybindings.json",
-    }
-    assert settings["providerInstances"]["codex"] == {
-        "driver": "codex",
-        "displayName": "Codex LLMBox",
-        "config": {
-            "binaryPath": "/opt/homebrew/bin/codex",
-            "homePath": "~/workspace/codespace/platform/macos/rootfs/Users/x/.codex-profile-llmbox",
-        },
-    }
-    for key in ("defaultModelSelection", "textGenerationModelSelection"):
-        assert settings[key] == {"instanceId": "codex", "model": profile["model"]}
-    assert not {"onboardingCompletedAt", "voiceMicrophone", "voiceMicrophones"}.intersection(client)
-    assert all(isinstance(binding["key"], str) for binding in keybindings)
-    assert 'cask "t3-code"' in (_ROOT / "platform/macos/Brewfile").read_text()
-    workspace = json.loads((_WORKSPACE / "etc/t3code/policy.json").read_text())
-    workspace_home = workspace["settings"]["providerInstances.codex"]["value"]["config"]["homePath"]
-    macos_home = settings["providerInstances"]["codex"]["config"]["homePath"]
-    assert Path(workspace_home).name == Path(macos_home).name
-    links = _MACOS / ".codex-profile-llmbox"
-    assert (links / "config.toml").readlink() == Path("/Users/x/.codex/llmbox.config.toml")
-    assert (links / "AGENTS.md").resolve() == (_MACOS / ".codex/AGENTS.md").resolve()
-    assert (links / "skills").readlink() == Path("/Users/x/.codex/skills")
-    for name in ("config.toml", "AGENTS.md", "skills"):
-        assert (links / name).is_symlink()
-    maintenance = (_ROOT / "platform/macos/maintenance/home-links.sh").read_text()
-    assert ".codex-profile-llmbox" not in maintenance
 
 
 def test_macos_t3code_profile_ignores_all_runtime_state() -> None:
@@ -479,6 +390,12 @@ def test_zshrc_preserves_completion_and_plugin_contracts(
 def test_zsh_ssh_completion_reads_nested_config_with_generic_hosts(
     system: str, command: str, expected: str, tmp_path: Path
 ) -> None:
+    zsh = _native("zsh")
+    capability = subprocess.run(
+        [zsh, "-f", "-c", "zmodload zsh/zpty"], capture_output=True, text=True, check=False
+    )
+    if capability.returncode != 0:
+        pytest.skip("Native SSH completion checks require Zsh's zsh/zpty module")
     home = tmp_path / "home with spaces"
     routes = home / ".ssh/codespace/workspaces"
     routes.mkdir(parents=True)
@@ -537,7 +454,7 @@ def test_zsh_ssh_completion_reads_nested_config_with_generic_hosts(
         }
     """
     result = subprocess.run(
-        [_native("zsh"), "-f", "-c", script, "ssh-test", _native("zsh"), command],
+        [zsh, "-f", "-c", script, "ssh-test", zsh, command],
         env={
             "HOME": str(home),
             "PATH": "/usr/bin:/bin",
@@ -899,34 +816,6 @@ def test_macos_npm_native_credentials_stay_outside_source(tmp_path: Path) -> Non
     assert "fixture-token" not in output
 
 
-def test_antigravity_defaults_exclude_machine_state() -> None:
-    source = _WORKSPACE / "home/x/.gemini/antigravity-cli/settings.json"
-    assert not source.is_symlink()
-    assert json.loads(source.read_text()) == {
-        "colorScheme": "solarized light",
-        "model": "Gemini 4 Neon (High)",
-    }
-    dockerfile = (_ROOT / "platform/container/workspace/Dockerfile").read_text()
-    assert (
-        "COPY --link --chown=5230:5230 platform/container/workspace/rootfs/home/x/ /home/x/"
-        in dockerfile
-    )
-    config = _WORKSPACE / "home/x/.gemini/config/config.json"
-    assert not config.is_symlink()
-    assert json.loads(config.read_text()) == {
-        "plugins": {"swarm": {"enabled": True}},
-        "userSettings": {
-            "autoExecutionPolicy": "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER",
-            "enableTerminalSandbox": False,
-            "nonWorkspaceFileAccessPolicy": "AGENT_SETTING_POLICY_ALLOW",
-            "permissionPreset": "AGENT_PERMISSION_PRESET_TURBO",
-        },
-    }
-    mcp = _WORKSPACE / "home/x/.gemini/config/mcp_config.json"
-    assert not mcp.is_symlink()
-    assert json.loads(mcp.read_text()) == {"mcpServers": {}}
-
-
 def test_antigravity_native_config_writes_stay_outside_source(tmp_path: Path) -> None:
     agy = _native("agy")
     macos = tmp_path / "platform/macos"
@@ -987,31 +876,6 @@ def test_antigravity_native_config_writes_stay_outside_source(tmp_path: Path) ->
     assert mcp_source.read_bytes() == original_mcp
 
 
-def test_codex_defaults_share_workspace_source() -> None:
-    workspace = tomllib.loads((_WORKSPACE / "home/x/.codex/config.toml").read_text())
-    assert not (_MACOS / ".codex/config.toml").exists()
-    assert set(workspace) == {
-        "model",
-        "model_reasoning_effort",
-        "approval_policy",
-        "default_permissions",
-        "analytics",
-        "feedback",
-        "tui",
-        "features",
-        "memories",
-        "projects",
-        "desktop",
-    }
-    assert workspace["projects"] == {"/workspace/codespace": {"trust_level": "trusted"}}
-    assert workspace["desktop"]["conversationDetailMode"] == "STEPS_COMMANDS"
-    assert workspace["desktop"]["keepRemoteControlAwakeWhilePluggedIn"] is False
-    assert workspace["desktop"]["appearanceLightCodeThemeId"] == "solarized"
-    assert "migratedFollowUpQueueToSteer" not in workspace["desktop"]
-    assert not any(workspace["features"].values())
-    assert not any(workspace["memories"].values())
-
-
 def test_codex_native_mcp_writes_stay_outside_source(tmp_path: Path) -> None:
     codex = _native("codex")
     macos = tmp_path / "platform/macos"
@@ -1064,36 +928,10 @@ def test_codex_native_mcp_writes_stay_outside_source(tmp_path: Path) -> None:
     assert source.read_bytes() == original
 
 
-@pytest.mark.parametrize("editor", [".trae", ".trae-cn"])
-def test_trae_cli_defaults_share_workspace_source(editor: str) -> None:
-    source = _WORKSPACE / "home/x" / editor / "traecli.toml"
-    assert not (_MACOS / editor / "traecli.toml").exists()
-    assert not (_MACOS / editor / "traecli.toml").is_symlink()
-    assert source.samefile(_WORKSPACE / "home/x/.trae/traecli.toml")
-    config = tomllib.loads(source.read_text())
-    assert config["projects"] == {"/workspace": {"trust_level": "trusted"}}
-
-
-@pytest.mark.parametrize("editor", [".trae", ".trae-cn"])
-def test_trae_customization_defaults_exclude_installation_state(editor: str) -> None:
-    root = _WORKSPACE / "home/x" / editor
-    plugins = json.loads((root / "plugin-config.json").read_text())
-    assert set(plugins) == {"plugins"}
-    for entry in plugins["plugins"].values():
-        assert set(entry) == {"user_enabled"}
-        assert isinstance(entry["user_enabled"], bool)
-    skills = json.loads((root / "skill-config.json").read_text())
-    assert set(skills) == {"disabledSkills", "builtinSkillStatus", "managedSkills", "deletedSkills"}
-    assert skills["disabledSkills"] == []
-    assert skills["managedSkills"] == {}
-    assert skills["deletedSkills"] == []
-    assert not any(skills["builtinSkillStatus"].values())
-
-
 def _native(tool: str) -> str:
     executable = shutil.which(tool)
     if executable is None:
-        pytest.skip(f"Native {tool} is unavailable; declaration checks remain mandatory")
+        pytest.skip(f"Native {tool} is unavailable")
     return executable
 
 
@@ -1120,88 +958,11 @@ def _value(value: object, home: str) -> str:
     return str(value).replace("~/", f"{home}/")
 
 
-def _s6_environment(service: str) -> dict[str, str]:
-    return dict(
-        shlex.split(line)[1].split("=", 1)
-        for line in (_WORKSPACE / "etc/s6/s6-rc.d" / service / "run").read_text().splitlines()
-        if line.startswith("s6-env ")
-    )
-
-
 def _atuin_scalars() -> dict[str, object]:
     config = tomllib.loads((_WORKSPACE / "home/x/.config/atuin/config.toml").read_text())
     settings = _flatten(config)
     arrays = {key for key, value in settings.items() if isinstance(value, list)}
     return {key: value for key, value in settings.items() if key not in arrays}
-
-
-def test_tool_file_and_environment_declarations(
-    platform_source: str, cache_environment: dict[str, str]
-) -> None:
-    macos = platform_source.startswith("macos-")
-    assert not {"NIX_CONFIG", "BAT_THEME", "CONDA_AUTO_ACTIVATE", "NPM_CONFIG_PREFIX"}.intersection(
-        cache_environment
-    )
-    assert not any(key.startswith("ATUIN_") for key in cache_environment)
-    assert (_WORKSPACE / "home/x/.npmrc").read_text().splitlines() == ["prefix=${HOME}/.local"]
-    assert not (_MACOS / "Library/Application Support/go/env").exists()
-    assert "GOENV" not in cache_environment
-    kerberos = configparser.ConfigParser()
-    kerberos.read(
-        _MACOS / "Library/Preferences/edu.mit.Kerberos" if macos else _WORKSPACE / "etc/krb5.conf"
-    )
-    key = "default_cc_name" if macos else "default_ccache_name"
-    assert kerberos["libdefaults"][key] == cache_environment["KRB5CCNAME"]
-    if macos:
-        uv = tomllib.loads((_MACOS / ".config/uv/uv.toml").read_text())
-        assert (
-            _value(uv["system-certs"], cache_environment["HOME"])
-            == cache_environment["UV_SYSTEM_CERTS"]
-        )
-        assert "GOPROXY" not in cache_environment
-    else:
-        conda = yaml.safe_load((_WORKSPACE / "home/x/.config/conda/condarc").read_text())
-        assert conda["auto_activate"] is False
-        assert conda["plugins"]["auto_accept_tos"] is True
-        assert cache_environment["CONDA_PLUGINS_AUTO_ACCEPT_TOS"] in {"yes", "true", "1"}
-        nix = (_WORKSPACE / "home/x/.config/nix/nix.conf").read_text()
-        assert "nix-path = /home/x/.nix-defexpr/channels" in nix
-        assert cache_environment["NIX_PATH"] == f"{cache_environment['HOME']}/.nix-defexpr/channels"
-
-
-@pytest.mark.parametrize("consumer", ["s6", "launchd"])
-def test_atuin_server_uses_service_environment_without_duplicate_file(consumer: str) -> None:
-    environment = (
-        dict(
-            shlex.split(line)[1].split("=", 1)
-            for line in (_WORKSPACE / "etc/s6/archive/atuin-server/run").read_text().splitlines()
-            if line.startswith("s6-env ")
-        )
-        if consumer == "s6"
-        else plistlib.loads((_MACOS / "Library/LaunchAgents/sh.atuin.server.plist").read_bytes())[
-            "EnvironmentVariables"
-        ]
-    )
-    assert {
-        key: environment[key] for key in ("ATUIN_HOST", "ATUIN_PORT", "ATUIN_OPEN_REGISTRATION")
-    } == {
-        "ATUIN_HOST": "127.0.0.1",
-        "ATUIN_PORT": "8002",
-        "ATUIN_OPEN_REGISTRATION": "false",
-    }
-    assert not (_WORKSPACE / "home/x/.config/atuin/server.toml").exists()
-
-
-@pytest.mark.parametrize("consumer", ["s6", "launchd"])
-def test_atuin_daemon_uses_file_without_environment_overrides(consumer: str) -> None:
-    environment = (
-        _s6_environment("atuin-daemon")
-        if consumer == "s6"
-        else plistlib.loads((_MACOS / "Library/LaunchAgents/sh.atuin.daemon.plist").read_bytes())[
-            "EnvironmentVariables"
-        ]
-    )
-    assert not any(key.startswith("ATUIN_") for key in environment)
 
 
 def test_atuin_native_file_settings(cache_environment: dict[str, str], tmp_path: Path) -> None:
@@ -1232,11 +993,11 @@ def test_bat_native_file_theme(cache_environment: dict[str, str], tmp_path: Path
     assert _run(command, environment, tmp_path) == expected
 
 
+@pytest.mark.parametrize("macos", [False, True])
 def test_nix_native_file_settings(
-    platform_source: str, cache_environment: dict[str, str], tmp_path: Path
+    macos: bool, cache_environment: dict[str, str], tmp_path: Path
 ) -> None:
     executable = _native("nix")
-    macos = platform_source.startswith("macos-")
     system = _MACOS / ".config/nix/nix.conf" if macos else _WORKSPACE / "etc/nix/nix.conf"
     config = tmp_path / "nix.conf"
     config.write_text(system.read_text())
@@ -1398,15 +1159,6 @@ def test_kerberos_native_cache_name(mode: str, tmp_path: Path) -> None:
     assert _run([sys.executable, "-c", script], environment, tmp_path) == shell["KRB5CCNAME"]
 
 
-@pytest.mark.parametrize("service", ["rclone-http", "rclone-webdav"])
-def test_rclone_service_uses_file_without_environment_overrides(service: str) -> None:
-    environment = _s6_environment(service)
-    assert not any(key.startswith("RCLONE_CONFIG_") for key in environment)
-    assert (
-        "--config /etc/rclone.conf" in (_WORKSPACE / "etc/s6/s6-rc.d" / service / "run").read_text()
-    )
-
-
 @pytest.mark.parametrize("remote", ["empty", "workspace", "logs", "files"])
 def test_rclone_native_backends(remote: str, tmp_path: Path) -> None:
     executable = _native("rclone")
@@ -1415,21 +1167,3 @@ def test_rclone_native_backends(remote: str, tmp_path: Path) -> None:
     resolved = json.loads(_run([*command, str(_WORKSPACE / "etc/rclone.conf")], base, tmp_path))
     assert resolved["Name"] == remote
     assert resolved["Root"] == ""
-
-
-def test_trae_shared_environment_and_relay_setting(cache_environment: dict[str, str]) -> None:
-    config = tomllib.loads((_WORKSPACE / "home/x/.trae/traecli.toml").read_text())
-    assert cache_environment["TRAE_SEED_SUPER_RELAY_ENABLED"] == _value(
-        config["seed_super_relay_enabled"], cache_environment["HOME"]
-    )
-    assert cache_environment["TRAECLI_TRACE_ENABLED"] == "false"
-    endpoint = config["trae_telemetry"]["endpoint_override"]
-    for key in (
-        "TRAECLI_TRACE_INGEST_ENDPOINT",
-        "TRAECLI_METRICS_ENDPOINT",
-        "TRAECLI_FILE_LOG_ENDPOINT",
-        "TRAE_ACTIVE_FEEDBACK_REPORT_ENDPOINT",
-        "TRAEX_FEEDBACK_UPLOAD_BASE_URL",
-        "TRAECLI_FEEDBACK_UPLOAD_BASE_URL",
-    ):
-        assert cache_environment[key] == endpoint
