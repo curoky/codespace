@@ -171,6 +171,65 @@ def test_macos_shell_owns_native_manager_startup() -> None:
     assert "mkdir " not in profile
 
 
+@pytest.mark.parametrize("login", [False, True])
+@pytest.mark.parametrize("interactive", [False, True])
+@pytest.mark.parametrize("ssh", [False, True])
+@pytest.mark.parametrize("project_exists", [False, True])
+@pytest.mark.parametrize("open_path_available", [False, True])
+def test_workspace_ssh_login_enters_project_only(
+    login: bool,
+    interactive: bool,
+    ssh: bool,
+    project_exists: bool,
+    open_path_available: bool,
+    tmp_path: Path,
+) -> None:
+    home = tmp_path / "home with spaces"
+    home.mkdir()
+    project = tmp_path / "workspace with spaces/codespace"
+    if project_exists:
+        project.mkdir(parents=True)
+    open_path_file = tmp_path / "container environment/CODESPACE_OPEN_PATH"
+    if open_path_available:
+        open_path_file.parent.mkdir()
+        open_path_file.write_text(str(project))
+    # Relocate only the s6 input; Zsh loads .zlogin and changes cwd natively.
+    (home / ".zlogin").write_text(
+        (_WORKSPACE / "home/x/.zlogin")
+        .read_text()
+        .replace(
+            "/run/s6/container_environment/CODESPACE_OPEN_PATH", shlex.quote(str(open_path_file))
+        )
+    )
+    result = subprocess.run(
+        [
+            _native("zsh"),
+            "-d",
+            *(["-l"] if login else []),
+            *(["-i"] if interactive else []),
+            "-c",
+            'print -r -- "$PWD"',
+        ],
+        env={
+            "HOME": str(home),
+            "ZDOTDIR": str(home),
+            "PATH": "/usr/bin:/bin",
+            "CODESPACE_OPEN_PATH": "/unrelated/client/path",
+            **({"SSH_CONNECTION": "192.0.2.1 54321 192.0.2.2 22"} if ssh else {}),
+        },
+        cwd=home,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    enters_project = login and interactive and ssh and open_path_available
+    assert result.stdout.strip() == str(project if enters_project and project_exists else home)
+    if enters_project and not project_exists:
+        assert "no such file or directory" in result.stderr
+    else:
+        assert result.stderr == ""
+
+
 @pytest.mark.parametrize("system", ["Linux", "Darwin"])
 @pytest.mark.parametrize("inherited_exports", [False, True])
 def test_zshrc_preserves_completion_and_plugin_contracts(
