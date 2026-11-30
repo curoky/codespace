@@ -23,7 +23,7 @@ description: 增量或全量安装并持续维护本项目的 macOS 开发环境
 | Python CLI 缺失或声明变化 | `platform/macos/maintenance/python-tools.sh` |
 | Node.js runtime 缺失或声明变化 | `platform/macos/maintenance/node-runtime.sh` |
 | Node CLI 缺失或版本变化 | `platform/macos/maintenance/node-tools.sh` |
-| Codex LLMBox helper/profile 需要安装或同步 | `platform/macos/maintenance/codex-llmbox.sh` |
+| 安装或升级 Codex，或需要恢复 LLMBox | 按下方规则检查 LLMBox |
 | Go 缺失或版本变化 | `platform/macos/maintenance/go.sh` |
 | Rust toolchain 缺失或需要更新 | `platform/macos/maintenance/rust.sh` |
 | GNU GCC 或其用户命令链接缺失 | `platform/macos/maintenance/homebrew.sh` |
@@ -70,9 +70,11 @@ description: 增量或全量安装并持续维护本项目的 macOS 开发环境
 `node-tools.sh` 整体重建受管 helper 与 CLI 目录。Node CLI 的 runtime binding 变化时重新
 运行该操作；仅改变 Shell PATH 不会更新已有 launcher 的 binding。
 
-`codex-llmbox.sh` 依赖已安装的 Go、GPG/jq/yq 和本机 csecret key；从仓库构建
-helper，并以 csecret 覆盖本机 LLMBox profile/auth。仅显式请求 LLMBox 时执行，不属于
-默认全量安装；本机 login 后如需保留新凭据，先按 use-secrets 回存密文。
+安装或升级 Codex 后，若已有本机 LLMBox 配置或 csecret 已提供 LLMBox 配置和凭据，
+验证 `codex -p llmbox` 能发出一次最小推理请求。缺少 helper/profile/auth 且 csecret
+输入齐全时，运行 `platform/macos/maintenance/codex-llmbox.sh` 恢复。脚本依赖 Go、
+GPG/jq/yq 和本机 csecret key，会覆盖本机 profile/auth；例行更新不重写正常配置，
+也不发起首次登录。重建前若需保留本机 login 刷新的凭据，先按 use-secrets 回存密文。
 
 ## Full Install
 
