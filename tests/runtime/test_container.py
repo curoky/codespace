@@ -1,5 +1,7 @@
 """Tests for canonical container models and Podman translation."""
 
+# ruff: noqa: S104 - Podman publication fixtures; no sockets are opened.
+
 from types import SimpleNamespace
 
 import pytest
@@ -110,15 +112,22 @@ def test_podman_mapping_separates_mounts_and_preserves_explicit_ports() -> None:
     spec = ContainerSpec.model_validate(
         {
             "image": "image",
-            "ports": [{"target": 8080, "published": 8110, "host_ip": "::1"}],
+            "ports": [
+                {"target": 8080, "published": 8110, "host_ip": "::1"},
+                {"target": 8040, "host_ip": "0.0.0.0"},
+            ],
             "secrets": [{"source": "token", "uid": "5230", "mode": 0o400}],
             "volumes": ["resource:/opt/resource:ro", "/host/cache:/cache"],
         }
     )
     client = SimpleNamespace(secrets=SimpleNamespace(exists=lambda _name: True))
-    options = spec.to_podman_options(client, random_tcp_ports=[8080, 8008])  # type: ignore[arg-type]
+    options = spec.to_podman_options(client, random_tcp_ports=[8080, 8008, 8040])  # type: ignore[arg-type]
 
-    assert options["ports"] == {"8080/tcp": ("::1", 8110), "8008/tcp": ("127.0.0.1", 0)}
+    assert options["ports"] == {
+        "8080/tcp": ("::1", 8110),
+        "8008/tcp": ("127.0.0.1", 0),
+        "8040/tcp": ("0.0.0.0", 0),
+    }
     assert options["secrets"] == [{"source": "token", "uid": 5230, "gid": 0, "mode": 0o400}]
     assert options["volumes"] == {"resource": {"bind": "/opt/resource", "mode": "ro"}}
     assert options["mounts"] == [

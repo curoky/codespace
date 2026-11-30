@@ -1,5 +1,7 @@
 """Tests for Service reconcile and removal."""
 
+# ruff: noqa: S104 - Podman publication fixtures; no sockets are opened.
+
 from types import SimpleNamespace
 
 import pytest
@@ -170,18 +172,19 @@ def test_remove_can_purge_service_data(
     assert events == ["container", "data"]
 
 
-@pytest.mark.parametrize("published", [None, 8110])
+@pytest.mark.parametrize("published", ["implicit", None, 8110])
 def test_tunnel_uses_deployed_publication(
-    manager: ControlPlane, monkeypatch: pytest.MonkeyPatch, published: int | None
+    manager: ControlPlane, monkeypatch: pytest.MonkeyPatch, published: str | int | None
 ) -> None:
     data = manager.config.model_dump()
     data["services"]["support"]["tunnel_ports"] = [8080]
-    if published is not None:
+    if published != "implicit":
         data["services"]["support"]["container"]["ports"] = [
             {"target": 8080, "published": published, "host_ip": "127.0.0.1"}
         ]
     manager.config = Config.model_validate(data)
-    host_port = published or 42345
+    fixed_port = published if isinstance(published, int) else None
+    host_port = fixed_port or 42345
     running = SimpleNamespace(
         id="deployed-container",
         labels=manager.config.service_spec("support", "home").labels(),
@@ -201,13 +204,36 @@ def test_tunnel_uses_deployed_publication(
             "home",
             {
                 "port": host_port,
-                "local_port": published,
+                "local_port": fixed_port,
                 "remote_host": "127.0.0.1",
                 "options": [],
                 "connection_id": "deployed-container",
             },
         )
     ]
+
+
+def test_automatic_tunnel_publication_still_checks_bind_address(
+    manager: ControlPlane, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = manager.config.model_dump()
+    data["services"]["support"]["tunnel_ports"] = [8040]
+    data["services"]["support"]["container"]["ports"] = [{"target": 8040, "host_ip": "127.0.0.1"}]
+    manager.config = Config.model_validate(data)
+    running = SimpleNamespace(
+        id="deployed-container",
+        labels=manager.config.service_spec("support", "home").labels(),
+        attrs={
+            "State": {"Status": "running"},
+            "NetworkSettings": {
+                "Ports": {"8040/tcp": [{"HostIp": "0.0.0.0", "HostPort": "42345"}]}
+            },
+        },
+    )
+    monkeypatch.setattr(lifecycle.container, "find_container", lambda *_args, **_kwargs: running)
+    with pytest.raises(lifecycle.ResourceConflict, match="stale publication"):
+        manager.open_tunnel(Resource("home", "support"), 8040)
+    assert manager.transport.tcp_forwards == []  # type: ignore[attr-defined]
 
 
 def test_tunnel_rejects_unconfigured_service_port(

@@ -49,6 +49,12 @@ project_defaults:
     network_mode: bridge
     privileged: true
     restart: unless-stopped
+    # Paseo / T3 Code 直连 Host IP，不通过 SSH tunnel；仅限可信 LAN/VPN，公网须额外配置 HTTPS 与防火墙。
+    # 保留应用原生认证；省略 published，由 Podman 为每个 Workspace 分配 Host 端口，实际映射见控制面。
+    # 重建容器后端口可能变化；项目 ports 整项覆盖，ports: [] 关闭发布。
+    ports:
+      - {target: 8030, host_ip: 0.0.0.0}
+      - {target: 8040, host_ip: 0.0.0.0}
     # 按 key 合并；environment: {} 保留继承值，不用于清空环境。
     environment:
       PATH: /opt/bm/bin:/opt/bm/profile/s6/bin:/opt/bm/profile/s6/libexec:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -89,11 +95,6 @@ projects:
     hosts: [cpu1, h100, cpu2]
     encrypted: false
     container:
-      # Paseo / T3 Code 直连 Host IP，不通过 SSH tunnel；仅限可信 LAN/VPN，公网须额外配置 HTTPS 与防火墙。
-      # 非 loopback publication 须有认证与网络边界。
-      ports:
-        - {target: 8030, published: 8030, host_ip: 0.0.0.0}
-        - {target: 8040, published: 8040, host_ip: 0.0.0.0}
       volumes:
         - ${RESOURCE_DATA}/workspace:/workspace
 
@@ -110,17 +111,12 @@ projects:
     source: [{type: github, repository: curoky/standalone-binaries}]
     hosts: [cpu1, h100]
     container:
-      ports:
-        - {target: 8030, published: 8031, host_ip: 0.0.0.0}
       volumes:
         - ${RESOURCE_DATA}/workspace:/workspace
 
   automation:
     source: [{type: github, repository: curoky/automation}]
     hosts: [cpu1, cpu2]
-    container:
-      ports:
-        - {target: 8030, published: 8033, host_ip: 0.0.0.0}
 
   userscripts:
     source: [{type: github, repository: curoky/userscripts}]

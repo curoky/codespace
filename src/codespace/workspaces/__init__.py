@@ -18,8 +18,10 @@ from codespace.runtime.container import (
     ContainerSpec,
     ImagePlatform,
     NonBlankString,
+    PublishedPort,
     container_image_id,
     container_status,
+    published_ports,
 )
 
 type GitProvider = Literal["github", "gitlab"]
@@ -200,6 +202,7 @@ class Workspace(WorkspaceMetadata):
     container_id: str
     image_id: str
     status: str
+    published_ports: list[PublishedPort] = Field(default_factory=list)
 
 
 def list_workspaces(client: PodmanClient, host: str) -> list[Workspace]:
@@ -228,6 +231,7 @@ def read_workspace(container: Container, host: str) -> Workspace:
         container_id=cast("str", container.id),
         image_id=container_image_id(container),
         status=container_status(container),
+        published_ports=published_ports(container),
     )
     if container.name != actual.container_name:
         raise RuntimeError(

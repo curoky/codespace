@@ -238,7 +238,7 @@ class Config(FrozenModel):
 
     def service_port_publication(
         self, service: str, host: str, target_port: int
-    ) -> tuple[str, int] | None:
+    ) -> tuple[str, int | None] | None:
         for port in self.resolved_service_container(service, host).ports:
             if port.protocol == "tcp" and port.target == target_port:
                 return port.host_ip, port.published
