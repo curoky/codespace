@@ -33,7 +33,12 @@ dev = [
     "mypy>=1.13.0",
     "types-PyYAML>=6.0.12",
     "httpx2>=2.13.1",
+    "workspace-doctor",
+    "types-psutil>=7.2.2.20261122",
 ]
+
+[tool.uv.sources]
+workspace-doctor = { path = "platform/container/workspace/rootfs/home/x/.codex/skills/doctor-workspace/scripts", editable = true }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

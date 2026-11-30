@@ -12,6 +12,8 @@
   `/usr/local`/skel/definition 并在自身 filesystem 编译 graph。
 - leaf 不引入 Workspace SSH/deploy key/Agent/home profile/rootless Podman；专属 policy
   留在各自 rootfs，shared base 不增加 leaf policy。用户服务显式设置 HOME/cache。
+- Service 的 [rc.init](s6/rootfs/etc/s6/skel/rc.init) 覆盖 Workspace 同名入口，
+  不继承 Workspace 的 supervision 只读授权；其余 shutdown/runlevel skel 保持共享。
 - [support](support/) 是唯一拥有 Host rootful Podman socket maintenance 职责的 leaf，
   不将 mount/权限推广给其他 Service。
 
@@ -38,7 +40,7 @@ image 行为变化构建受影响 leaf；共享 s6/Workspace install-s6/skel/日
 
 | 路径 / 入口 | 职责与阅读时机 |
 | --- | --- |
-| [s6](s6/) | 共享 init、用户、日志和 cron；复用 Workspace skel/install-s6，变更需覆盖 consumer |
+| [s6](s6/) | Service init、用户、日志和 cron；复用 Workspace shutdown/runlevel skel 与 install-s6，变更需覆盖 consumer |
 | [ASR](asr/AGENTS.md) | Scheduler/Models/Client；算法、模型部署和回归分别由该模块及下层文档拥有 |
 | [support](support/) | 通过 Host socket 定时拉取和清理镜像；修改 Host maintenance 行为时读其脚本与 crontab |
 

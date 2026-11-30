@@ -66,14 +66,14 @@ teardown() {
 
 @test "Workspace packages complete skills and relative agent links" {
   local skill editor language rule
-  for skill in debug-github git-commit-message manage-services project-setup refactor rewrite-git-history use-secrets write-agents-md; do
+  for skill in debug-github doctor-workspace git-commit-message manage-services project-setup refactor rewrite-git-history use-secrets write-agents-md; do
     [ -f "$WORKSPACE_HOME/.codex/skills/$skill/SKILL.md" ]
     grep -Eq "^name: \"?$skill\"?$" "$WORKSPACE_HOME/.codex/skills/$skill/SKILL.md"
     grep -Eq '^description: .+' "$WORKSPACE_HOME/.codex/skills/$skill/SKILL.md"
   done
   [ "$(readlink "$WORKSPACE_HOME/.gemini/config/AGENTS.md")" = "../../.codex/AGENTS.md" ]
   [ "$WORKSPACE_HOME/.gemini/config/AGENTS.md" -ef "$WORKSPACE_HOME/.codex/AGENTS.md" ]
-  for skill in debug-github git-commit-message manage-services project-setup refactor rewrite-git-history use-secrets write-agents-md; do
+  for skill in debug-github doctor-workspace git-commit-message manage-services project-setup refactor rewrite-git-history use-secrets write-agents-md; do
     [ "$(readlink "$WORKSPACE_HOME/.gemini/config/skills/$skill")" = "../../../.codex/skills/$skill" ]
     [ "$WORKSPACE_HOME/.gemini/config/skills/$skill" -ef "$WORKSPACE_HOME/.codex/skills/$skill" ]
   done
@@ -82,7 +82,7 @@ teardown() {
     [ -f "$WORKSPACE_HOME/.gemini/config/skills/project-setup/../refactor/languages/$language.md" ]
   done
   for editor in .trae .trae-cn; do
-    for skill in project-setup refactor write-agents-md; do
+    for skill in doctor-workspace project-setup refactor write-agents-md; do
       [ "$(readlink "$WORKSPACE_HOME/$editor/skills/$skill")" = "../../.codex/skills/$skill" ]
       [ "$WORKSPACE_HOME/$editor/skills/$skill" -ef "$WORKSPACE_HOME/.codex/skills/$skill" ]
       for language in js python go cpp swift bash; do
@@ -133,6 +133,7 @@ teardown() {
   done
   for editor in .codex .gemini/config .trae .trae-cn; do
     [ ! -e "$HOME/$editor/skills/debug-github" ]
+    [ ! -e "$HOME/$editor/skills/doctor-workspace" ]
     [ ! -e "$HOME/$editor/skills/manage-services" ]
     [ ! -e "$HOME/$editor/skills/use-secrets" ]
   done

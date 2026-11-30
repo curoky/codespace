@@ -1,0 +1,26 @@
+# 运行 skill 时按 lock 安装到临时 uv 环境，不预装到镜像或写入全局 CLI。
+[project]
+name = "workspace-doctor"
+version = "0.1.0"
+requires-python = ">=3.15"
+dependencies = [
+    "psutil>=7.2.2",
+    "pydantic>=2.14.4",
+    "typer>=0.27.1",
+]
+
+[project.scripts]
+workspace-doctor = "workspace_doctor.baseline:cli"
+workspace-doctor-snapshot = "workspace_doctor.snapshot:cli"
+workspace-doctor-logs = "workspace_doctor.summarize_logs:cli"
+
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""
+
+[tool.uv]
+# Temporary non-editable installs must rebuild when helper source changes, not only metadata.
+cache-keys = [{ file = "pyproject.toml" }, { file = "workspace_doctor/**/*.py" }]
