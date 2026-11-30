@@ -1,0 +1,6 @@
+# Codex writes credentials, sessions and databases here; track only declared inputs.
+/*
+!/.gitignore
+!/config.toml
+!/AGENTS.md
+!/skills

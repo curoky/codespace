@@ -3,6 +3,7 @@
 tap "julyx10/lap", trusted: { casks: ["lap"] }
 
 cask "codex"
+cask "t3-code"
 cask "claude-code"
 cask "antigravity-cli"
 cask "font-fira-code-nerd-font"

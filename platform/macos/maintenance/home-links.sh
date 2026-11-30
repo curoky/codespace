@@ -109,6 +109,14 @@ link_home_path "$macos_home" ".config/mpv/mpv.conf"
 link_home_path "$macos_home" ".snipaste/config.ini"
 link_home_path "$macos_home" ".warp/settings.toml"
 
+# T3 has no separate config-file selector; moving its data home would put secrets in the repo.
+# settings/keybindings follow symlink targets. Client settings also write device/onboarding
+# state, so use an independent copy to keep that state out of the repository.
+copy_home_path "$macos_home" ".t3/userdata/client-settings.json"
+for config in settings keybindings; do
+  link_home_path "$macos_home" ".t3/userdata/$config.json"
+done
+
 for editor in Code Trae "Trae CN"; do
   link_home_path "$macos_home" "Library/Application Support/$editor/User/settings.json"
   link_home_path "$macos_home" "Library/Application Support/$editor/User/keybindings.json"

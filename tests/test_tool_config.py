@@ -171,6 +171,82 @@ def test_macos_shell_owns_native_manager_startup() -> None:
     assert "mkdir " not in profile
 
 
+def test_macos_t3code_reuses_the_native_llmbox_profile_without_private_state() -> None:
+    source = _MACOS / ".t3/userdata"
+    settings = json.loads((source / "settings.json").read_text())
+    client = json.loads((source / "client-settings.json").read_text())
+    keybindings = json.loads((source / "keybindings.json").read_text())
+    profile = tomllib.loads((_WORKSPACE / "home/x/.codex/llmbox.config.toml.template").read_text())
+
+    assert {path.name for path in source.iterdir()} == {
+        "settings.json",
+        "client-settings.json",
+        "keybindings.json",
+    }
+    assert settings["providerInstances"]["codex"] == {
+        "driver": "codex",
+        "displayName": "Codex LLMBox",
+        "config": {
+            "binaryPath": "/opt/homebrew/bin/codex",
+            "homePath": "~/workspace/codespace/platform/macos/rootfs/Users/x/.codex-profile-llmbox",
+        },
+    }
+    for key in ("defaultModelSelection", "textGenerationModelSelection"):
+        assert settings[key] == {"instanceId": "codex", "model": profile["model"]}
+    assert not {"onboardingCompletedAt", "voiceMicrophone", "voiceMicrophones"}.intersection(client)
+    assert all(isinstance(binding["key"], str) for binding in keybindings)
+    assert 'cask "t3-code"' in (_ROOT / "platform/macos/Brewfile").read_text()
+    workspace = json.loads((_WORKSPACE / "etc/t3code/policy.json").read_text())
+    workspace_home = workspace["settings"]["providerInstances.codex"]["value"]["config"]["homePath"]
+    macos_home = settings["providerInstances"]["codex"]["config"]["homePath"]
+    assert Path(workspace_home).name == Path(macos_home).name
+    links = _MACOS / ".codex-profile-llmbox"
+    assert (links / "config.toml").readlink() == Path("/Users/x/.codex/llmbox.config.toml")
+    assert (links / "AGENTS.md").resolve() == (_MACOS / ".codex/AGENTS.md").resolve()
+    assert (links / "skills").readlink() == Path("/Users/x/.codex/skills")
+    for name in ("config.toml", "AGENTS.md", "skills"):
+        assert (links / name).is_symlink()
+    maintenance = (_ROOT / "platform/macos/maintenance/home-links.sh").read_text()
+    assert ".codex-profile-llmbox" not in maintenance
+
+
+def test_macos_t3code_profile_ignores_all_runtime_state() -> None:
+    git = _native("git")
+    profile = Path("platform/macos/rootfs/Users/x/.codex-profile-llmbox")
+    runtime_paths = [
+        "auth.json",
+        "llmbox.auth.json",
+        "sessions/fixture.jsonl",
+        "state_5.sqlite",
+        "state_5.sqlite-wal",
+        "models_cache.json",
+        ".tmp/fixture",
+        "future-runtime-state",
+    ]
+    result = subprocess.run(
+        [git, "check-ignore", "--no-index", *[str(profile / name) for name in runtime_paths]],
+        cwd=_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert set(result.stdout.splitlines()) == {str(profile / name) for name in runtime_paths}
+    result = subprocess.run(
+        [
+            git,
+            "check-ignore",
+            "--no-index",
+            *[str(profile / name) for name in (".gitignore", "config.toml", "AGENTS.md", "skills")],
+        ],
+        cwd=_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 1
+    assert not result.stdout
+
+
 @pytest.mark.parametrize("login", [False, True])
 @pytest.mark.parametrize("interactive", [False, True])
 @pytest.mark.parametrize("ssh", [False, True])

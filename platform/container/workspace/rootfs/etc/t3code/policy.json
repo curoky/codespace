@@ -17,7 +17,8 @@
     "defaultModelSelection": {
       "value": {
         "instanceId": "codex",
-        "model": "gpt-6.1-sol"
+        "model": "gpt-6.1-sol",
+        "options": [{ "id": "reasoningEffort", "value": "high" }]
       },
       "locked": false
     },
