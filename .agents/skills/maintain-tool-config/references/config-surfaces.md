@@ -19,7 +19,7 @@ Shell 职责见 [Workspace](../../../../platform/container/workspace/AGENTS.md)�
 | Homebrew | `.config/homebrew/brew.env` 与 `.homebrew/brew.env` 两个 Home 发现入口直接 link 同一 macOS source，覆盖有/无 `XDG_CONFIG_HOME` 的调用；不向 Shell 导出文件中的开关 |
 | Starship | 保留 `~/.config/starship.toml` 直指 Workspace 最终 source 的 link，使用原生默认发现路径；不设置 `STARSHIP_CONFIG`，不移动 cache |
 | Git | macOS `.gitconfig` 保留默认入口，原生 include Workspace `.gitconfig`，`core.excludesFile` 直指共享 ignore；身份继续由 repository 配置，不安装无消费者的 user.gitconfig |
-| SSH | macOS `.ssh/config` 保留默认入口，Include 直指仓库静态策略；控制面 `-F`、IdentityFile、UserKnownHostsFile 同样直读来源。动态 routes、socket 和其他可写 known_hosts 留在 Home |
+| SSH | macOS `.ssh/config` 统一拥有 Codespace 与其他主机的静态策略，Home 保留默认入口，控制面 `-F` 直读该最终来源；Include 读取 Home 动态 routes，IdentityFile 直读共享 key。Codespace、GitHub、GitLab 公钥统一由 Workspace `.ssh/known_hosts` 拥有，macOS 直接读取；socket 和其他可写 known_hosts 留在 Home |
 | Atuin | 保留 `~/.config/atuin/config.toml` 直指 Workspace 最终 source 的 link，使 Shell、daemon、登录脚本共用原生发现入口；不设置 `ATUIN_CONFIG_DIR`，key/session/DB/socket 不改址。config set/enable/disable 会修改共享 source；不把 secret 写进 extra_headers |
 | tmux | macOS 主配置保留 Home 发现入口，插件 payload 用本机 binman 布局，局部配置直读 Workspace 最终 source；`TMUX_CONF`/`TMUX_CONF_LOCAL` 仅在 tmux server 环境中由原生配置设置，不向全局 Shell 导出。插件仍按软件声明选择安装 |
 | IINA / mpv | 保留 `~/.config/mpv/mpv.conf` 直指 macOS source 的 link；IINA 需在高级设置启用自定义配置目录并选择 `~/.config/mpv`，装配不修改其应用偏好。独立 mpv CLI 使用原生默认发现路径；IINA 是否读取须从 GUI 验证 |

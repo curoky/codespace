@@ -40,12 +40,16 @@ def test_macos_contract_resolves_persisted_routes_and_authenticated_tunnels(
     monkeypatch: pytest.MonkeyPatch,
     internal: bool,
 ) -> None:
-    source = (
-        Path(__file__).resolve().parents[2] / "platform/macos/rootfs/Users/x/.ssh/codespace/config"
-    )
+    source = Path(__file__).resolve().parents[2] / "platform/macos/rootfs/Users/x/.ssh/config"
     config = tmp_path / "config"
     routes = tmp_path / "routes"
-    config.write_text(source.read_text().replace("~/.ssh/codespace/workspaces/*", f"{routes}/*"))
+    config.write_text(
+        source.read_text()
+        .replace("~/.ssh/codespace/workspaces/*", f"{routes}/*")
+        .replace(
+            "~/workspace/devbox2/dotfiles/ssh/big.ssh_config", str(tmp_path / "external_config")
+        )
+    )
     monkeypatch.setattr(ssh, "SSH_CONFIG_PATH", config)
     monkeypatch.setattr(ssh, "SSH_ROUTES_DIR", routes)
     workspace = _workspace()
