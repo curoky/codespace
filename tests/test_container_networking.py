@@ -237,9 +237,14 @@ def test_workspace_root_services_use_only_root_owned_path() -> None:
 
     root_path = "/usr/local/bin:/usr/local/sbin:/usr/local/libexec:/usr/bin:/usr/sbin:/bin:/sbin"
     assert f'export PATH="{root_path}"' in init
-    assert "rm -f /run/s6/container_environment/PATH" in init
-    assert "chgrp" not in init
+    remove_path = init.index("rm -f /run/s6/container_environment/PATH")
+    group = init.index("chgrp 5230 -- /run/s6/container_environment")
+    mode = init.index("chmod 0710 -- /run/s6/container_environment")
+    assert remove_path < group < mode < init.index("s6-rc-init -c")
     assert "chmod 0640" not in init
+    agent_run = (_CONTAINER / "workspace/rootfs/etc/s6/s6-rc.d/workspace-agent/run").read_text()
+    assert "chgrp 5230 -- /run/s6/container_environment" not in agent_run
+    assert "chmod 0710 -- /run/s6/container_environment" not in agent_run
 
 
 def test_workspace_root_password_tools_support_system_authentication() -> None:
