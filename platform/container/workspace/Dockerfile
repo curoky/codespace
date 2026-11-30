@@ -152,6 +152,15 @@ RUN node-tool install defuddle@0.19.4 \
   && node-tool install @getpaseo/cli@0.17.6 \
     --allow-build node-pty --allow-build esbuild --allow-build msgpackr-extract
 
+# --------------------------------- T3 Code ----------------------------------
+FROM docker.io/debian:stable-slim AS stage_t3code
+ADD --checksum=sha256:64e0f8446d3f618b157d4e5a0a6808ab3c8bf1a1b3e44eab3100e554be05e5d7 \
+  https://github.com/pingdotgg/t3code/releases/download/v0.1.13/t3-0.1.13-linux-x64.tar.gz \
+  /tmp/t3code.tar.gz
+RUN mkdir -p /home/x/.local/opt/t3code \
+  && tar -xzf /tmp/t3code.tar.gz --strip-components=1 -C /home/x/.local/opt/t3code \
+  && rm /tmp/t3code.tar.gz
+
 # ------------------------- NVIDIA Container Toolkit ------------------------
 FROM docker.io/debian:stable-slim AS stage_nvidia_container_toolkit
 ADD --checksum=sha256:14dc22489851d4f1a6d1bbfdfb51524c8f110091738570cddaddc09778a63ad9 \
@@ -217,6 +226,7 @@ COPY --link --chown=5230:5230 --from=stage_nix /home/x/.local/state/nix /home/x/
 COPY --link --chown=5230:5230 --from=stage_python /home/x/.local/opt/uv /home/x/.local/opt/uv
 COPY --link --chown=5230:5230 --from=stage_conda /home/x/.local/opt/conda /home/x/.local/opt/conda
 COPY --link --chown=5230:5230 --from=stage_node /home/x/.local/opt/node /home/x/.local/opt/node
+COPY --link --chown=5230:5230 --from=stage_t3code /home/x/.local/opt/t3code /home/x/.local/opt/t3code
 COPY --link --chown=5230:5230 --from=stage_go /home/x/.local/opt/go /home/x/.local/opt/go
 COPY --link --chown=5230:5230 --from=stage_rust /home/x/.local/opt/rust /home/x/.local/opt/rust
 COPY --link --chown=5230:5230 --from=stage_java /home/x/.local/opt/java /home/x/.local/opt/java

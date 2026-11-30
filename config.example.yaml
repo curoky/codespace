@@ -69,6 +69,8 @@ project_defaults:
       - ${RESOURCE_DATA}/workspace:/workspace.enc
       - ${RESOURCE_DATA}/podman:/opt/podman/data
       - ${RESOURCE_DATA}/control:/run/codespace-control
+      # T3 原生状态独立 bind，不属于 /workspace 的加密挂载。
+      - ${RESOURCE_DATA}/cache/t3code:/home/x/.t3
       # - ${RESOURCE_DATA}/cache/.local/share/traex:/home/x/.local/share/traex
       - ${RESOURCE_DATA}/cache/.vscode-server/cli:/home/x/.vscode-server/cli
       - ${RESOURCE_DATA}/cache/.vscode-server/extensions:/home/x/.vscode-server/extensions
@@ -87,10 +89,11 @@ projects:
     hosts: [cpu1, h100, cpu2]
     encrypted: false
     container:
-      # Paseo 手机直连 Host IP，不通过 SSH tunnel；仅限可信 LAN/VPN，公网须额外配置 HTTPS 与防火墙。
+      # Paseo / T3 Code 直连 Host IP，不通过 SSH tunnel；仅限可信 LAN/VPN，公网须额外配置 HTTPS 与防火墙。
       # 非 loopback publication 须有认证与网络边界。
       ports:
         - {target: 8030, published: 8030, host_ip: 0.0.0.0}
+        - {target: 8040, published: 8040, host_ip: 0.0.0.0}
       volumes:
         - ${RESOURCE_DATA}/workspace:/workspace
 

@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "organization": "Codespace",
+  "settings": {
+    "providerInstances.codex": {
+      "value": {
+        "driver": "codex",
+        "displayName": "Codex LLMBox",
+        "enabled": true,
+        "config": {
+          "binaryPath": "/nix/var/nix/profiles/default/bin/codex",
+          "homePath": "/home/x/.t3/codex"
+        }
+      },
+      "locked": true
+    },
+    "defaultModelSelection": {
+      "value": {
+        "instanceId": "codex",
+        "model": "gpt-6.1-sol"
+      },
+      "locked": false
+    },
+    "textGenerationModelSelection": {
+      "value": {
+        "instanceId": "codex",
+        "model": "gpt-6.1-sol"
+      },
+      "locked": false
+    },
+    "enableAgentBrowserAccess": {
+      "value": false,
+      "locked": false
+    },
+    "worktreeCleanup": {
+      "value": { "mode": "off" },
+      "locked": false
+    }
+  },
+  "limits": {
+    "telemetry": false,
+    "updates": { "mode": "off" }
+  }
+}

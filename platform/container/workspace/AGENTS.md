@@ -37,7 +37,7 @@
   保留 `COPY --link` 的独立 payload 缓存。rootfs/standalone tools 到位后配置系统与生成
   s6，再复制 SDK；后续不能添加依赖完整 filesystem 的 `RUN`，避免热构建解包/合并所有
   大型层，不递归改写已复制的 SDK。
-- Workspace、加密数据与 Podman 挂载根只初始化，不递归 chown、迁移或清理已有数据；
+- Workspace、加密数据、Podman 与 T3 挂载根只初始化，不递归 chown、迁移或清理已有数据；
   home-init 的递归归属调整仅限声明的 IDE 目录。
 
 ### Runtime Environment
@@ -49,7 +49,8 @@
   目录用 minor/major 相对链接保持入口稳定。rustup/SDK 与运行期 CARGO_HOME 分离，
   `~/.cargo` 保留用户 CLI/cache。
 - 依赖 `/workspace` 的 service 必须依赖 gocryptfs-workspace；credential 从 runtime secret
-  读取，缺失直接失败。添加依赖不隐式启用可选服务，service 默认监听 loopback。
+  读取，缺失直接失败。添加依赖不隐式启用可选服务，service 默认监听 loopback；
+  需要 Host publication 的服务在所属 definition 中显式声明非 loopback 监听。
 - package metadata 留在所属 image/manager，不重复安装；binman launcher/store/profile
   作为完整 payload，调用稳定入口，不硬编码 content-addressed store 内部路径。
 - Conda ToS 用系统 metadata 供 root/x 共用；条款变化显式接受并同步 rootfs，不自动接受
@@ -80,6 +81,9 @@ artifact 行为变化构建 Dockerfile 的最终 `workspace` target，验证无 
 [macOS 装配](../../macos/AGENTS.md)；fixture 不证明真实 GUI、服务或平台已生效。
 Paseo 变化运行 [tests](../../../tests/test_workspace_paseo.py)，追加主 image 的原生模块、
 daemon/Web UI、s6 readiness 与 Codex 验证；fixture 不证明真实 LLMBox 模型权限。
+T3 Code 变化运行 [tests](../../../tests/test_workspace_t3code.py)，追加最终 image 的用户入口、
+原生 policy/PTY、server/Web UI、s6 readiness、停止与持久状态验证；无 Resource 也须可用，
+fixture 与 `--version` 不证明真实 LLMBox 模型权限。
 AI 分发与正文一致性由 [ai.bats](../../macos/tests/ai.bats) 检查；历史重写 helper 依赖 GNU
 `date`，在 disposable repository 中验证，不改写本仓库历史。
 Doctor helper 的 cgroup、软件入口与日志隐私回归见 [tests](../../../tests/test_workspace_doctor.py)；
@@ -108,6 +112,13 @@ Linux image 从源码构建，不依赖 helper tag。构建/发布入口见
 [publish-workspace-tools](../../../.github/workflows/publish-workspace-tools.yaml)。
 
 Paseo 的配置与启动边界见下表；Host publication 由[控制面配置](../../../config.example.yaml) 拥有。
+T3 Code 由 s6 常驻，依赖 workspace 挂载与 custom-job；原生 policy 固定受管 Codex 入口，
+其余默认值可由用户覆盖。`~/.t3` 的持久化由控制面 bind 声明拥有，不依赖 workspace 链接；
+独立 Codex home 不共享 Paseo 历史。
+经 container port publication 直连 Host，不走 SSH tunnel；只在可信 LAN/VPN 暴露，公网须
+额外配置 HTTPS 与防火墙。在容器终端运行 `t3 pair` 获取配对链接；直连时使用 Host 地址，
+保留链接的配对 token，s6 日志不保存启动配对 token。管理进程用 s6，不运行
+`t3 up/service/update`；policy 与启动边界见下表。
 
 ## Architecture
 
@@ -125,6 +136,7 @@ Go Agent/tools 共用 [go.mod](go.mod)；构建输入、默认值与业务入口
 | [Codex LLMBox](tools/codex-llmbox/AGENTS.md) | OAuth、离线 token helper 与模型目录；初始化由本模块的 custom-job 拥有 |
 | [LLMBox template](rootfs/home/x/.codex/llmbox.config.toml.template) / [use-secrets](rootfs/home/x/.codex/skills/use-secrets/SKILL.md) | profile 局部限制与密文维护入口；修改认证配置或重新登录时阅读 |
 | [Paseo config](rootfs/home/x/.paseo/config.json) / [run.sh](rootfs/etc/s6/s6-rc.d/paseo/run.sh) | 原生开关与启动/认证、独立 Codex 环境的消费入口 |
+| [T3 Code policy](rootfs/etc/t3code/policy.json) / [run.sh](rootfs/etc/s6/s6-rc.d/t3code/run.sh) | 原生默认值、非 loopback 启动与持久 Codex home 装配；Host publication 由控制面配置拥有，WSL bundle 不启服务 |
 | [Csecret](tools/csecret/AGENTS.md) | secret CLI 与密文读写；消费者拥有认证和凭据分发 |
 | [s6 definitions](rootfs/etc/s6/s6-rc.d/) / [default bundle](rootfs/etc/s6/s6-rc.d/default/contents.d/) / [archive](rootfs/etc/s6/archive/) | 依赖、默认启用项与归档定义；共享变化联动 Service/WSL |
 | [Codex template](rootfs/home/x/.codex/AGENTS.md) / [skills](rootfs/home/x/.codex/skills/) | 分发的用户级规则与通用 skills；Antigravity 相对链接复用单文件规则，环境正文同步 [Trae rule](rootfs/home/x/.trae/user_rules/container-environment.md)，按消费用途组织 |
