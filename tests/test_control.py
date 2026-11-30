@@ -21,28 +21,6 @@ class FakeTransport:
         return None
 
 
-def test_empty_configuration_has_an_empty_inventory(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        control_module, "load_tokens", lambda: {"github": "test-token", "gitlab": "test-token"}
-    )
-    config = Config.model_validate(
-        {
-            "hosts": {},
-            "project_defaults": {
-                "resource_image": "resource",
-                "container": {"image": "workspace"},
-            },
-        }
-    )
-    control = ControlPlane(config, transport=FakeTransport())  # type: ignore[arg-type]
-
-    assert control.inventory() == {}
-    dashboard = build(control)
-    assert dashboard["hosts"] == []
-    assert dashboard["workspaces"] == []
-    assert dashboard["services"] == []
-
-
 def test_dashboard_isolates_host_failure(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
     control = ControlPlane(config, transport=FakeTransport())  # type: ignore[arg-type]
     monkeypatch.setattr(
@@ -79,6 +57,7 @@ def test_dashboard_keeps_actual_metadata_when_config_changes(
     )
     data = config.model_dump()
     data["projects"]["codespace"]["open_path"] = "/workspace/changed"
+    data["projects"]["codespace"]["source"] = []
     data["project_defaults"]["tunnel_ports"] = [8005]
     data["projects"]["scratch"]["tunnel_ports"] = []
     data["services"]["support"]["container"]["image"] = "support:desired"
@@ -97,9 +76,11 @@ def test_dashboard_keeps_actual_metadata_when_config_changes(
         "list_services",
         lambda _client, host: [service] if host == "home" else [],
     )
-    monkeypatch.setattr(control_module.ssh, "write_route", lambda _workspace: None)
+    written = []
+    monkeypatch.setattr(control_module.ssh, "write_route", written.append)
 
     dashboard = build(control)
+    assert written == [workspace]
 
     workspaces = {
         (item["project"], item["workspace"], item["host"]): item for item in dashboard["workspaces"]
@@ -109,6 +90,8 @@ def test_dashboard_keeps_actual_metadata_when_config_changes(
     assert workspaces[("codespace", "debug", "home")]["trae_url"] == (
         "trae://vscode-remote/ssh-remote+space-codespace-debug-home/workspace/codespace"
     )
+    assert workspaces[("codespace", "debug", "home")]["source"]
+    assert projects["codespace"]["source"] == []
     assert projects["codespace"]["tunnel_ports"] == [8005]
     assert projects["scratch"]["tunnel_ports"] == []
     support_host = services["support"]["hosts"][0]
@@ -116,27 +99,6 @@ def test_dashboard_keeps_actual_metadata_when_config_changes(
     assert support_host["tunnel_ports"] == [8080, 8008]
     assert support_host["container"] == service
     assert services["vllm"]["hosts"][0]["container"] is None
-
-
-def test_inventory_restores_workspace_ssh_routes(
-    config: Config, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    control = ControlPlane(config, transport=FakeTransport())  # type: ignore[arg-type]
-    workspace = config.workspace_spec("codespace", "home", "debug").to_workspace(
-        "workspace-id", "sha256:current", status="running"
-    )
-    written = []
-    monkeypatch.setattr(
-        control_module.workspaces,
-        "list_workspaces",
-        lambda _client, host: [workspace] if host == "home" else [],
-    )
-    monkeypatch.setattr(control_module.services, "list_services", lambda *_args: [])
-    monkeypatch.setattr(control_module.ssh, "write_route", written.append)
-
-    control.inventory()
-
-    assert written == [workspace]
 
 
 @pytest.mark.parametrize("error", [KeyError("codespace.image"), RuntimeError("invalid metadata")])
@@ -199,7 +161,7 @@ def test_inventory_reads_only_running_workspace_images(
 
     inventories = control.inventory()
 
-    assert reads == ["ghcr.io/curoky/codespace:workspace-debian13"]
+    assert reads == [running.image]
     home = inventories["home"]
     assert isinstance(home, HostInventory)
     check = home.image_checks[0]

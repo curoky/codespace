@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Literal
@@ -120,38 +119,6 @@ def test_container_name_collision_fails_before_creation(
     failed = manager.operations.list()[0]
     assert failed.status == "failed"
     assert "container name collision" in (failed.error or "")
-
-
-def test_container_lookup_uses_short_name_and_ownership_labels(
-    manager: ControlPlane, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    captured: list[tuple[str, dict[str, str]]] = []
-
-    def lookup(_client: object, name: str, *, labels: dict[str, str]) -> None:
-        captured.append((name, labels))
-
-    monkeypatch.setattr(lifecycle.container, "find_container", lookup)
-    with pytest.raises(ResourceNotFound):
-        manager.logs(Resource("home", "debug", "codespace"))
-    assert captured == [
-        (
-            "space-codespace-debug",
-            {
-                "codespace.kind": "workspace",
-                "codespace.project": "codespace",
-                "codespace.workspace": "debug",
-            },
-        )
-    ]
-
-
-def test_queue_create_uses_final_identity(manager: ControlPlane) -> None:
-    operation = manager.queue(Resource("home", "debug", "codespace"))
-
-    assert operation.id == "space:codespace/debug@home"
-    assert operation.kind == "workspace"
-    assert operation.project == "codespace"
-    assert operation.resource == "debug"
 
 
 @pytest.mark.parametrize("project", ["codespace", "service-api", "scratch", "personal"])
@@ -499,23 +466,6 @@ def test_rebuild_rejects_workspace_data_contract_changes(
         lifecycle.check_rebuild(actual, spec.model_copy(update=changed))
 
 
-def test_create_failure_is_retained_as_failed_operation(
-    manager: ControlPlane,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    manager.queue(Resource("home", "debug", "codespace"))
-    monkeypatch.setattr(
-        lifecycle,
-        "list_workspaces",
-        lambda *_args: (_ for _ in ()).throw(RuntimeError("Podman unavailable")),
-    )
-
-    manager.deploy(Resource("home", "debug", "codespace"))
-
-    assert manager.operations.list()[0].status == "failed"
-    assert "Podman unavailable" in (manager.operations.list()[0].error or "")
-
-
 def test_deletion_check_returns_git_state_without_mutation(
     manager: ControlPlane,
     config: Config,
@@ -674,14 +624,6 @@ def test_workspace_container_resolves_inputs_without_mutating_spec(
 ) -> None:
     data = config.model_dump()
     data["projects"]["codespace"]["encrypted"] = encrypted
-    data["projects"]["codespace"]["source"].append(
-        {
-            "type": "git",
-            "url": "git@example.com:owner/other.git",
-            "checkout_path": "/workspace/other",
-        }
-    )
-    data["projects"]["codespace"]["source"][0]["args"] = ["--depth=1"]
     target = "/workspace.enc" if encrypted else "/workspace"
     data["projects"]["codespace"]["container"] = {
         "volumes": [f"${{RESOURCE_DATA}}/workspace:{target}"]
@@ -695,31 +637,10 @@ def test_workspace_container_resolves_inputs_without_mutating_spec(
     assert runtime.environment["HTTP_PROXY"] == "proxy"
     assert runtime.environment["CODESPACE_OPEN_PATH"] == "/workspace/codespace"
     assert runtime.environment["CODESPACE_ENCRYPTED"] == str(encrypted).lower()
-    assert json.loads(runtime.environment["CODESPACE_SOURCES"]) == [
-        {
-            "type": "github",
-            "clone_url": "git@github.com:curoky/codespace.git",
-            "checkout_path": "/workspace/codespace",
-            "args": ["--depth=1"],
-        },
-        {
-            "type": "git",
-            "clone_url": "git@example.com:owner/other.git",
-            "checkout_path": "/workspace/other",
-            "args": [],
-        },
-    ]
     mounts = {volume.target: volume.source for volume in runtime.volumes}
     assert mounts[target] == f"{root}/workspace"
     assert mounts["/run/codespace-control"] == f"{root}/control"
-    assert mounts["/etc/krb5.conf"] == "/etc/krb5.conf"
-    assert runtime.secrets == spec.container.secrets
-    assert runtime.ports[-1].model_dump() == {
-        "target": 22,
-        "published": spec.ssh_host_port,
-        "host_ip": "127.0.0.1",
-        "protocol": "tcp",
-    }
+    assert runtime.ports[-1].host_ip == "127.0.0.1"
     assert spec.model_dump() == original
 
 

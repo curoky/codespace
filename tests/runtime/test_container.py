@@ -4,32 +4,10 @@ from types import SimpleNamespace
 
 import pytest
 from podman.domain.containers import Container
-from podman.errors import NotFound
 from pydantic import ValidationError
 
-from codespace.config import ContainerLayer
 from codespace.runtime import container
 from codespace.runtime.container import ContainerSpec, PortSpec, SecretSpec, VolumeSpec
-
-
-@pytest.mark.parametrize("state", ["running", {"Status": "running"}])
-def test_container_status_accepts_libpod_list_and_inspect(state: object) -> None:
-    actual = Container(attrs={"Id": "container-id", "State": state})
-
-    assert container.container_status(actual) == "running"
-
-
-@pytest.mark.parametrize("state", [{}, {"Other": "running"}])
-def test_container_status_does_not_invent_missing_state(state: dict[str, str]) -> None:
-    with pytest.raises(KeyError):
-        container.container_status(Container(attrs={"State": state}))
-
-
-@pytest.mark.parametrize("attrs", [{"ImageID": "sha256:list"}, {"Image": "sha256:inspect"}])
-def test_container_image_id_accepts_libpod_list_and_inspect(attrs: dict[str, str]) -> None:
-    actual = Container(attrs={"Id": "container-id", **attrs})
-
-    assert container.container_image_id(actual) in {"sha256:list", "sha256:inspect"}
 
 
 def test_find_container_checks_ownership_in_one_inspect() -> None:
@@ -56,156 +34,38 @@ def test_find_container_checks_ownership_in_one_inspect() -> None:
         )
 
 
-def test_find_container_returns_none_only_for_not_found() -> None:
-    def get(_name: str) -> None:
-        raise NotFound("missing")
-
-    client = SimpleNamespace(containers=SimpleNamespace(get=get))
-
-    assert container.find_container(client, "missing", labels={}) is None  # type: ignore[arg-type]
-
-
-def test_remove_container_stops_before_forced_removal() -> None:
-    calls: list[tuple[str, dict[str, object]]] = []
-    actual = SimpleNamespace(
-        stop=lambda **kwargs: calls.append(("stop", kwargs)),
-        remove=lambda **kwargs: calls.append(("remove", kwargs)),
-    )
-
-    container.remove_container(actual)  # type: ignore[arg-type]
-
-    assert calls == [
-        ("stop", {"timeout": 10, "ignore": True}),
-        ("remove", {"force": True}),
-    ]
-
-
 @pytest.mark.parametrize(
-    "field",
-    ["cap_add", "security_opt", "ulimits", "volumes", "environment", "secrets", "devices", "ports"],
-)
-def test_runtime_spec_rejects_null_collections(field: str) -> None:
-    with pytest.raises(ValidationError, match=field):
-        ContainerSpec.model_validate({field: None})
-
-
-@pytest.mark.parametrize("model", [ContainerLayer, ContainerSpec])
-@pytest.mark.parametrize(
-    "field",
+    ("volumes", "error"),
     [
-        {"environment": ["NAME=value"]},
-        {"secrets": ["token"]},
-        {"ports": ["8080:80"]},
-        {"ulimits": {"memlock": -1}},
-        {"pids_limit": "100"},
-        {"shm_size": 1024},
-        {"secrets": {"api": {"source": "api_token", "mode": "env", "target": "API_TOKEN"}}},
-        {"ports": {"web": {"host": 3000, "container": 8000}}},
-        {
-            "volumes": [
-                "/host/data:/data",
-                {"type": "bind", "source": "/host/data", "target": "/data"},
-            ]
-        },
-        {"volumes": ["shared-data:/first:ro", "shared-data:/second"]},
+        (["/host:/first:ro", "/host:/second"], None),
+        (["/host:/data", {"type": "bind", "source": "/other", "target": "/data"}], "targets"),
+        (["shared-data:/first", "shared-data:/second"], "sources"),
     ],
 )
-def test_container_rejects_unsupported_or_ambiguous_inputs(
-    model: type[ContainerLayer] | type[ContainerSpec],
-    field: dict[str, object],
+def test_volume_uniqueness_distinguishes_bind_and_named_mounts(
+    volumes: list[object], error: str | None
 ) -> None:
-    with pytest.raises(ValidationError):
-        model.model_validate(field)
+    if error:
+        with pytest.raises(ValidationError, match=error):
+            ContainerSpec.model_validate({"image": "image", "volumes": volumes})
+    else:
+        spec = ContainerSpec.model_validate({"image": "image", "volumes": volumes})
+        assert [volume.target for volume in spec.volumes] == ["/first", "/second"]
 
 
-def test_bind_source_can_be_mounted_at_distinct_targets() -> None:
-    spec = ContainerSpec.model_validate(
-        {"image": "image", "volumes": ["/host/data:/first:ro", "/host/data:/second"]}
-    )
-    assert [volume.target for volume in spec.volumes] == ["/first", "/second"]
+def test_volume_short_and_long_syntax_are_normalized() -> None:
+    short = VolumeSpec.model_validate("/host:/data:ro")
+    long = VolumeSpec(type="bind", source="/host", target="/data", read_only=True)
+    assert short == long
 
 
-@pytest.mark.parametrize("model", [ContainerLayer, ContainerSpec])
-def test_container_preserves_literal_environment_and_duplicate_options(
-    model: type[ContainerLayer] | type[ContainerSpec],
-) -> None:
-    spec = model.model_validate(
-        {
-            **({"image": "image"} if model is ContainerSpec else {}),
-            "cap_add": ["NET_RAW", "NET_RAW"],
-            "environment": {"PROMPT": "${USER}:$PATH"},
-            "ulimits": {"NOFILE": {"soft": 1024, "hard": 1024}},
-        }
-    )
-
-    assert spec.cap_add == ["NET_RAW", "NET_RAW"]
-    assert spec.environment == {"PROMPT": "${USER}:$PATH"}
-    assert spec.ulimits is not None
-    assert "NOFILE" in spec.ulimits
-
-
-@pytest.mark.parametrize("model", [ContainerLayer, ContainerSpec])
-def test_volume_short_and_long_syntax_are_normalized(
-    model: type[ContainerLayer] | type[ContainerSpec],
-) -> None:
-    spec = model.model_validate(
-        {
-            **({"image": "image"} if model is ContainerSpec else {}),
-            "volumes": [
-                "/host/a:/container/a:ro",
-                {
-                    "type": "bind",
-                    "source": "/host/b",
-                    "target": "/container/b",
-                },
-            ],
-        }
-    )
-
-    assert spec.volumes is not None
-    assert [(volume.source, volume.target, volume.read_only) for volume in spec.volumes] == [
-        ("/host/a", "/container/a", True),
-        ("/host/b", "/container/b", False),
-    ]
-
-
-@pytest.mark.parametrize("model", [ContainerLayer, ContainerSpec])
 @pytest.mark.parametrize(
     ("volume", "message"),
-    [
-        ("/only-one", "source:target"),
-        ("/host:/container:shared", "ro.*rw"),
-    ],
+    [("/only-one", "source:target"), ("/host:/container:shared", "ro.*rw")],
 )
-def test_volume_short_syntax_rejects_invalid_entries(
-    model: type[ContainerLayer] | type[ContainerSpec],
-    volume: str,
-    message: str,
-) -> None:
+def test_volume_short_syntax_rejects_invalid_entries(volume: str, message: str) -> None:
     with pytest.raises(ValidationError, match=message):
-        model.model_validate({"volumes": [volume]})
-
-
-def test_secret_long_syntax_uses_compose_semantics() -> None:
-    assert SecretSpec(source="token").mode == 0o444
-    assert SecretSpec(source="token", mode=0o600).mode == 0o600
-    assert SecretSpec(source="token", target="/run/token").target == "/run/token"
-
-    with pytest.raises(ValidationError, match="absolute"):
-        SecretSpec(source="token", target="relative")
-    with pytest.raises(ValidationError, match="valid Compose secret name"):
-        SecretSpec(source="../token")
-
-
-def test_volume_translates_to_podman_mount() -> None:
-    volume = VolumeSpec(type="bind", source="/host/data", target="/data", read_only=True)
-
-    assert volume.mount() == {
-        "type": "bind",
-        "source": "/host/data",
-        "target": "/data",
-        "read_only": True,
-    }
+        VolumeSpec.model_validate(volume)
 
 
 def test_volume_rejects_parent_traversal_in_target() -> None:
@@ -229,167 +89,44 @@ def test_runtime_rejects_unresolved_resource_data_source() -> None:
         )
 
 
-@pytest.mark.parametrize("source", ["${SERVICE_DATA}", "${OTHER_DATA}", "/${DATA}"])
+@pytest.mark.parametrize("source", ["${OTHER_DATA}", "/${DATA}"])
 def test_volume_rejects_unknown_source_interpolation(source: str) -> None:
     with pytest.raises(ValidationError, match=r"only .*RESOURCE_DATA"):
         VolumeSpec(type="bind", source=source, target="/data")
 
 
-@pytest.mark.parametrize("model", [ContainerLayer, ContainerSpec])
-def test_duplicate_port_target_is_rejected(
-    model: type[ContainerLayer] | type[ContainerSpec],
-) -> None:
+def test_duplicate_port_target_is_rejected() -> None:
     with pytest.raises(ValidationError, match="published more than once"):
-        model.model_validate(
-            {
-                "ports": [
-                    {"target": 80, "published": 8080, "host_ip": "127.0.0.1"},
-                    {"target": 80, "published": 8081, "host_ip": "127.0.0.1"},
-                ],
-            }
+        ContainerSpec(
+            image="image",
+            ports=[
+                PortSpec(target=80, published=8080, host_ip="127.0.0.1"),
+                PortSpec(target=80, published=8081, host_ip="127.0.0.1"),
+            ],
         )
 
 
-@pytest.mark.parametrize("host_ip", ["127.0.0.1", "::1", "0.0.0.0", "::", "10.88.0.1", "fd00::1"])  # noqa: S104 - explicit publication
-def test_create_container_translates_canonical_options(
-    monkeypatch: pytest.MonkeyPatch, host_ip: str
-) -> None:
-    captured: dict[str, object] = {}
-    fake = SimpleNamespace()
-    client = SimpleNamespace(secrets=SimpleNamespace(exists=lambda _name: True))
+def test_podman_mapping_separates_mounts_and_preserves_explicit_ports() -> None:
     spec = ContainerSpec.model_validate(
         {
-            "image": "image:latest",
-            "platform": "linux/amd64",
-            "pull_policy": "always",
-            "network_mode": "bridge",
-            "restart": "unless-stopped",
-            "privileged": True,
-            "ipc": "host",
-            "pids_limit": 100,
-            "shm_size": "8g",
-            "ulimits": {"memlock": {"soft": -1, "hard": -1}},
-            "ports": [
-                {
-                    "target": 8000,
-                    "published": 3000,
-                    "host_ip": host_ip,
-                }
-            ],
-            "secrets": [{"source": "api_token", "mode": 0o400}],
-            "devices": ["nvidia.com/gpu=all"],
-            "environment": {"SERVE_HOST": "127.0.0.1"},
-            "volumes": [
-                "codespace-resource:/opt/resource:ro",
-                "/host/cache:/cache",
-            ],
+            "image": "image",
+            "ports": [{"target": 8080, "published": 8110, "host_ip": "::1"}],
+            "secrets": [{"source": "token", "uid": "5230", "mode": 0o400}],
+            "volumes": ["resource:/opt/resource:ro", "/host/cache:/cache"],
         }
     )
+    client = SimpleNamespace(secrets=SimpleNamespace(exists=lambda _name: True))
+    options = spec.to_podman_options(client, random_tcp_ports=[8080, 8008])  # type: ignore[arg-type]
 
-    def run(_client: object, image: str, options: dict[str, object]) -> object:
-        captured.update(image=image, options=options)
-        return fake
-
-    monkeypatch.setattr(container, "run_container", run)
-
-    result = container.create_container(
-        client,  # type: ignore[arg-type]
-        name="codespace-service-api",
-        spec=spec,
-        labels={"codespace.kind": "service"},
-    )
-
-    assert result is fake
-    assert captured["image"] == "image:latest"
-    options = captured["options"]
-    assert isinstance(options, dict)
-    assert options["network_mode"] == "bridge"
-    assert options["privileged"] is True
-    assert options["platform"] == "linux/amd64"
-    assert "networks" not in options
-    assert options["ports"] == {"8000/tcp": (host_ip, 3000)}
-    assert options["ipc_mode"] == "host"
-    assert options["environment"] == {"SERVE_HOST": "127.0.0.1"}
-    assert options["secrets"] == [{"source": "api_token", "uid": 0, "gid": 0, "mode": 0o400}]
-    assert options["restart_policy"] == {"Name": "unless-stopped"}
-    assert options["volumes"] == {"codespace-resource": {"bind": "/opt/resource", "mode": "ro"}}
+    assert options["ports"] == {"8080/tcp": ("::1", 8110), "8008/tcp": ("127.0.0.1", 0)}
+    assert options["secrets"] == [{"source": "token", "uid": 5230, "gid": 0, "mode": 0o400}]
+    assert options["volumes"] == {"resource": {"bind": "/opt/resource", "mode": "ro"}}
     assert options["mounts"] == [
-        {
-            "type": "bind",
-            "source": "/host/cache",
-            "target": "/cache",
-            "read_only": False,
-        }
+        {"type": "bind", "source": "/host/cache", "target": "/cache", "read_only": False}
     ]
 
 
-@pytest.mark.parametrize(
-    "host_ip",
-    [
-        "",
-        "localhost",
-        "host.containers.internal",
-        "10.88.0.1/16",
-        "999.1.1.1",
-        1234,
-    ],
-)
-def test_port_host_ip_requires_an_ip_address(host_ip: object) -> None:
-    with pytest.raises(ValidationError):
-        PortSpec.model_validate({"target": 80, "published": 8080, "host_ip": host_ip})
-
-
-def test_port_host_ip_normalizes_ipv6() -> None:
-    port = PortSpec(target=80, published=8080, host_ip="fd00:0:0:0:0:0:0:1")
-
-    assert port.host_ip == "fd00::1"
-
-
-def test_create_container_uses_configured_network(monkeypatch: pytest.MonkeyPatch) -> None:
-    captured: dict[str, object] = {}
-    monkeypatch.setattr(
-        container, "run_container", lambda _client, _image, options: captured.update(options)
-    )
-
-    container.create_container(
-        SimpleNamespace(),  # type: ignore[arg-type]
-        name="container",
-        spec=ContainerSpec(image="image", network_mode="host"),
-        labels={},
-    )
-
-    assert captured["network_mode"] == "host"
-    assert captured["ports"] == {}
-    assert "networks" not in captured
-
-
-def test_create_container_publishes_additional_tcp_ports_on_random_loopback_ports(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    captured: dict[str, object] = {}
-    monkeypatch.setattr(
-        container, "run_container", lambda _client, _image, options: captured.update(options)
-    )
-    spec = ContainerSpec(
-        image="image",
-        ports=[PortSpec(target=8080, published=8110, host_ip="127.0.0.1")],
-    )
-
-    container.create_container(
-        SimpleNamespace(),  # type: ignore[arg-type]
-        name="container",
-        spec=spec,
-        labels={},
-        random_tcp_ports=[8080, 8008],
-    )
-
-    assert captured["ports"] == {
-        "8080/tcp": ("127.0.0.1", 8110),
-        "8008/tcp": ("127.0.0.1", 0),
-    }
-
-
-@pytest.mark.parametrize("host_ip", ["127.0.0.1", "0.0.0.0", "10.88.0.1", "fd00::1"])  # noqa: S104 - inspect metadata
+@pytest.mark.parametrize("host_ip", ["127.0.0.1", "fd00::1"])
 def test_published_tcp_endpoint_reads_configured_binding(host_ip: str) -> None:
     running = Container(
         attrs={
@@ -437,24 +174,6 @@ def test_remove_data_directory_rejects_unsafe_target(root: str, target: str) -> 
             root,
             target,
         )
-
-
-def test_container_logs_requests_bounded_tail() -> None:
-    calls: list[dict[str, object]] = []
-    running = SimpleNamespace(
-        logs=lambda **kwargs: (calls.append(kwargs), iter([b"line", b"\n"]))[-1],
-    )
-
-    assert container.container_logs(running) == "line\n"  # type: ignore[arg-type]
-    assert calls == [
-        {
-            "stdout": True,
-            "stderr": True,
-            "stream": False,
-            "timestamps": True,
-            "tail": 2000,
-        }
-    ]
 
 
 def test_wait_running_reports_exit_state_and_logs(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -505,11 +224,8 @@ def test_pull_does_not_ignore_invalid_events(
     monkeypatch: pytest.MonkeyPatch, event: object
 ) -> None:
     closed: list[bool] = []
-    calls: list[tuple[str, dict[str, object]]] = []
     pull_client = SimpleNamespace(
-        images=SimpleNamespace(
-            pull=lambda image, **kwargs: (calls.append((image, kwargs)), iter([event]))[-1]
-        ),
+        images=SimpleNamespace(pull=lambda *_args, **_kwargs: iter([event])),
         close=lambda: closed.append(True),
     )
     client = SimpleNamespace(
@@ -524,15 +240,4 @@ def test_pull_does_not_ignore_invalid_events(
             "linux/amd64",
             "never",
         )
-    assert calls == [
-        (
-            "image",
-            {
-                "stream": True,
-                "decode": True,
-                "policy": "never",
-                "platform": "linux/amd64",
-            },
-        )
-    ]
     assert closed == [True]

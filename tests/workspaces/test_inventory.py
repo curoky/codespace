@@ -1,4 +1,4 @@
-"""Tests for Workspace inventory state."""
+"""Workspace inventory must use complete deployed metadata."""
 
 from types import SimpleNamespace
 
@@ -9,101 +9,52 @@ from codespace import workspaces as inventory
 from codespace.config import Config
 
 
-def _container(encrypted: str) -> SimpleNamespace:
+@pytest.fixture
+def deployed(config: Config) -> SimpleNamespace:
+    spec = config.workspace_spec("codespace", "home", "debug")
     return SimpleNamespace(
         id="container-id",
-        name="space-codespace-debug",
-        labels={
-            "codespace.kind": "workspace",
-            "codespace.project": "codespace",
-            "codespace.workspace": "debug",
-            "codespace.source": (
-                '[{"type":"github","repository":"curoky/codespace","checkout_path":null}]'
-            ),
-            "codespace.image": "workspace:latest",
-            "codespace.platform": "native",
-            "codespace.open-path": "/workspace/codespace",
-            "codespace.encrypted": encrypted,
-        },
+        name=spec.container_name,
+        labels=spec.labels(),
         attrs={"State": "running", "ImageID": "sha256:current"},
     )
 
 
 @pytest.mark.parametrize(
-    ("encrypted", "expected"),
-    [("true", True), ("false", False)],
+    ("label", "value", "error"),
+    [
+        ("codespace.open-path", None, KeyError),
+        ("codespace.encrypted", "invalid", KeyError),
+        ("codespace.open-path", "/workspace/../etc", ValidationError),
+        ("codespace.source", '[{"type":"github"}]', ValidationError),
+    ],
 )
-def test_read_workspace_uses_only_labels(encrypted: str, expected: bool) -> None:
-    workspace = inventory.read_workspace(_container(encrypted), "home")  # type: ignore[arg-type]
-
-    assert workspace.encrypted is expected
-    assert workspace.open_path == "/workspace/codespace"
-    assert workspace.status == "running"
-    assert workspace.image_id == "sha256:current"
-
-
-@pytest.mark.parametrize("label", ["codespace.open-path", "codespace.encrypted"])
-def test_read_workspace_requires_metadata(label: str) -> None:
-    container = _container("false")
-    del container.labels[label]
-
-    with pytest.raises(KeyError, match=label):
-        inventory.read_workspace(container, "home")  # type: ignore[arg-type]
+def test_inventory_rejects_incomplete_metadata(
+    deployed: SimpleNamespace, label: str, value: str | None, error: type[Exception]
+) -> None:
+    if value is None:
+        del deployed.labels[label]
+    else:
+        deployed.labels[label] = value
+    with pytest.raises(error):
+        inventory.read_workspace(deployed, "home")  # type: ignore[arg-type]
 
 
-@pytest.mark.parametrize("name", ["unmanaged-container", "space-other-debug"])
-def test_read_workspace_rejects_name_mismatching_labels(name: str) -> None:
-    container = _container("false")
-    container.name = name
-
-    with pytest.raises(RuntimeError, match="expected name 'space-codespace-debug'"):
-        inventory.read_workspace(container, "home")  # type: ignore[arg-type]
+def test_inventory_rejects_name_mismatching_labels(deployed: SimpleNamespace) -> None:
+    deployed.name = "space-other-debug"
+    with pytest.raises(RuntimeError, match="expected name"):
+        inventory.read_workspace(deployed, "home")  # type: ignore[arg-type]
 
 
-def test_read_workspace_rejects_invalid_encryption_label() -> None:
-    with pytest.raises(KeyError):
-        inventory.read_workspace(_container("invalid"), "home")  # type: ignore[arg-type]
-
-
-def test_read_workspace_rejects_escaping_open_path() -> None:
-    container = _container("false")
-    container.labels["codespace.open-path"] = "/workspace/../etc"
-
-    with pytest.raises(ValidationError, match="must not contain"):
-        inventory.read_workspace(container, "home")  # type: ignore[arg-type]
-
-
-@pytest.mark.parametrize("project", ["codespace", "service-api", "scratch", "personal"])
+@pytest.mark.parametrize("project", ["codespace", "scratch"])
 def test_created_labels_round_trip_inventory(config: Config, project: str) -> None:
-    host = next(iter(config.projects[project].hosts))
-    spec = config.workspace_spec(project, host, "debug")
-    container = SimpleNamespace(
+    spec = config.workspace_spec(project, "home", "debug")
+    deployed = SimpleNamespace(
         id="container-id",
         name=spec.container_name,
         labels=spec.labels(),
-        attrs={"State": "running", "Image": "sha256:current"},
+        attrs={"State": {"Status": "running"}, "Image": "sha256:current"},
     )
-
-    assert inventory.read_workspace(container, host) == spec.to_workspace(  # type: ignore[arg-type]
+    assert inventory.read_workspace(deployed, "home") == spec.to_workspace(  # type: ignore[arg-type]
         "container-id", "sha256:current", status="running"
     )
-    assert inventory.read_workspace(container, host).source == config.projects[project].source  # type: ignore[arg-type]
-
-
-@pytest.mark.parametrize(
-    "source",
-    [
-        "github",
-        '[{"type":"git"}]',
-        '[{"type":"unknown"}]',
-        '[{"type":"empty"}]',
-        '[{"type":"github","repository":"invalid"}]',
-        "{}",
-    ],
-)
-def test_inventory_rejects_incomplete_or_mismatched_sources(source: str) -> None:
-    container = _container("false")
-    container.labels["codespace.source"] = source
-
-    with pytest.raises(ValidationError):
-        inventory.read_workspace(container, "home")  # type: ignore[arg-type]

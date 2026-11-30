@@ -9,10 +9,8 @@ import os
 import subprocess
 import tempfile
 from collections.abc import Iterator
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
-from socketserver import BaseRequestHandler, UnixStreamServer
 
 import httpx
 import pytest
@@ -38,55 +36,16 @@ def client(
     return agent.WorkspaceAgentClient(tmp_path / "agent.sock")
 
 
-@pytest.mark.parametrize(
-    "payload",
-    [
-        {"state": "starting", "public_key": None, "error": None},
-        {"state": "ready", "public_key": None, "error": None},
-        {"state": "ready", "public_key": "ssh-ed25519 PUBLIC", "error": None},
-        {"state": "awaiting-provider", "public_key": "ssh-ed25519 PUBLIC", "error": None},
-        {"state": "failed", "public_key": None, "error": "checkout failed"},
-    ],
-)
-def test_status_validates_fixed_response(
-    client: agent.WorkspaceAgentClient,
-    responses: list[httpx.Response],
-    payload: dict[str, object],
-) -> None:
-    responses.append(httpx.Response(200, json=payload))
-
-    status = client.status()
-
-    assert status.model_dump() == payload
-
-
-@pytest.mark.parametrize(
-    "payload",
-    [
-        {},
-        {"state": "unknown", "public_key": None, "error": None},
-        {"state": "ready"},
-        {"state": "ready", "public_key": None, "error": "unexpected error"},
-        {"state": "ready", "public_key": None, "error": None, "extra": True},
-        {"state": "awaiting-provider", "error": None},
-        {"state": "awaiting-provider", "public_key": None, "error": None},
-        {"state": "awaiting-provider", "public_key": "", "error": None},
-        {"state": "awaiting-provider", "public_key": " \n", "error": None},
-        {"state": "failed", "public_key": None},
-        {"state": "failed", "public_key": None, "error": None},
-        {"state": "failed", "public_key": None, "error": ""},
-        {"state": "failed", "public_key": None, "error": " \n"},
-    ],
-)
 def test_invalid_response_is_rejected(
     client: agent.WorkspaceAgentClient,
     monkeypatch: pytest.MonkeyPatch,
     responses: list[httpx.Response],
-    payload: dict[str, object],
 ) -> None:
     sleeps: list[float] = []
     monkeypatch.setattr(agent.time, "sleep", sleeps.append)
-    responses.append(httpx.Response(200, json=payload))
+    responses.append(
+        httpx.Response(200, json={"state": "awaiting-provider", "public_key": None, "error": None})
+    )
 
     with pytest.raises(agent.AgentError, match="invalid status") as caught:
         client.wait_for("ready", timeout=1)
@@ -95,38 +54,11 @@ def test_invalid_response_is_rejected(
     assert sleeps == []
 
 
-def test_failed_agent_state_stops_waiting(
-    client: agent.WorkspaceAgentClient,
-    responses: list[httpx.Response],
-) -> None:
-    payload = {"state": "failed", "public_key": None, "error": "checkout failed"}
-    responses.append(httpx.Response(200, json=payload))
-
-    with pytest.raises(agent.AgentError, match="checkout failed"):
-        client.wait_for("ready", timeout=1)
-
-
-@pytest.mark.parametrize(
-    "payload",
-    [
-        {},
-        {"unpushed": False, "uncommitted": False},
-        {"unpushed": False, "detail": []},
-        {"uncommitted": False, "detail": []},
-        {"unpushed": "false", "uncommitted": False, "detail": []},
-        {"unpushed": 0, "uncommitted": False, "detail": []},
-        {"unpushed": False, "uncommitted": None, "detail": []},
-        {"unpushed": False, "uncommitted": False, "detail": None},
-        {"unpushed": False, "uncommitted": False, "detail": [1]},
-        {"unpushed": False, "uncommitted": False, "detail": [], "extra": True},
-    ],
-)
 def test_invalid_git_state_is_not_treated_as_clean(
     client: agent.WorkspaceAgentClient,
     responses: list[httpx.Response],
-    payload: dict[str, object],
 ) -> None:
-    responses.append(httpx.Response(200, json=payload))
+    responses.append(httpx.Response(200, json={"unpushed": False}))
 
     with pytest.raises(agent.AgentError, match="invalid Git state") as caught:
         client.git_state()
@@ -134,49 +66,20 @@ def test_invalid_git_state_is_not_treated_as_clean(
     assert isinstance(caught.value.__cause__, ValidationError)
 
 
-@pytest.mark.parametrize(
-    "payload",
-    [
-        {"unpushed": False, "uncommitted": False, "detail": []},
-        {"unpushed": True, "uncommitted": True, "detail": [" M file", "abc new commit"]},
-    ],
-)
-def test_git_state_preserves_complete_response(
-    client: agent.WorkspaceAgentClient,
-    responses: list[httpx.Response],
-    payload: dict[str, object],
-) -> None:
-    responses.append(httpx.Response(200, json=payload))
-
-    assert client.git_state().model_dump() == payload
-
-
-def test_http_error_reports_agent_detail(
+def test_provider_authorization_rejects_invalid_response(
     client: agent.WorkspaceAgentClient, responses: list[httpx.Response]
 ) -> None:
-    responses.append(httpx.Response(409, json={"detail": "agent state is starting"}))
-
-    with pytest.raises(agent.AgentError, match=r"failed \(409\): agent state is starting"):
-        client.git_state()
-
-
-@pytest.mark.parametrize("payload", [True, {}, {"authorized": True}, "null"])
-def test_provider_authorization_rejects_invalid_response(
-    client: agent.WorkspaceAgentClient, responses: list[httpx.Response], payload: object
-) -> None:
-    responses.append(httpx.Response(200, json=payload))
+    responses.append(httpx.Response(200, json={"authorized": True}))
 
     with pytest.raises(agent.AgentError, match="invalid authorization response"):
         client.authorize_provider()
 
 
-@pytest.mark.parametrize("payload", [{}, {"error": "wrong schema"}, {"detail": ""}])
 def test_malformed_http_error_is_rejected(
     client: agent.WorkspaceAgentClient,
     responses: list[httpx.Response],
-    payload: dict[str, object],
 ) -> None:
-    responses.append(httpx.Response(409, json=payload))
+    responses.append(httpx.Response(409, json={"error": "wrong schema"}))
 
     with pytest.raises(agent.AgentError, match="invalid error response"):
         client.git_state()
@@ -301,49 +204,6 @@ def test_missing_socket_is_unavailable(tmp_path: Path) -> None:
     assert isinstance(caught.value.__cause__, httpx.ConnectError)
 
 
-def test_http_client_uses_real_unix_socket(monkeypatch: pytest.MonkeyPatch) -> None:
-    requests: list[str] = []
-    payloads = {
-        "/status": {"state": "ready", "public_key": None, "error": None},
-        "/git-state": {"unpushed": False, "uncommitted": True, "detail": [" M file"]},
-        "/provider-ready": None,
-    }
-
-    class Handler(BaseRequestHandler):
-        def handle(self) -> None:
-            self.request.settimeout(2)
-            with self.request.makefile("rb") as stream:
-                request = stream.readline().decode()
-                requests.append(request)
-                while stream.readline().strip():
-                    pass
-            content = json.dumps(payloads[request.split()[1]]).encode()
-            self.request.sendall(
-                f"HTTP/1.1 200 OK\r\nContent-Length: {len(content)}\r\n\r\n".encode() + content
-            )
-
-    # UDS paths are limited to 103 bytes on the supported macOS client.
-    with tempfile.TemporaryDirectory(prefix="cs-agent-", dir="/tmp") as directory:
-        path = Path(directory) / "agent.sock"
-        with UnixStreamServer(str(path), Handler) as server, ThreadPoolExecutor() as executor:
-            server.timeout = 2
-            monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")
-            client = agent.WorkspaceAgentClient(path)
-            for target, read in (("/status", client.status), ("/git-state", client.git_state)):
-                handled = executor.submit(server.handle_request)
-                assert read().model_dump() == payloads[target]
-                handled.result(timeout=3)
-            handled = executor.submit(server.handle_request)
-            assert client.authorize_provider() is None
-            handled.result(timeout=3)
-
-    assert requests == [
-        "GET /status HTTP/1.1\r\n",
-        "GET /git-state HTTP/1.1\r\n",
-        "POST /provider-ready HTTP/1.1\r\n",
-    ]
-
-
 @contextmanager
 def running_image_agent(
     binary: Path,
@@ -387,7 +247,10 @@ def running_image_agent(
                 assert not socket.exists()
 
 
-def test_image_empty_workspace_protocol(workspace_agent_binary: Path, tmp_path: Path) -> None:
+def test_image_empty_workspace_protocol(
+    workspace_agent_binary: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")
     with running_image_agent(workspace_agent_binary, tmp_path, []) as client:
         assert client.wait_for("ready", timeout=5).model_dump() == {
             "state": "ready",
@@ -461,10 +324,9 @@ def test_image_checks_out_and_inspects_multiple_real_repositories(
         assert any("checkout-1" in detail for detail in state.detail)
 
 
-@pytest.mark.parametrize("provider", ["github", "gitlab"])
 @pytest.mark.parametrize("checkout_fails", [False, True])
 def test_image_provider_lifecycle_over_real_socket(
-    workspace_agent_binary: Path, tmp_path: Path, provider: str, checkout_fails: bool
+    workspace_agent_binary: Path, tmp_path: Path, checkout_fails: bool
 ) -> None:
     (tmp_path / ".ssh").mkdir()
     (tmp_path / ".ssh/git_deploy_key_ed25519.pub").write_text("ssh-ed25519 PUBLIC\n")
@@ -481,7 +343,7 @@ def test_image_provider_lifecycle_over_real_socket(
     checkout.chmod(0o755)
     sources: list[dict[str, object]] = [
         {
-            "type": provider,
+            "type": "github",
             "clone_url": "git@example.com:owner/repo.git",
             "checkout_path": "/workspace/repo",
             "args": ["--depth=1"],

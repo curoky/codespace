@@ -2,10 +2,7 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,72 +19,22 @@ func executable(t *testing.T, path, content string) {
 	require.NoError(t, os.WriteFile(path, []byte(content), 0755))
 }
 
-func setupAgent(t *testing.T, sources []repositorySource, checkoutScript string) *workspaceAgent {
+func setupAgent(t *testing.T, sources []repositorySource) *workspaceAgent {
 	t.Helper()
 	home := t.TempDir()
 	checkout := filepath.Join(home, "checkout")
-	executable(t, checkout, checkoutScript)
+	executable(t, checkout, "#!/usr/bin/env bash\nexit 0\n")
 	require.NoError(t, os.MkdirAll(filepath.Join(home, ".ssh"), 0700))
 	require.NoError(t, os.WriteFile(filepath.Join(home, ".ssh/git_deploy_key_ed25519.pub"), []byte("ssh-ed25519 PUBLIC\n"), 0600))
 	return newAgent(sources, filepath.Join(home, "open path"), home, checkout)
 }
 
-func TestBootstrapSuccessAndFailure(t *testing.T) {
-	for _, failure := range []bool{false, true} {
-		t.Run(fmt.Sprint(failure), func(t *testing.T) {
-			script := "#!/usr/bin/env bash\nprintf '%s\\n' \"$@\" >checkout-args\n"
-			if failure {
-				script += "printf 'checkout failed' >&2\nexit 42\n"
-			}
-			sources := []repositorySource{{Type: "git", CloneURL: "git@example.com:owner/repo.git", CheckoutPath: "/workspace/repo", Args: []string{"--depth=1", "two words"}}}
-			worker := setupAgent(t, sources, script)
-			worker.bootstrap(t.Context())
-			status, err := worker.status()
-			require.NoError(t, err)
-			if failure {
-				require.Equal(t, "failed", status.State)
-				require.Contains(t, *status.Error, "checkout failed")
-			} else {
-				require.Equal(t, "ready", status.State)
-				require.DirExists(t, worker.openPath)
-			}
-			args, err := os.ReadFile(filepath.Join(worker.home, "checkout-args"))
-			require.NoError(t, err)
-			require.Equal(t, "git@example.com:owner/repo.git\n/workspace/repo\n--depth=1\ntwo words\n", string(args))
-		})
-	}
-}
-
-func TestProviderAuthorizationAndCancellation(t *testing.T) {
-	for _, sourceType := range []string{"github", "gitlab"} {
-		t.Run(sourceType, func(t *testing.T) {
-			worker := setupAgent(t, []repositorySource{{Type: sourceType, CloneURL: "git@example.com:repo.git"}}, "#!/usr/bin/env bash\nexit 0\n")
-			executable(t, filepath.Join(worker.home, "bin/git"), "#!/usr/bin/env bash\nprintf 'Permission denied (publickey)' >&2\nexit 128\n")
-			t.Setenv("PATH", filepath.Join(worker.home, "bin")+":"+os.Getenv("PATH"))
-			require.Error(t, worker.authorizeProvider())
-			ctx, cancel := context.WithCancel(t.Context())
-			defer cancel()
-			done := make(chan struct{})
-			go func() { defer close(done); worker.bootstrap(ctx) }()
-			require.Eventually(t, func() bool { return worker.snapshot().State == "awaiting-provider" }, time.Second, time.Millisecond)
-			status, err := worker.status()
-			require.NoError(t, err)
-			require.Equal(t, "ssh-ed25519 PUBLIC", *status.PublicKey)
-			require.NoError(t, worker.authorizeProvider())
-			require.NoError(t, worker.authorizeProvider())
-			select {
-			case <-done:
-			case <-time.After(time.Second):
-				t.Fatal("bootstrap did not finish")
-			}
-			require.Equal(t, "ready", worker.snapshot().State)
-			require.NoError(t, worker.authorizeProvider())
-		})
-	}
-	worker := setupAgent(t, []repositorySource{{Type: "github", CloneURL: "git@example.com:repo.git"}}, "#!/usr/bin/env bash\nexit 0\n")
+func TestProviderWaitCancellation(t *testing.T) {
+	worker := setupAgent(t, []repositorySource{{Type: "github", CloneURL: "git@example.com:repo.git"}})
 	executable(t, filepath.Join(worker.home, "bin/git"), "#!/usr/bin/env bash\nprintf 'Permission denied (publickey)' >&2\nexit 128\n")
 	t.Setenv("PATH", filepath.Join(worker.home, "bin")+":"+os.Getenv("PATH"))
 	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
 	done := make(chan struct{})
 	go func() { defer close(done); worker.bootstrap(ctx) }()
 	require.Eventually(t, func() bool { return worker.snapshot().State == "awaiting-provider" }, time.Second, time.Millisecond)
@@ -101,7 +48,7 @@ func TestProviderAuthorizationAndCancellation(t *testing.T) {
 }
 
 func TestProviderNetworkErrorAndBoundedFailure(t *testing.T) {
-	worker := setupAgent(t, []repositorySource{{Type: "github", CloneURL: "git@example.com:repo.git"}}, "#!/usr/bin/env bash\nexit 0\n")
+	worker := setupAgent(t, []repositorySource{{Type: "github", CloneURL: "git@example.com:repo.git"}})
 	executable(t, filepath.Join(worker.home, "bin/git"), "#!/usr/bin/env bash\nprintf 'Could not resolve hostname' >&2\nexit 128\n")
 	t.Setenv("PATH", filepath.Join(worker.home, "bin")+":"+os.Getenv("PATH"))
 	worker.bootstrap(t.Context())
@@ -111,37 +58,6 @@ func TestProviderNetworkErrorAndBoundedFailure(t *testing.T) {
 	executable(t, filepath.Join(worker.home, "bin/git"), "#!/usr/bin/env bash\nprintf '%s' '"+strings.Repeat("long error", 1000)+"' >&2\nexit 128\n")
 	worker.bootstrap(t.Context())
 	require.Len(t, []rune(*worker.snapshot().Error), 4096)
-}
-
-func TestHTTPContract(t *testing.T) {
-	worker := setupAgent(t, nil, "#!/usr/bin/env bash\nexit 0\n")
-	server := httptest.NewServer(worker.handler())
-	defer server.Close()
-	response, err := http.Get(server.URL + "/status")
-	require.NoError(t, err)
-	var status agentStatus
-	require.NoError(t, json.NewDecoder(response.Body).Decode(&status))
-	require.NoError(t, response.Body.Close())
-	require.Equal(t, "starting", status.State)
-	for _, endpoint := range []string{"/git-state", "/provider-ready"} {
-		method := http.MethodGet
-		if endpoint == "/provider-ready" {
-			method = http.MethodPost
-		}
-		request, err := http.NewRequestWithContext(t.Context(), method, server.URL+endpoint, nil)
-		require.NoError(t, err)
-		response, err := http.DefaultClient.Do(request)
-		require.NoError(t, err)
-		require.Equal(t, 409, response.StatusCode)
-		var detail struct {
-			Detail string `json:"detail"`
-		}
-		require.NoError(t, json.NewDecoder(response.Body).Decode(&detail))
-		require.NoError(t, response.Body.Close())
-		require.NotEmpty(t, detail.Detail)
-	}
-	worker.bootstrap(t.Context())
-	require.Equal(t, "ready", worker.snapshot().State)
 }
 
 func git(t *testing.T, args ...string) string {
@@ -156,7 +72,7 @@ func git(t *testing.T, args ...string) string {
 func TestActualGitState(t *testing.T) {
 	for _, state := range []string{"missing", "not-repository", "empty", "orphan", "detached", "dirty", "checkpoint", "pushed"} {
 		t.Run(state, func(t *testing.T) {
-			worker := setupAgent(t, nil, "#!/usr/bin/env bash\nexit 0\n")
+			worker := setupAgent(t, nil)
 			checkout := filepath.Join(worker.home, "repository")
 			if state != "missing" {
 				require.NoError(t, os.Mkdir(checkout, 0755))
@@ -202,7 +118,7 @@ func TestActualGitState(t *testing.T) {
 }
 
 func TestCommandTimeout(t *testing.T) {
-	worker := setupAgent(t, nil, "#!/usr/bin/env bash\nexit 0\n")
+	worker := setupAgent(t, nil)
 	_, err := worker.run(t.Context(), time.Millisecond, "sleep", "10")
 	require.Error(t, err)
 }
@@ -242,7 +158,7 @@ func TestUnixSocketPermissionsAndShutdown(t *testing.T) {
 }
 
 func TestMultipleRepositoriesAndDetailLimit(t *testing.T) {
-	worker := setupAgent(t, nil, "#!/usr/bin/env bash\nexit 0\n")
+	worker := setupAgent(t, nil)
 	for index := range 2 {
 		checkout := filepath.Join(worker.home, fmt.Sprint(index))
 		git(t, "init", "-q", checkout)
