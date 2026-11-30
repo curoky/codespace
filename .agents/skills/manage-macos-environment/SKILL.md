@@ -70,7 +70,7 @@ description: 增量或全量安装并持续维护本项目的 macOS 开发环境
 `node-tools.sh` 整体重建受管 helper 与 CLI 目录。Node CLI 的 runtime binding 变化时重新
 运行该操作；仅改变 Shell PATH 不会更新已有 launcher 的 binding。
 
-`codex-llmbox.sh` 依赖已安装的 Go、Codex、GPG/jq/yq 和本机 csecret key；从仓库构建
+`codex-llmbox.sh` 依赖已安装的 Go、GPG/jq/yq 和本机 csecret key；从仓库构建
 helper，并以 csecret 覆盖本机 LLMBox profile/auth。仅显式请求 LLMBox 时执行，不属于
 默认全量安装；本机 login 后如需保留新凭据，先按 use-secrets 回存密文。
 

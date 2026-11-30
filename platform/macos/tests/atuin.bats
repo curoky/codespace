@@ -1,5 +1,9 @@
 #!/usr/bin/env bats
 
+setup_file() {
+  bats_require_minimum_version 1.5.0
+}
+
 setup() {
   TEST_ROOT="$(mktemp -d)"
   export HOME="$TEST_ROOT/home"
@@ -59,6 +63,27 @@ teardown() {
 
   [ "$status" -eq 7 ]
   [ -z "$output" ]
+  [ ! -e "$TEST_EVENTS" ]
+}
+
+@test "Atuin login validates credentials before reporting a missing executable" {
+  rm "$TEST_ROOT/bin/atuin"
+  ln -s /bin/bash "$TEST_ROOT/bin/bash"
+  ln -s /usr/bin/dirname "$TEST_ROOT/bin/dirname"
+
+  run -1 env PATH="$TEST_ROOT/bin" TEST_CREDENTIALS='username/password/' \
+    "$TEST_ROOT/platform/macos/maintenance/atuin-login.sh"
+
+  [ "$status" -eq 1 ]
+  [ "$output" = 'error: atuin_credentials must contain username/password/encryption-key' ]
+  [ ! -e "$TEST_EVENTS" ]
+
+  run -127 env PATH="$TEST_ROOT/bin" TEST_CREDENTIALS='test-user/test password/key/with slashes' \
+    "$TEST_ROOT/platform/macos/maintenance/atuin-login.sh"
+
+  [ "$status" -eq 127 ]
+  [[ "$output" == *'atuin: command not found'* ]]
+  [[ "$output" != *'test password'* && "$output" != *'key/with slashes'* ]]
   [ ! -e "$TEST_EVENTS" ]
 }
 

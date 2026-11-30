@@ -8,10 +8,6 @@ csecret="$workspace/tools/csecret/csecret.sh"
 helper_root="$HOME/.local/opt/codex-llmbox"
 codex_home="$HOME/.codex"
 
-command -v go >/dev/null
-command -v jq >/dev/null
-command -v yq >/dev/null
-command -v codex >/dev/null
 work_dir="$(mktemp -d)"
 trap 'rm -rf -- "$work_dir"' EXIT
 
