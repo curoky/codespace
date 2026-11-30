@@ -23,13 +23,13 @@ description: 增量或全量安装并持续维护本项目的 macOS 开发环境
 | Python CLI 缺失或声明变化 | `platform/macos/maintenance/python-tools.sh` |
 | Node.js runtime 缺失或声明变化 | `platform/macos/maintenance/node-runtime.sh` |
 | Node CLI 缺失或版本变化 | `platform/macos/maintenance/node-tools.sh` |
+| Codex LLMBox helper/profile 需要安装或同步 | `platform/macos/maintenance/codex-llmbox.sh` |
 | Go 缺失或版本变化 | `platform/macos/maintenance/go.sh` |
 | Rust toolchain 缺失或需要更新 | `platform/macos/maintenance/rust.sh` |
 | GNU GCC 或其用户命令链接缺失 | `platform/macos/maintenance/homebrew.sh` |
 | 用户明确要求安装或更新 LLVM SDK | `platform/macos/maintenance/llvm.sh` |
 | Java 缺失或版本变化 | `platform/macos/maintenance/java-runtime.sh` |
 | java-tool 缺失或发布产物变化 | `platform/macos/maintenance/java-tools.sh` |
-| Antigravity CLI 缺失或版本变化 | `platform/macos/maintenance/antigravity.sh` |
 | home 配置需要同步或恢复声明状态 | `platform/macos/maintenance/home-links.sh` |
 | 默认应用关联需要重置 | `platform/macos/maintenance/default-apps.sh` |
 | 需要登录 Atuin 账户 | `platform/macos/maintenance/atuin-login.sh` |
@@ -38,10 +38,12 @@ description: 增量或全量安装并持续维护本项目的 macOS 开发环境
 新增软件时先确定 ownership：
 
 - standalone CLI：修改 `platform/macos/binman.yaml`，运行 `binman.sh`。
-- Antigravity CLI：由 `platform/macos/maintenance/antigravity.sh` 声明并直接安装官方
-  macOS arm64 binary；升级时核对脚本中的官方 release manifest，同步更新版本、URL 和
-  SHA-512。首次登录单独运行 `agy`，不作为安装操作的一部分。
-- macOS formula 或 GUI application：修改 `platform/macos/Brewfile`，运行 `homebrew.sh`。
+- macOS formula 或 cask：先修改 `platform/macos/Brewfile`，新增单项用
+  `brew install --formula/--cask <已声明项>` 定向安装；完整收敛运行 `homebrew.sh`。
+- Workspace 由 Nixpkgs 安装的软件，macOS 使用 Homebrew 对应 formula/cask；Node
+  安装只用于 Node.js CLI package，不通过 npm 分发包安装原生二进制。
+- Antigravity CLI 由 Homebrew 管理，使用 `brew upgrade --cask antigravity-cli` 更新；
+  首次登录单独运行 `agy`，不作为安装操作的一部分。
 - 可移植 Python CLI：修改 `platform/macos/maintenance/python-tools.sh` 与 Workspace
   `Dockerfile`，运行 `python-tools.sh`。
 - Python runtime 及其他语言的 runtime 与 CLI：修改对应 maintenance 脚本，运行该脚本。
@@ -61,11 +63,16 @@ description: 增量或全量安装并持续维护本项目的 macOS 开发环境
 - `atuin-login.sh` 依赖 `binman.sh` 提供 Atuin、GPG/jq/yq，以及 Codespace config 中的
   csecret key；显式执行账户登录，不属于默认全量维护，不输出凭据或落地明文。
 
-不要用临时 `brew install`、全局 `npm install`、全局 `pnpm add` 或手工复制文件替代这些脚本。
+不要安装未声明的 Homebrew package，也不要用全局 `npm install`、全局 `pnpm add`
+或手工复制文件替代这些脚本。
 软件声明变化时先修改对应 manifest 或脚本，再运行该操作。
 
 `node-tools.sh` 整体重建受管 helper 与 CLI 目录。Node CLI 的 runtime binding 变化时重新
 运行该操作；仅改变 Shell PATH 不会更新已有 launcher 的 binding。
+
+`codex-llmbox.sh` 依赖已安装的 Go、Codex、GPG/jq/yq 和本机 csecret key；从仓库构建
+helper，并以 csecret 覆盖本机 LLMBox profile/auth。仅显式请求 LLMBox 时执行，不属于
+默认全量安装；本机 login 后如需保留新凭据，先按 use-secrets 回存密文。
 
 ## Full Install
 
@@ -82,10 +89,9 @@ LLVM 仍需单独明确请求：
 8. `platform/macos/maintenance/rust.sh`
 9. `platform/macos/maintenance/java-runtime.sh`
 10. `platform/macos/maintenance/java-tools.sh`
-11. `platform/macos/maintenance/antigravity.sh`
-12. `platform/macos/maintenance/home-links.sh`
-13. `platform/macos/maintenance/default-apps.sh`
-14. `platform/macos/maintenance/atuin-daemon.sh`
+11. `platform/macos/maintenance/home-links.sh`
+12. `platform/macos/maintenance/default-apps.sh`
+13. `platform/macos/maintenance/atuin-daemon.sh`
 
 某一步失败时停止，不运行依赖它的后续步骤。修复后从失败的原子操作继续，不重复执行无关操作。
 
