@@ -8,8 +8,7 @@
 
 - [Dockerfile](Dockerfile) 构建时重编 s6 graph；WSL-specific 修正留在 overlay，不加共享
   source platform branch。export 不保留 OCI 启动 metadata，不能靠 image 运行证明 WSL boot。
-- [wsl.conf](rootfs/etc/wsl.conf) 指定用户 `x`/boot helper，Microsoft `/init` 保持 PID 1；
-  bundle 不启 rootless Podman，不假设控制面注入 secret/mount/environment。
+- bundle 不启 rootless Podman，不假设控制面注入 secret/mount/environment。
 - [windows](windows/) policy 不进入 Linux rootfs，build/export 不自动修改 Windows 状态；
   idle-timeout 支持缺失/失效时才显式安装 keep-alive Scheduled Task。
 

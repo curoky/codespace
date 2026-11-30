@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# 原生 ~/.paseo/config.json 拥有监听、relay、Web UI 与语音开关；不加环境覆盖遮蔽 Web UI 修改。
+# 语音默认关闭，按需启用以避免自动下载模型；配置变更按原生要求 reload/restart。
+# Codex app-server 不接受 -p；JSON 中的独立 CODEX_HOME 只链接 LLMBox profile 与 rules/skills，
+# 不继承 base config 或共享历史。HOME 不变，token helper 仍复用原凭据。
 set -euo pipefail
 
 # shellcheck source-path=SCRIPTDIR source=../../../profile.d/app.sh

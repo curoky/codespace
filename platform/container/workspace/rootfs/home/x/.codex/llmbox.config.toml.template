@@ -1,3 +1,7 @@
+# custom-job 用 csecret 替换占位符后发布为 ~/.codex/llmbox.config.toml；不手工填入真实凭据。
+# _llmbox 是 helper 扩展，Codex --strict-config 不接受。
+# X-Source 必须是网关登记 tenant；空目录或 401 tenant not found 须核对 profile/登记，不靠重新 login 修复。
+# 启动从安装密文重建 auth 并覆盖本地登录；重新 login 后须按 use-secrets 回存并同步密文。
 model = "gpt-6.1-sol"
 model_reasoning_effort = "high"
 model_provider = "llmbox"

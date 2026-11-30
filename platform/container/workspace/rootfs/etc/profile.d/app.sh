@@ -2,6 +2,11 @@
 
 # shellcheck shell=bash
 
+# Workspace/macOS 共享默认环境与 PATH，不执行启动操作；项目覆盖在加载后设置。
+# PATH 按下列顺序补齐缺失目录，重复加载保留调用方顺序；平台差异留在所属工具分组，
+# 不另建 PATH 清单或运行模式。容器专属路径只进入 Linux；XDG/TMPDIR 与目录创建由 .zshrc 拥有。
+# 非登录 Bash 继承环境或显式加载本文件，不用 BASH_ENV、wrapper 或 OCI ENV 替代。
+
 codespace_platform="$(uname -s)"
 
 # 首次加载让受管工具优先于系统工具；重复加载不重排调用方的 PATH。
