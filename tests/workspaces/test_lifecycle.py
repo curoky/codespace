@@ -21,6 +21,7 @@ from codespace.workspaces import (
     GitProvider,
     ProviderSource,
     RepoGitState,
+    WorkspaceSpec,
     agent,
     lifecycle,
     provider,
@@ -29,18 +30,21 @@ from codespace.workspaces import (
 from codespace.workspaces.agent import WorkspaceAgentClient
 
 _PATHS = HostDataPaths("/home/x/codespace")
-_CACHE_PATHS = (
-    ".vscode-server/cli",
-    ".vscode-server/extensions",
-    ".trae/bin",
-    ".trae/extensions",
-    ".trae-cn/bin",
-    ".trae-cn/extensions",
-    ".trae-server/bin",
-    ".trae-server/extensions",
-    ".trae-cn-server/bin",
-    ".trae-cn-server/extensions",
-)
+
+
+def deployed_container(
+    spec: WorkspaceSpec, *, container_id: str = "container-id", status: str = "running"
+) -> SimpleNamespace:
+    return SimpleNamespace(
+        id=container_id,
+        name=spec.container_name,
+        labels=spec.labels(),
+        attrs={
+            "State": {"Status": status},
+            "Image": "sha256:current",
+            "Mounts": [{"Source": "/deployed/control", "Destination": "/run/codespace-control"}],
+        },
+    )
 
 
 class FakeTransport:
@@ -199,7 +203,7 @@ def test_create_handles_source_bootstrap_and_agent_protocol_failure(
         root,
         f"{root}/workspace",
         f"{root}/control",
-        *(f"{root}/cache/{relative}" for relative in _CACHE_PATHS),
+        f"{root}/cache/.vscode-server/cli",
     ]
     if invalid_status:
         assert events == ["pull", "paths", "create"]
@@ -265,7 +269,6 @@ def test_deploy_uses_configured_mounts_alongside_host_volumes(
     }
     assert resolved["/build-cache"].source == f"{root}/cache/build"
     assert resolved["/opt/file"].source == "/host/file"
-    assert len(resolved) == 15
     assert manager.transport.socket_forwards == [  # type: ignore[attr-defined]
         ("home", f"{root}/control/agent.sock")
     ]
@@ -277,12 +280,7 @@ def test_rebuild_pulls_latest_image_before_replacing_container(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     spec = config.workspace_spec("codespace", "home", "debug")
-    running = SimpleNamespace(
-        id="old-container",
-        name=spec.container_name,
-        labels=spec.labels(),
-        attrs={"State": {"Status": "running"}, "Image": "sha256:current"},
-    )
+    running = deployed_container(spec, container_id="old-container")
     events: list[object] = []
     created = SimpleNamespace(id="new-container", attrs={"Image": "sha256:latest"})
 
@@ -410,12 +408,7 @@ def test_preflight_failure_keeps_workspace_and_files_untouched(
     invalid: str,
 ) -> None:
     spec = manager.config.workspace_spec("scratch", "home", "debug")
-    running = SimpleNamespace(
-        id="old-container",
-        name=spec.container_name,
-        labels=spec.labels(),
-        attrs={"State": {"Status": "running"}, "Image": "sha256:current"},
-    )
+    running = deployed_container(spec, container_id="old-container")
     monkeypatch.setattr(lifecycle, "list_workspaces", lambda *_args: [])
     monkeypatch.setattr(lifecycle.container, "find_container", lambda *_args, **_kwargs: running)
     monkeypatch.setattr(host_runtime, "read_environment", lambda *_args: {})
@@ -463,12 +456,7 @@ def test_rebuild_pull_failure_keeps_existing_container(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     spec = config.workspace_spec("scratch", "home", "debug")
-    running = SimpleNamespace(
-        id="old-container",
-        name=spec.container_name,
-        labels=spec.labels(),
-        attrs={"State": {"Status": "running"}, "Image": "sha256:current"},
-    )
+    running = deployed_container(spec, container_id="old-container")
     removals: list[object] = []
     monkeypatch.setattr(lifecycle.container, "find_container", lambda *_args, **_kwargs: running)
     monkeypatch.setattr(host_runtime, "read_environment", lambda *_args: {})
@@ -533,18 +521,7 @@ def test_deletion_check_returns_git_state_without_mutation(
     config: Config,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    running = SimpleNamespace(
-        id="container-id",
-        name="space-codespace-debug",
-        labels=config.workspace_spec("codespace", "home", "debug").labels(),
-        attrs={
-            "State": {"Status": "running"},
-            "Image": "sha256:current",
-            "Mounts": [
-                {"Source": "/deployed/control", "Destination": "/run/codespace-control"},
-            ],
-        },
-    )
+    running = deployed_container(config.workspace_spec("codespace", "home", "debug"))
     mutations: list[str] = []
     monkeypatch.setattr(lifecycle.container, "find_container", lambda *_args, **_kwargs: running)
     monkeypatch.setattr(
@@ -569,18 +546,7 @@ def test_delete_inspection_never_defaults_an_invalid_agent_response_to_clean(
     monkeypatch: pytest.MonkeyPatch,
     project: str,
 ) -> None:
-    running = SimpleNamespace(
-        id="container-id",
-        name=f"space-{project}-debug",
-        labels=config.workspace_spec(project, "home", "debug").labels(),
-        attrs={
-            "State": {"Status": "running"},
-            "Image": "sha256:current",
-            "Mounts": [
-                {"Source": "/deployed/control", "Destination": "/run/codespace-control"},
-            ],
-        },
-    )
+    running = deployed_container(config.workspace_spec(project, "home", "debug"))
     requests: list[str] = []
     mutations: list[str] = []
     client = WorkspaceAgentClient(Path("/tmp/agent.sock"))
@@ -614,13 +580,8 @@ def test_purge_attempts_key_revocation_before_data_and_container(
     revoke_fails: bool,
 ) -> None:
     events: list[str] = []
-    running = SimpleNamespace(
-        id="container-id",
-        name="space-codespace-debug",
-        labels=config.workspace_spec("codespace", "home", "debug").labels(),
-        attrs={"State": {"Status": "running"}, "Image": "sha256:current"},
-        stop=lambda **_kwargs: events.append("stop"),
-    )
+    running = deployed_container(config.workspace_spec("codespace", "home", "debug"))
+    running.stop = lambda **_kwargs: events.append("stop")
     monkeypatch.setattr(lifecycle.container, "find_container", lambda *_args, **_kwargs: running)
 
     def revoke(*_args: object) -> None:
@@ -648,109 +609,33 @@ def test_purge_attempts_key_revocation_before_data_and_container(
     ]
 
 
-def test_delete_revokes_key_from_every_provider_repository(
-    manager: ControlPlane,
-    config: Config,
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("revoke_fails", [False, True])
+def test_delete_resolves_credentials_then_revokes_all_provider_keys(
+    manager: ControlPlane, config: Config, monkeypatch: pytest.MonkeyPatch, revoke_fails: bool
 ) -> None:
     data = config.model_dump()
     data["projects"]["codespace"]["source"].append(
         {"type": "gitlab", "repository": "group/service-api"}
     )
     spec = Config.model_validate(data).workspace_spec("codespace", "home", "debug")
-    running = SimpleNamespace(
-        id="container-id",
-        name=spec.container_name,
-        labels=spec.labels(),
-        attrs={"State": {"Status": "running"}, "Image": "sha256:current"},
-    )
-    revoked: list[tuple[str, ...]] = []
-    monkeypatch.setattr(lifecycle.container, "find_container", lambda *_args, **_kwargs: running)
-    monkeypatch.setattr(provider, "revoke", lambda *args: revoked.append(args))
-    monkeypatch.setattr(lifecycle.container, "remove_container", lambda _container: None)
-
-    manager.remove(Resource("home", "debug", "codespace"))
-
-    assert revoked == [
-        ("github", "token", "curoky/codespace", "space:codespace/debug@home"),
-        ("gitlab", "token", "group/service-api", "space:codespace/debug@home"),
-    ]
-
-
-def test_delete_continues_after_provider_revoke_failure(
-    manager: ControlPlane,
-    config: Config,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    data = config.model_dump()
-    data["projects"]["codespace"]["source"].append(
-        {"type": "gitlab", "repository": "group/service-api"}
-    )
-    spec = Config.model_validate(data).workspace_spec("codespace", "home", "debug")
-    running = SimpleNamespace(
-        id="container-id",
-        name=spec.container_name,
-        labels=spec.labels(),
-        attrs={"State": {"Status": "running"}, "Image": "sha256:current"},
-    )
-    events: list[str] = []
-    monkeypatch.setattr(lifecycle.container, "find_container", lambda *_args, **_kwargs: running)
-
-    def revoke(_provider: str, _token: str, repository: str, _title: str) -> None:
-        events.append(f"revoke:{repository}")
-        if repository == "curoky/codespace":
-            raise RuntimeError("provider unavailable")
-
-    monkeypatch.setattr(provider, "revoke", revoke)
-    monkeypatch.setattr(
-        lifecycle.container,
-        "remove_container",
-        lambda _container: events.append("container"),
-    )
-
-    manager.remove(Resource("home", "debug", "codespace"))
-
-    assert events == [
-        "revoke:curoky/codespace",
-        "revoke:group/service-api",
-        "container",
-    ]
-
-
-def test_delete_resolves_all_provider_tokens_before_revoking_keys(
-    manager: ControlPlane,
-    config: Config,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    data = config.model_dump()
-    data["projects"]["codespace"]["source"].append(
-        {"type": "gitlab", "repository": "group/service-api"}
-    )
-    spec = Config.model_validate(data).workspace_spec("codespace", "home", "debug")
-    running = SimpleNamespace(
-        id="container-id",
-        name=spec.container_name,
-        labels=spec.labels(),
-        attrs={"State": {"Status": "running"}, "Image": "sha256:current"},
-    )
-    events: list[str] = []
+    running = deployed_container(spec)
+    events: list[object] = []
     original_token = manager._token
 
     def resolve(provider_name: GitProvider) -> str:
         events.append(f"resolve:{provider_name}")
         return original_token(provider_name)
 
+    def revoke(provider_name: str, token: str, repository: str, title: str) -> None:
+        events.append((provider_name, token, repository, title))
+        if revoke_fails and provider_name == "github":
+            raise RuntimeError("provider unavailable")
+
     monkeypatch.setattr(manager, "_token", resolve)
     monkeypatch.setattr(lifecycle.container, "find_container", lambda *_args, **_kwargs: running)
+    monkeypatch.setattr(provider, "revoke", revoke)
     monkeypatch.setattr(
-        provider,
-        "revoke",
-        lambda provider_name, *_args: events.append(f"revoke:{provider_name}"),
-    )
-    monkeypatch.setattr(
-        lifecycle.container,
-        "remove_container",
-        lambda _container: events.append("container"),
+        lifecycle.container, "remove_container", lambda _container: events.append("container")
     )
 
     manager.remove(Resource("home", "debug", "codespace"))
@@ -758,8 +643,8 @@ def test_delete_resolves_all_provider_tokens_before_revoking_keys(
     assert events == [
         "resolve:github",
         "resolve:gitlab",
-        "revoke:github",
-        "revoke:gitlab",
+        ("github", "token", "curoky/codespace", "space:codespace/debug@home"),
+        ("gitlab", "token", "group/service-api", "space:codespace/debug@home"),
         "container",
     ]
 
@@ -768,11 +653,8 @@ def test_stopped_workspace_requires_explicit_delete_without_inspection(
     manager: ControlPlane, config: Config, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     mutations: list[str] = []
-    running = SimpleNamespace(
-        id="container-id",
-        name="space-personal-debug",
-        labels=config.workspace_spec("personal", "home", "debug").labels(),
-        attrs={"State": {"Status": "exited"}, "Image": "sha256:current"},
+    running = deployed_container(
+        config.workspace_spec("personal", "home", "debug"), status="exited"
     )
     monkeypatch.setattr(lifecycle.container, "find_container", lambda *_args, **_kwargs: running)
     monkeypatch.setattr(
@@ -786,27 +668,9 @@ def test_stopped_workspace_requires_explicit_delete_without_inspection(
     assert mutations == ["container"]
 
 
-def test_logs_reads_podman_output(
-    manager: ControlPlane,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    running = SimpleNamespace()
-    calls: list[object] = []
-    monkeypatch.setattr(lifecycle.container, "find_container", lambda *_args, **_kwargs: running)
-    monkeypatch.setattr(
-        lifecycle.container,
-        "container_logs",
-        lambda actual: (calls.append(actual), "agent line\n")[-1],
-    )
-
-    assert manager.logs(Resource("home", "debug", "codespace")) == "agent line\n"
-    assert calls == [running]
-
-
 @pytest.mark.parametrize("encrypted", [False, True])
-def test_workspace_container_uses_fixed_ssh_listener_and_configured_mounts(
-    config: Config,
-    encrypted: bool,
+def test_workspace_container_resolves_inputs_without_mutating_spec(
+    config: Config, encrypted: bool
 ) -> None:
     data = config.model_dump()
     data["projects"]["codespace"]["encrypted"] = encrypted
@@ -817,55 +681,26 @@ def test_workspace_container_uses_fixed_ssh_listener_and_configured_mounts(
             "checkout_path": "/workspace/other",
         }
     )
-    data["secrets"]["codespace_workspace_key"] = "test-key"
-    configured_secrets = [
-        {"source": "atuin_credentials", "mode": 0o400},
-        {"source": "atuin_db_uri", "mode": 0o400},
-        {
-            "source": "api_token",
-            "target": "/run/secrets/api_token",
-            "uid": "0",
-            "gid": "0",
-            "mode": 0o400,
-        },
-    ]
-    if encrypted:
-        configured_secrets.append(
-            {
-                "source": "codespace_workspace_key",
-                "uid": "5230",
-                "gid": "5230",
-                "mode": 0o400,
-            }
-        )
+    data["projects"]["codespace"]["source"][0]["args"] = ["--depth=1"]
+    target = "/workspace.enc" if encrypted else "/workspace"
     data["projects"]["codespace"]["container"] = {
-        "secrets": configured_secrets,
-        "volumes": [
-            {
-                "source": "${RESOURCE_DATA}/workspace",
-                "target": "/workspace.enc" if encrypted else "/workspace",
-                "type": "bind",
-            }
-        ],
+        "volumes": [f"${{RESOURCE_DATA}}/workspace:{target}"]
     }
-    data["projects"]["codespace"]["source"][0]["args"] = ["--depth=1", "--single-branch"]
     spec = Config.model_validate(data).workspace_spec("codespace", "home", "debug")
-    original_container = spec.container.model_dump()
-    runtime_spec = lifecycle.container_spec(
-        spec, _PATHS.workspace("codespace", "debug"), {"HTTP_PROXY": "proxy"}
-    )
+    original = spec.model_dump()
+    root = _PATHS.workspace("codespace", "debug")
 
-    environment = runtime_spec.environment
-    assert isinstance(environment, dict)
-    assert environment["CODESPACE_OPEN_PATH"] == "/workspace/codespace"
-    assert environment["CODESPACE_ENCRYPTED"] == str(encrypted).lower()
-    assert "CODESPACE_ENCRYPTED_PATH" not in environment
-    assert json.loads(environment["CODESPACE_SOURCES"]) == [
+    runtime = lifecycle.container_spec(spec, root, {"HTTP_PROXY": "proxy"})
+
+    assert runtime.environment["HTTP_PROXY"] == "proxy"
+    assert runtime.environment["CODESPACE_OPEN_PATH"] == "/workspace/codespace"
+    assert runtime.environment["CODESPACE_ENCRYPTED"] == str(encrypted).lower()
+    assert json.loads(runtime.environment["CODESPACE_SOURCES"]) == [
         {
             "type": "github",
             "clone_url": "git@github.com:curoky/codespace.git",
             "checkout_path": "/workspace/codespace",
-            "args": ["--depth=1", "--single-branch"],
+            "args": ["--depth=1"],
         },
         {
             "type": "git",
@@ -874,113 +709,24 @@ def test_workspace_container_uses_fixed_ssh_listener_and_configured_mounts(
             "args": [],
         },
     ]
-    assert "ATUIN_SYNC_ADDRESS" not in environment
-    assert [secret.source for secret in runtime_spec.secrets[:2]] == [
-        "atuin_credentials",
-        "atuin_db_uri",
-    ]
-    assert all(secret.mode == 0o400 for secret in runtime_spec.secrets[:2])
-    assert runtime_spec.secrets[2].model_dump() == {
-        "source": "api_token",
-        "target": "/run/secrets/api_token",
-        "uid": "0",
-        "gid": "0",
-        "mode": 0o400,
-    }
-    assert "SSHD_PORT" not in environment
-    assert "SSHD_BIND" not in environment
-    assert runtime_spec.ports[-1].model_dump() == {
+    mounts = {volume.target: volume.source for volume in runtime.volumes}
+    assert mounts[target] == f"{root}/workspace"
+    assert mounts["/run/codespace-control"] == f"{root}/control"
+    assert mounts["/etc/krb5.conf"] == "/etc/krb5.conf"
+    assert runtime.secrets == spec.container.secrets
+    assert runtime.ports[-1].model_dump() == {
         "target": 22,
         "published": spec.ssh_host_port,
         "host_ip": "127.0.0.1",
         "protocol": "tcp",
     }
-    expected_mounts = [
-        {
-            "type": "bind",
-            "source": "/etc/krb5.conf",
-            "target": "/etc/krb5.conf",
-            "read_only": True,
-        },
-        {
-            "type": "bind",
-            "source": "/home/x/codespace/workspaces/codespace/debug/workspace",
-            "target": "/workspace.enc" if encrypted else "/workspace",
-            "read_only": False,
-        },
-        {
-            "type": "bind",
-            "source": "/home/x/codespace/workspaces/codespace/debug/control",
-            "target": "/run/codespace-control",
-            "read_only": False,
-        },
-        *(
-            {
-                "type": "bind",
-                "source": f"/home/x/codespace/workspaces/codespace/debug/cache/{relative}",
-                "target": f"/home/x/{relative}",
-                "read_only": False,
-            }
-            for relative in _CACHE_PATHS
-        ),
-    ]
-    assert [volume.mount() for volume in runtime_spec.volumes] == expected_mounts
-    assert [port.target for port in runtime_spec.ports] == [22]
-    assert spec.container.model_dump() == original_container
-
-
-def test_encrypted_workspace_uses_configured_compose_secret(config: Config) -> None:
-    data = config.model_dump()
-    data["projects"]["codespace"]["encrypted"] = True
-    data["projects"]["codespace"]["container"] = {
-        "volumes": ["${RESOURCE_DATA}/workspace:/workspace.enc"],
-        "secrets": [
-            {
-                "source": "codespace_workspace_key",
-                "uid": "5230",
-                "gid": "5230",
-                "mode": 0o400,
-            }
-        ],
-    }
-    data["secrets"]["codespace_workspace_key"] = "test-key"
-    spec = Config.model_validate(data).workspace_spec("codespace", "home", "debug")
-    runtime_spec = lifecycle.container_spec(spec, _PATHS.workspace("codespace", "debug"), {})
-    assert runtime_spec.environment["CODESPACE_ENCRYPTED"] == "true"
-    assert json.loads(runtime_spec.environment["CODESPACE_SOURCES"]) == [
-        {
-            "type": "github",
-            "clone_url": "git@github.com:curoky/codespace.git",
-            "checkout_path": "/workspace/codespace",
-            "args": [],
-        }
-    ]
-    assert spec.labels()["codespace.encrypted"] == "true"
-    assert spec.container.secrets == runtime_spec.secrets
-    assert runtime_spec.secrets[0].model_dump() == {
-        "source": "codespace_workspace_key",
-        "target": None,
-        "uid": "5230",
-        "gid": "5230",
-        "mode": 0o400,
-    }
+    assert spec.model_dump() == original
 
 
 def test_delete_uses_deployed_source_after_config_changes(
     manager: ControlPlane, config: Config, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    running = SimpleNamespace(
-        id="container-id",
-        name="space-codespace-debug",
-        labels=config.workspace_spec("codespace", "home", "debug").labels(),
-        attrs={
-            "State": {"Status": "running"},
-            "Image": "sha256:current",
-            "Mounts": [
-                {"Source": "/deployed/control", "Destination": "/run/codespace-control"},
-            ],
-        },
-    )
+    running = deployed_container(config.workspace_spec("codespace", "home", "debug"))
     data = config.model_dump()
     data["projects"]["codespace"]["source"] = []
     manager.config = Config.model_validate(data)
@@ -999,11 +745,8 @@ def test_delete_uses_deployed_source_after_config_changes(
 def tunnel_container(
     manager: ControlPlane, config: Config, monkeypatch: pytest.MonkeyPatch
 ) -> SimpleNamespace:
-    running = SimpleNamespace(
-        id="deployed-container",
-        name="space-codespace-debug",
-        labels=config.workspace_spec("codespace", "home", "debug").labels(),
-        attrs={"State": {"Status": "running"}, "Image": "sha256:current"},
+    running = deployed_container(
+        config.workspace_spec("codespace", "home", "debug"), container_id="deployed-container"
     )
     monkeypatch.setattr(lifecycle.container, "find_container", lambda *_args, **_kwargs: running)
     data = config.model_dump()

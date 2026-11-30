@@ -129,31 +129,24 @@ def test_load_config_rejects_non_mapping(tmp_path: Path) -> None:
         load_config(path)
 
 
-def test_source_union_and_default_paths(config: Config) -> None:
-    managed = config.workspace_spec("codespace", "home", "default")
-    direct = config.workspace_spec("personal", "home", "default")
-    empty = config.workspace_spec("scratch", "home", "default")
-
-    assert [source.model_dump() for source in managed.source] == [
-        {
-            "type": "github",
-            "repository": "curoky/codespace",
-            "args": [],
-            "checkout_path": None,
-        }
-    ]
-    assert managed.source[0].clone_url == "git@github.com:curoky/codespace.git"
-    assert managed.source[0].resolved_checkout_path() == "/workspace/codespace"
-    assert [source.model_dump() for source in direct.source] == [
-        {
-            "type": "git",
-            "url": "git@github.com:curoky/codespace.git",
-            "args": [],
-            "checkout_path": None,
-        }
-    ]
-    assert empty.source == []
-    assert empty.open_path == "/workspace"
+@pytest.mark.parametrize(
+    ("project", "url", "path"),
+    [
+        ("codespace", "git@github.com:curoky/codespace.git", "/workspace/codespace"),
+        ("personal", "git@github.com:curoky/codespace.git", "/workspace/codespace"),
+        ("scratch", None, "/workspace"),
+    ],
+)
+def test_source_derives_clone_url_and_open_path(
+    config: Config, project: str, url: str | None, path: str
+) -> None:
+    spec = config.workspace_spec(project, "home", "default")
+    assert spec.open_path == path
+    if url is None:
+        assert spec.source == []
+    else:
+        assert spec.source[0].clone_url == url
+        assert spec.source[0].resolved_checkout_path() == path
 
 
 def test_multiple_sources_use_first_checkout_as_default_open_path(config: Config) -> None:
@@ -196,7 +189,7 @@ def test_multiple_sources_reject_duplicate_or_overlapping_checkouts(
         Config.model_validate(data)
 
 
-@pytest.mark.parametrize("unknown", [{"unexpected": {}}, {"extra": "value"}])
+@pytest.mark.parametrize("unknown", [{"unexpected": {}}, {"tokens": {"github": "fixture-token"}}])
 def test_config_rejects_unknown_top_level_fields(
     config: Config,
     unknown: dict[str, object],
@@ -390,19 +383,16 @@ def test_service_resolves_data_without_mutating_config(config: Config) -> None:
     ]
 
 
-@pytest.mark.parametrize("path", ["/workspace/../etc", "/workspace/repo/../../tmp"])
-def test_project_rejects_workspace_path_traversal(config: Config, path: str) -> None:
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"open_path": "/workspace/../etc"},
+        {"source": [{"type": "github", "repository": "owner/.."}]},
+    ],
+)
+def test_project_rejects_escaping_paths(config: Config, fields: dict[str, object]) -> None:
     data = config.model_dump()
-    data["projects"]["codespace"]["open_path"] = path
-
-    with pytest.raises(ValidationError, match="must not contain"):
-        Config.model_validate(data)
-
-
-def test_project_rejects_escaping_derived_checkout_path(config: Config) -> None:
-    data = config.model_dump()
-    data["projects"]["codespace"]["source"] = [{"type": "github", "repository": "owner/.."}]
-
+    data["projects"]["codespace"].update(fields)
     with pytest.raises(ValidationError, match="must not contain"):
         Config.model_validate(data)
 
@@ -455,11 +445,3 @@ def test_project_inherits_default_encryption(config: Config) -> None:
     data["projects"]["codespace"]["encrypted"] = False
     overridden = Config.model_validate(data)
     assert overridden.workspace_spec("codespace", "home", "default").encrypted is False
-
-
-def test_config_does_not_accept_token_configuration(config: Config) -> None:
-    data = config.model_dump()
-    data["tokens"] = {"github": "codespace_github_token"}
-
-    with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
-        Config.model_validate(data)

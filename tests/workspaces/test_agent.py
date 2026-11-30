@@ -387,10 +387,8 @@ def running_image_agent(
                 assert not socket.exists()
 
 
-def test_image_empty_workspace_protocol(
-    workspace_binaries: dict[str, Path], tmp_path: Path
-) -> None:
-    with running_image_agent(workspace_binaries["workspace-agent"], tmp_path, []) as client:
+def test_image_empty_workspace_protocol(workspace_agent_binary: Path, tmp_path: Path) -> None:
+    with running_image_agent(workspace_agent_binary, tmp_path, []) as client:
         assert client.wait_for("ready", timeout=5).model_dump() == {
             "state": "ready",
             "public_key": None,
@@ -403,7 +401,7 @@ def test_image_empty_workspace_protocol(
 
 
 def test_image_checks_out_and_inspects_multiple_real_repositories(
-    workspace_binaries: dict[str, Path], tmp_path: Path
+    workspace_agent_binary: Path, tmp_path: Path
 ) -> None:
     sources: list[dict[str, object]] = []
     for index in range(2):
@@ -433,7 +431,7 @@ def test_image_checks_out_and_inspects_multiple_real_repositories(
                 "args": [],
             }
         )
-    with running_image_agent(workspace_binaries["workspace-agent"], tmp_path, sources) as client:
+    with running_image_agent(workspace_agent_binary, tmp_path, sources) as client:
         client.wait_for("ready", timeout=5)
         assert client.git_state().model_dump() == {
             "unpushed": False,
@@ -466,7 +464,7 @@ def test_image_checks_out_and_inspects_multiple_real_repositories(
 @pytest.mark.parametrize("provider", ["github", "gitlab"])
 @pytest.mark.parametrize("checkout_fails", [False, True])
 def test_image_provider_lifecycle_over_real_socket(
-    workspace_binaries: dict[str, Path], tmp_path: Path, provider: str, checkout_fails: bool
+    workspace_agent_binary: Path, tmp_path: Path, provider: str, checkout_fails: bool
 ) -> None:
     (tmp_path / ".ssh").mkdir()
     (tmp_path / ".ssh/git_deploy_key_ed25519.pub").write_text("ssh-ed25519 PUBLIC\n")
@@ -490,7 +488,7 @@ def test_image_provider_lifecycle_over_real_socket(
         }
     ]
     with running_image_agent(
-        workspace_binaries["workspace-agent"],
+        workspace_agent_binary,
         tmp_path,
         sources,
         checkout=checkout,

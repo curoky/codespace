@@ -19,6 +19,8 @@
 
 ### Validation
 
-[tests](../tests/) 检查 Recipe 并集/environment/placement/Scheduler 配置；真实验证检查
-同时 ready/驻留、请求重叠、显存峰值、完整结果与耗时。仅提交
+部署声明通过 review diff 核对 Recipe 依赖、模型选择、GPU placement 与 Scheduler 配置，
+不从源码字符串或 AST 推断依赖。[tests](../tests/test_deployment.py) 验证模型启动选择与
+缺失 placement 的失败边界；真实验证检查同时 ready/驻留、请求重叠、显存峰值、完整结果
+与耗时。仅提交
 [regression/run.py](../regression/run.py) 的对应场景，不用静态图或配置测试替代实测。

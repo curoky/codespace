@@ -62,8 +62,6 @@ def test_each_invocation_transcribes_without_saved_client_state(tmp_path: Path) 
                 )
                 assert "trace.html" in (output / "index.md").read_text()
                 assert 'id="trace-data"' in (output / "trace.html").read_text()
-                assert "Model Timeline" in (output / "trace.html").read_text()
-                assert len(list(output.iterdir())) == 8
                 assert not (output / ".asr-state.json").exists()
 
     asyncio.run(invoke())

@@ -75,7 +75,14 @@ func TestInstallBindingAndRelocation(t *testing.T) {
 			}
 			home := setupPackage(t, name, "cli.js")
 			root := filepath.Join(home, ".local/opt/node/tools")
-			output, err := invoke(t, home, "install", name+"@1.0.0")
+			runtime := filepath.Join(home, ".local/opt/node/nodejs26")
+			alias := filepath.Join(t.TempDir(), "selected node")
+			args := []string{"install", name + "@1.0.0"}
+			if scoped {
+				require.NoError(t, os.Symlink(runtime, alias))
+				args = append(args, "--node", alias)
+			}
+			output, err := invoke(t, home, args...)
 			require.NoError(t, err)
 			require.Equal(t, "installed "+name+"@1.0.0: sample\n", output)
 			info, err := os.Stat(filepath.Join(root, "envs", name))
@@ -83,6 +90,11 @@ func TestInstallBindingAndRelocation(t *testing.T) {
 			require.Equal(t, os.FileMode(0755), info.Mode().Perm())
 			relocated := filepath.Join(t.TempDir(), "relocated tools")
 			require.NoError(t, os.Rename(root, relocated))
+			if scoped {
+				require.NoError(t, os.Rename(runtime, runtime+".updated"))
+				require.NoError(t, os.Remove(alias))
+				require.NoError(t, os.Symlink(runtime+".updated", alias))
+			}
 			cmd := exec.Command(filepath.Join(relocated, "bin/sample"), "two words", "it's quoted", "--version")
 			cmd.Env = []string{"PATH=/usr/bin:/bin"}
 			result, err := cmd.CombinedOutput()
@@ -123,17 +135,6 @@ func TestPnpmInputsAndMultipleBins(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, strings.HasPrefix(string(env), filepath.Join(home, ".local/opt/node/nodejs26/bin")+":"))
 	require.True(t, strings.HasSuffix(string(env), "\ntrue\n1\n"))
-}
-
-func TestExplicitRuntimePreservesSymlinkBinding(t *testing.T) {
-	home := setupPackage(t, "sample", "cli.js")
-	alias := filepath.Join(t.TempDir(), "selected node")
-	require.NoError(t, os.Symlink(filepath.Join(home, ".local/opt/node/nodejs26"), alias))
-	_, err := invoke(t, home, "install", "sample", "--node", alias)
-	require.NoError(t, err)
-	launcher, err := os.ReadFile(filepath.Join(home, ".local/opt/node/tools/bin/sample"))
-	require.NoError(t, err)
-	require.Contains(t, string(launcher), shellescape.Quote(filepath.Join(alias, "bin")))
 }
 
 func TestRejectExistingPackageAndLauncher(t *testing.T) {

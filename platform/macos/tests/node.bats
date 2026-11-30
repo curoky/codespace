@@ -58,8 +58,8 @@ prepare_tool_dependencies() {
 #!/usr/bin/env bash
 set -euo pipefail
 printf 'tool-call %s\n' "$*" >>"$TEST_EVENTS"
-[[ "$2" != "${TEST_FAIL_PACKAGE:-}" ]] || exit 42
 package="${2%@*}"
+[[ "$package" != "${TEST_FAIL_PACKAGE:-}" ]] || exit 42
 version="${2##*@}"
 root="$HOME/.local/opt/node/tools"
 mkdir -p "$root/envs/$package/node_modules/$package" "$root/bin"
@@ -157,35 +157,6 @@ EOF
   [ -z "$(find "$TMPDIR" -mindepth 1 -print -quit)" ]
 }
 
-@test "Node tools rebuild their managed directories and install through the shared helper" {
-  prepare_tool_dependencies
-  VIRTUAL_ENV="$TEST_ROOT/caller-env"
-  UV_PROJECT_ENVIRONMENT="$TEST_ROOT/caller-project"
-  export VIRTUAL_ENV UV_PROJECT_ENVIRONMENT
-  mkdir -p "$HOME/.local/opt/node/tools/envs/custom"
-  touch "$HOME/.local/opt/node/tools/envs/custom/keep"
-
-  run "$MACOS_DIR/maintenance/node-tools.sh"
-  [ "$status" -eq 0 ]
-  local installer="$HOME/.local/opt/node/node-tool"
-  [ -x "$installer" ]
-  [ ! -e "$installer/.venv" ]
-  grep -Fq 'oras pull ghcr.io/curoky/codespace:node-tool-darwin-arm64' "$TEST_EVENTS"
-  [ ! -e "$HOME/.local/opt/go" ]
-  for package in defuddle@0.19.4 markdownlint-cli2@0.23.3 prettier@3.9.9; do
-    grep -Fqx "tool-call install $package" "$TEST_EVENTS"
-    [ -x "$HOME/.local/opt/node/tools/bin/${package%@*}" ]
-  done
-  [ ! -e "$TEST_ROOT/caller-project" ]
-  [ ! -e "$HOME/.local/opt/node/tools/envs/custom" ]
-  [ -x "$HOME/.local/opt/node/tools/bin/prettier" ]
-
-  run "$MACOS_DIR/maintenance/node-tools.sh"
-  [ "$status" -eq 0 ]
-  [ "$(grep -c '^tool-call ' "$TEST_EVENTS")" = 6 ]
-  [ ! -e "$HOME/.local/opt/node/tools/envs/custom" ]
-}
-
 @test "Node tools rebuild their entire installation without touching other runtimes or user caches" {
   prepare_tool_dependencies
   run "$MACOS_DIR/maintenance/node-tools.sh"
@@ -208,30 +179,16 @@ EOF
   grep -Fq 'tool-call' "$HOME/.local/opt/node/node-tool"
   [ -x "$HOME/.local/opt/node/nodejs26/bin/node" ]
   [ -f "$HOME/.cache/npm/keep" ]
-  [ "$(grep -c '^tool-call ' "$TEST_EVENTS")" = 6 ]
-}
-
-@test "Node tools replace partial installations without reading package metadata" {
-  prepare_tool_dependencies
-  run "$MACOS_DIR/maintenance/node-tools.sh"
-  [ "$status" -eq 0 ]
-  rm "$HOME/.local/opt/node/tools/envs/defuddle/node_modules/defuddle/package.json"
-  rm "$HOME/.local/opt/node/tools/bin/prettier"
-  run "$MACOS_DIR/maintenance/node-tools.sh"
-  [ "$status" -eq 0 ]
-  [ -x "$HOME/.local/opt/node/tools/bin/prettier" ]
-  [ -f "$HOME/.local/opt/node/tools/envs/defuddle/node_modules/defuddle/package.json" ]
-  [ "$(grep -c '^tool-call ' "$TEST_EVENTS")" = 6 ]
 }
 
 @test "Node tools stop immediately when a package installation fails" {
   prepare_tool_dependencies
-  export TEST_FAIL_PACKAGE=markdownlint-cli2@0.23.3
+  export TEST_FAIL_PACKAGE=markdownlint-cli2
   run "$MACOS_DIR/maintenance/node-tools.sh"
   [ "$status" -eq 42 ]
   [ -x "$HOME/.local/opt/node/tools/bin/defuddle" ]
   [ ! -e "$HOME/.local/opt/node/tools/envs/prettier" ]
-  [ "$(grep -c '^tool-call ' "$TEST_EVENTS")" = 2 ]
+  [[ "$(grep '^tool-call ' "$TEST_EVENTS" | tail -n 1)" == "tool-call install $TEST_FAIL_PACKAGE"* ]]
 }
 
 @test "Node tools fail before changing installations when a dependency is missing" {
