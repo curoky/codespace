@@ -68,6 +68,9 @@ jobs:
           sudo mkdir -p "$CODESPACE_HOME"
           sudo chown "$(id -u):$(id -g)" "$CODESPACE_HOME"
           install -d "$CODESPACE_HOME/.local/bin"
+          # The runner checkout lives elsewhere; expose the fixed client checkout for native readers.
+          install -d "$CODESPACE_HOME/workspace"
+          ln -s "$GITHUB_WORKSPACE" "$CODESPACE_HOME/workspace/codespace"
           ln -sfn /opt/homebrew/opt/gcc/bin/gcc-16 "$CODESPACE_HOME/.local/bin/gcc"
           ln -sfn /opt/homebrew/opt/gcc/bin/g++-16 "$CODESPACE_HOME/.local/bin/g++"
 

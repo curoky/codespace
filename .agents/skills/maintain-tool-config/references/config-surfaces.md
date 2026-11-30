@@ -8,6 +8,30 @@
 Shell 职责见 [Workspace](../../../../platform/container/workspace/AGENTS.md)，
 装配与 copy 例外见 [macOS](../../../../platform/macos/AGENTS.md)。
 
+## macOS Native Paths
+
+仓库固定在 `~/workspace/codespace`；下表 source 均直接读取最终文件/目录。必要 Home
+发现入口由 home-links 维护，环境 selector 只在消费者入口覆盖完整时替代分发。
+
+| 消费者 | 当前读取方式与保留边界 |
+| --- | --- |
+| Zsh / completion | `.zshrc` 保留原生入口；source 直读共享 app.sh 与 zsh 定义，fpath 直指 Workspace site-functions，不装配中转文件 |
+| Starship | 保留 `~/.config/starship.toml` 直指 Workspace 最终 source 的 link，使用原生默认发现路径；不设置 `STARSHIP_CONFIG`，不移动 cache |
+| Git | macOS `.gitconfig` 保留默认入口，原生 include Workspace `.gitconfig`，`core.excludesFile` 直指共享 ignore；身份继续由 repository 配置，不安装无消费者的 user.gitconfig |
+| SSH | macOS `.ssh/config` 保留默认入口，Include 直指仓库静态策略；控制面 `-F`、IdentityFile、UserKnownHostsFile 同样直读来源。动态 routes、socket 和其他可写 known_hosts 留在 Home |
+| Atuin | 保留 `~/.config/atuin/config.toml` 直指 Workspace 最终 source 的 link，使 Shell、daemon、登录脚本共用原生发现入口；不设置 `ATUIN_CONFIG_DIR`，key/session/DB/socket 不改址。config set/enable/disable 会修改共享 source；不把 secret 写进 extra_headers |
+| IINA / mpv | 保留 `~/.config/mpv/mpv.conf` 直指 macOS source 的 link；IINA 需在高级设置启用自定义配置目录并选择 `~/.config/mpv`，装配不修改其应用偏好。独立 mpv CLI 使用原生默认发现路径；IINA 是否读取须从 GUI 验证 |
+| Editor / Trae sandbox | 保留原生发现入口；Code、Trae、Trae CN 直接 link Code 最终 source，两个 sandbox 目标直接 link Workspace `.trae/sandbox.json`，不经过仓库内中转链接 |
+| Atuin LaunchAgent | Home 标准 LaunchAgents 目录保留直指仓库 plist 的 link，保证登录发现；bootstrap 仓库路径本身不能替代下次登录的发现入口。plist 用绝对路径，不作 Shell 展开 |
+
+bat 的 `BAT_CONFIG_PATH`、Nix 的 `NIX_USER_CONF_FILES`/`NIXPKGS_CONFIG` 和新版 Bazel
+的 `BAZELRC` 尚不能保证覆盖所有脚本、GUI/IDE 入口，继续保留默认文件；Nixpkgs selector
+还依赖 impure evaluation。Ruff/mypy/uv 的显式配置选择会改变项目配置发现或合并，不能
+机械替代用户默认文件。Kerberos、Vim、tmux 的原生发现入口同样保留；`KRB5CCNAME`、
+`TMUX_CONF_LOCAL` 分别只控制 cache 与第三方 tmux 局部覆盖，不是主配置 selector。
+不将 `XDG_CONFIG_HOME`、`CODEX_HOME`、`TRAE_HOME`、`T3CODE_HOME` 整体指向仓库；
+AI rules/skills 保留逐项发现入口，避免将容器专属内容和可写安装目录一起引入 macOS。
+
 ## Existing Environment Sources
 
 | 工具 / 设置 | 配置文件与环境入口 | 消费约束 |
@@ -34,13 +58,13 @@ rclone remotes、Paseo 结构化配置与共享 Atuin client 文件继续由原�
 | --- | --- |
 | SSH login cwd | Workspace `.zlogin` 在 SSH 交互式登录时读取 s6 保存的 `CODESPACE_OPEN_PATH`，复用已部署的项目打开路径；不放入共享 profile 或 macOS home 分发 |
 | npm prefix、bat theme、Conda auto_activate | 分别由共享 `.npmrc`、`.config/bat/config`、Workspace `.config/conda/condarc` 拥有；不添加环境覆盖；macOS `.npmrc` 按平台指南安装独立副本 |
-| Atuin client settings | 共享 `.config/atuin/config.toml` 由 Shell client、s6 daemon 与 macOS daemon 原生读取；不复制 scalar/array 到 profile 或 plist，保留文件 watcher 的修改入口 |
+| Atuin client settings | 共享 `.config/atuin/config.toml` 由 Shell client、s6 daemon 与 macOS daemon 原生读取；macOS 保留默认路径的单文件 link，不复制 scalar/array 到 profile 或 plist，保留文件 watcher 的修改入口 |
 | Nix CLI 默认值 | Workspace `/etc/nix/nix.conf`、macOS `.config/nix/nix.conf` 拥有设置，不反向生成 `NIX_CONFIG` |
 | Paseo daemon / features | Workspace `.paseo/config.json` 拥有默认值；不加 `PASEO_LISTEN` 或 feature/relay 环境覆盖，Web UI 保持原生修改能力；密码仍是凭据输入 |
 | T3 Code server / provider defaults | Workspace `/etc/t3code/policy.json` 原生固定受管 Codex 入口，提供可覆盖的 model/browser/worktree 默认值，禁止 telemetry 与自更新；不复制到环境。s6 拥有监听与日志输入，控制面 bind 持久化原生 `~/.t3`；与 Paseo 共用 `.codex-profile-llmbox` 的 profile/rules/skills 链接和 Codex 状态，该目录不随 `~/.t3` 持久化。macOS 专属 `.t3/userdata/settings.json` 原生选择 Homebrew Codex 与 `~/workspace/codespace/platform/macos/rootfs/Users/x/.codex-profile-llmbox`，T3 0.1.13 原生展开 `~/`；该目录预先链接本机 LLMBox config、macOS rules 与已安装的 `~/.codex/skills`，skills 不直接链接仓库目录，避免 Codex 安装 `.system` 时写回 source。子目录 `.gitignore` 仅允许声明链接和自身入 Git，排除凭据、会话、数据库及未来运行状态。home-links 仅装配 T3 配置，不额外装配 home profile、不复制凭据或迁移旧 Codex home。Codex 0.172.0 app-server 不接受 `-p`，不能用 T3 的 `launchArgs` 选择 CLI profile；helper 仍读取真实 HOME 的凭据 |
 | T3 Code desktop preferences / keybindings | macOS 专属 `.t3/userdata/settings.json` 与 `keybindings.json` 单文件 link；原生读写与 watcher 跟随 symlink target，GUI 偏好修改会写回仓库。`client-settings.json` 独立 copy，原生保存会写入设备和 onboarding 状态，不能链接回 source。0.1.13 没有独立文件 selector，`--base-dir`/`T3CODE_HOME` 会连同凭据和数据库一起改址，不能指向仓库，见 [provider 文档](https://github.com/pingdotgg/t3code/blob/v0.1.13/docs/user/providers-codex.md)。source 只保留偏好和快捷键，不纳入 onboarding、麦克风设备、窗口状态、连接目录、凭据、cache 或会话数据库；新增 provider 的 API key/env secret 不回存来源 |
 | rclone remotes | Workspace `/etc/rclone.conf` 由两个 serve definition 的原生 `--config` 读取，不复制 `RCLONE_CONFIG_<REMOTE>_<OPTION>` |
-| Git `.gitconfig`、身份 include、global ignore | `GIT_CONFIG_COUNT/KEY/VALUE` 是 command scope，会压过 repository config；不能将所有 global defaults 升格成命令覆盖。现有 pull/LFS/ignore/log/useConfigOnly/safe 设置无等价 global-default 环境入口 |
+| Git `.gitconfig`、global ignore | macOS 原生入口 include 共享最终来源；`GIT_CONFIG_GLOBAL` 只覆盖继承环境的消费者，`GIT_CONFIG_COUNT/KEY/VALUE` 是 command scope，会压过 repository config，不能将 global defaults 升格成命令覆盖 |
 | Starship format/module settings | `STARSHIP_CONFIG` 只选择文件，`STARSHIP_SHELL/SESSION_KEY` 属于运行状态，不表达这些设置 |
 | Vim、tmux options、Bazel JVM startup | 原生文件配置；`TMUX_CONF_LOCAL` 只选择文件，通用 Java 环境会影响所有 JVM，不等价 Bazel startup scope；macOS 分发共享 `.bazelrc` |
 | Codex / Trae model、permission、features、editor rules 等 | CLI `-c` 是显式覆盖，不存在可编造的 `CODEX_MODEL` 等通用环境 key；按当前 schema 保留文件。Trae telemetry 文件和多条 sink env 并非逐项等价，不能据此虚构文件字段 |
@@ -49,19 +73,21 @@ rclone remotes、Paseo 结构化配置与共享 Atuin client 文件继续由原�
 | Trae CLI / customizations | `.trae/traecli.toml` 统一由 Workspace 来源维护，`.trae-cn` 相对链接复用；macOS 两个目标分别强制 copy，`sandbox.json` 共享。`plugin-config.json`、`skill-config.json` 保留区域用户偏好和原生空集合；plugin 只记录 `user_enabled`，不回存派生的 `app_origin_enabled` 或安装/删除记录 |
 | Antigravity preferences / MCP | 共享 `.gemini/antigravity-cli/settings.json`、`.gemini/config/config.json` 和 `mcp_config.json` 由 CLI 原生读写；`trustedWorkspaces`、`sidecars`、迁移标记与凭据不回存来源。`--settings` 是会话覆盖，见 [官方说明](https://antigravity.google/docs/cli/settings) |
 | Antigravity plugins / manifests | 原生 plugin 目录为 `.gemini/config/plugins/`，以 `plugin.json` 为标记；`plugins.json`、`skills.json` 的 `entries`/`inherits` 只用于额外来源，不创建空清单或复制安装产物，见 [官方说明](https://antigravity.google/docs/plugins?tab=cli#cli-filesystem-location) |
-| VS Code / Trae editor settings、keybindings、snippets，Warp、Snipaste、mpv | 原生 GUI/user 配置，Shell 变量不表达这些选项；editor 模板不是已生效的 runtime config。macOS `go.alternateTools.gopls` 是用户选择的 editor command，不属于受管 CLI；headless CI 只核对声明，命令可用性须在 editor 环境验证 |
+| VS Code / Trae editor settings、keybindings、snippets，Warp、Snipaste | 原生 GUI/user 配置；不以整套 user-data-dir 重定向替代文件入口。editor/Warp UI 可修改 source，Snipaste 独立 copy 隔离本机状态；editor 模板不是已生效的 runtime config。macOS `go.alternateTools.gopls` 是用户选择的 editor command，不属于受管 CLI；headless CI 只核对声明，命令可用性须在 editor 环境验证 |
 | SSH client/server、Nginx、sudo、sysctl、FUSE、cron | 专属文件/definition 合同；环境不能等价替代现有安全、连接、服务规则 |
-| zsh SSH completion | Workspace home 的 `_ssh_hosts` 由两端用户 `site-functions` 优先加载，macOS 单文件 link；复用 Zsh 原生解析流程，以内存拆分替代逐行 here-string，不缓存 Host 列表。两端 `.zshrc` 用零元素 `hosts` style 避免通用主机匹配后提前返回；远程目标只补全 `hosts`，不枚举本机 `user@`，显式 `user@host` 和 `-l` 仍可用。其他命令的主机补全不受影响 |
+| zsh SSH completion | Workspace home 的 `_ssh_hosts` 由用户 `site-functions` 优先加载，macOS fpath 直指仓库最终目录；复用 Zsh 原生解析流程，以内存拆分替代逐行 here-string，不缓存 Host 列表。两端 `.zshrc` 用零元素 `hosts` style 避免通用主机匹配后提前返回；远程目标只补全 `hosts`，不枚举本机 `user@`，显式 `user@host` 和 `-l` 仍可用。其他命令的主机补全不受影响 |
 | Podman containers/storage/registries/policy/mounts | `CONTAINERS_*_CONF` 是 selector；`STORAGE_DRIVER` 会忽略文件中的 storage options，不能为补齐配置破坏 storage 合同 |
 | Nixpkgs `config.nix` 的包集合设置 | Nix evaluation 配置，不是 Nix CLI scalar settings；如 allowUnfree 的环境入口需要 evaluation 显式 impure，与持久 evaluation 默认不等价 |
 
 ### macOS Copy Exceptions
 
-以下 case 经逐项 review 保留 copy，每次维护覆盖目标；其余 home 配置默认 link。
+以下 case 经逐项 review 保留 copy，每次维护覆盖目标；其他配置优先原生直读，必要
+Home 发现入口直接 link 最终来源。copy 隔离 source 写入，不代表重新装配会保留副本状态。
 
 | 声明目标 | copy 必要性 |
 | --- | --- |
 | `.npmrc` | npm login/config 会写入 registry token，不能写回 source |
+| `.snipaste/config.ini` | 同文件保存 last_save_folder、first_run、read_tips 等本机状态；原生 --config 也会修改所选文件，不能直指 source |
 | `.gemini/antigravity-cli/settings.json` | agy 写入本机 `trustedWorkspaces` |
 | `.gemini/config/config.json` | `agy plugin enable/disable` 原子替换文件，会把 symlink 换成普通文件，且运行期会写入本机 `sidecars` 状态与迁移标记 |
 | `.gemini/config/mcp_config.json` | `agy mcp add` 可写入认证 headers |

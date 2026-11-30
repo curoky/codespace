@@ -57,7 +57,7 @@ file_mode() {
 
 @test "home configuration overwrites declared configs and leaves Go user state" {
   local relative_path
-  local workspace_configs=(.gitconfig .npmrc)
+  local workspace_configs=(.bazelrc .npmrc)
   for relative_path in "${workspace_configs[@]}"; do
     mkdir -p "$(dirname "$HOME/$relative_path")"
     printf 'fixture-token\n' >"$HOME/$relative_path"
@@ -75,7 +75,7 @@ file_mode() {
     for relative_path in "${workspace_configs[@]}"; do
       cmp "$HOME/$relative_path" "$WORKSPACE_HOME/$relative_path"
     done
-    [ -L "$HOME/.gitconfig" ]
+    [ -L "$HOME/.bazelrc" ]
     [ ! -L "$HOME/.npmrc" ]
     [ ! "$HOME/.npmrc" -ef "$WORKSPACE_HOME/.npmrc" ]
     [ "$(file_mode "$HOME/.npmrc")" = 600 ]
@@ -86,7 +86,7 @@ file_mode() {
 @test "home configuration replaces symlink and directory targets" {
   local relative_path config target source
   printf 'fixture-token\n' >"$TEST_ROOT/config.target"
-  for relative_path in .gitconfig .npmrc; do
+  for relative_path in .bazelrc .npmrc; do
     config="$HOME/$relative_path"
     source="$WORKSPACE_HOME/$relative_path"
     mkdir -p "$(dirname "$config")"
@@ -209,15 +209,19 @@ file_mode() {
   done
 }
 
-@test "Atuin daemon operation installs and reloads only its plist" {
+@test "Atuin daemon replaces its declaration without following an existing symlink" {
+  local target="$HOME/Library/LaunchAgents/sh.atuin.daemon.plist"
+  mkdir -p "$(dirname "$target")"
+  printf 'keep-source\n' >"$TEST_ROOT/other.plist"
+  ln -s "$TEST_ROOT/other.plist" "$target"
+  printf 'keep-server\n' >"$HOME/Library/LaunchAgents/sh.atuin.server.plist"
+
   run "$MACOS_DIR/maintenance/atuin-daemon.sh"
 
   [ "$status" -eq 0 ]
-  local target="$HOME/Library/LaunchAgents/sh.atuin.daemon.plist"
-  [ ! -L "$target" ]
-  cmp "$target" "$MACOS_HOME/Library/LaunchAgents/sh.atuin.daemon.plist"
-  grep -Fqx "launchctl bootstrap gui/$(id -u) $target" "$TEST_EVENTS"
-  grep -Fqx "launchctl kickstart -k gui/$(id -u)/sh.atuin.daemon" "$TEST_EVENTS"
-  run grep -F "sh.atuin.server" "$TEST_EVENTS"
-  [ "$status" -eq 1 ]
+  [ -L "$target" ]
+  [ "$target" -ef "$MACOS_HOME/Library/LaunchAgents/sh.atuin.daemon.plist" ]
+  [ "$(file_mode "$target")" = 600 ]
+  [ "$(<"$TEST_ROOT/other.plist")" = keep-source ]
+  [ "$(<"$HOME/Library/LaunchAgents/sh.atuin.server.plist")" = keep-server ]
 }
