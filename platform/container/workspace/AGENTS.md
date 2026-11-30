@@ -66,6 +66,7 @@
 artifact 行为变化构建 Dockerfile 的最终 `workspace` target，验证无 Resource 也能启动。
 发布配方变化另运行 `docker buildx bake -f platform/container/workspace/docker-bake.hcl --print`，
 核对 variants、tags、cache refs 和 output；`--print` 不构建或发布镜像。
+定时 source 同步的本地 remote 回归见 [test_workspace_pull_sources.py](../../../tests/test_workspace_pull_sources.py)。
 工具文件/环境声明与原生解析见 [test_tool_config.py](../../../tests/test_tool_config.py)；
 原生工具缺失会 skip，须记录并在所属平台补验证。共享 profile/home 变化同时检查
 [macOS 装配](../../macos/AGENTS.md)；fixture 不证明真实 GUI、服务或平台已生效。
@@ -83,6 +84,14 @@ Resource 可在仓库外临时配方裁剪无关工具，但保留受影响工�
 构建装配 rootfs/runtime/executable/graph，启动按 s6 声明初始化用户、挂载与依赖服务。
 [custom-job](rootfs/etc/s6/s6-rc.d/custom-job/run.sh) 以 `x` 从 csecret 读取初始化输入，
 发布 LLMBox profile/auth 后执行安装；安装任务只在服务启动时执行。
+
+[crontab](rootfs/etc/supercronic/crontab) 调用 [pull-sources](rootfs/opt/codespace/bin/pull-sources)，
+只处理容器环境 `CODESPACE_SOURCES` 声明的 checkout。仅在工作区干净且可 fast-forward
+时更新；特殊 index 标记、sparse checkout、submodule 或 checkout filter 都保守跳过。
+不 stash/reset/rebase、执行 hooks/自动维护或覆盖 ignored 文件；fetch 只更新当前 upstream
+的 tracking ref，随后复查状态并同步固定 commit。仅网络 fetch 限时，避免超时中断本地写入。
+不提供与人工编辑/Git 操作的隔离，也不保证新代码运行正确；失败或中断不回滚已完成的
+Git 写入，单 source 失败继续处理其余项并以非零状态记录，日志由 supercronic 拥有。
 
 macOS helper 从本仓库 GHCR/ORAS 获取，首次安装需先发布，不含 runtime/manager/Shell；
 Linux image 从源码构建，不依赖 helper tag。构建/发布入口见

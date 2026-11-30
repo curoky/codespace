@@ -1,0 +1,4 @@
+# 每 10 分钟同步 CODESPACE_SOURCES 声明的 checkout，不扫描 /workspace。
+# cron 不继承容器注入变量；按名称读取 sources，不枚举只允许 x 搜索的 saved environment。
+# 没有 sources 的 Workspace/WSL 为空操作；Service 使用自己的 crontab。
+*/10 * * * * if [ -f /run/s6/container_environment/CODESPACE_SOURCES ]; then CODESPACE_SOURCES="$(cat /run/s6/container_environment/CODESPACE_SOURCES)" && export CODESPACE_SOURCES && KRB5CCNAME=/opt/secret/krb5_ccache /opt/codespace/bin/pull-sources; fi
