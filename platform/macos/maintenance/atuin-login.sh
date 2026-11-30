@@ -2,7 +2,6 @@
 set -euo pipefail
 
 repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
-command -v atuin >/dev/null
 credentials="$("$repository_root/platform/container/workspace/tools/csecret/csecret.sh" get atuin_credentials)"
 
 # Only the first two slashes separate fields; the encryption key may contain slashes.

@@ -36,10 +36,7 @@ main() {
     printf 'usage: %s\n' "${0##*/}" >&2
     return 2
   fi
-  command -v uv >/dev/null 2>&1 || {
-    printf 'error: uv is required\n' >&2
-    return 1
-  }
+  # Listener probes suppress failures; check lsof before changing any processes.
   command -v lsof >/dev/null 2>&1 || {
     printf 'error: lsof is required\n' >&2
     return 1

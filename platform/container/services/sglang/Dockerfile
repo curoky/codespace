@@ -21,8 +21,6 @@ COPY --from=s6 /usr/local /usr/local
 RUN apt-get update -y \
   && apt-get install -y --no-install-recommends \
     bash ca-certificates curl g++ git libgomp1 \
-  && command -v cc \
-  && command -v c++ \
   && useradd --create-home --uid 5230 --user-group x \
   && rm -rf /var/lib/apt/lists/*
 

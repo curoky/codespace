@@ -17,9 +17,6 @@ main() {
     return 2
   fi
 
-  command -v git >/dev/null 2>&1 || die "git is required"
-  command -v ssh-keygen >/dev/null 2>&1 || die "ssh-keygen is required"
-
   local repo_root key_path public_key_path derived_public_key
   local derived_key_type derived_key_data public_key_type public_key_data
   repo_root="$(git rev-parse --show-toplevel 2>/dev/null)" ||
