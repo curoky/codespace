@@ -1,0 +1,14 @@
+#!/usr/local/bin/execlineb -P
+
+redirfd -w 2 /var/log/s6.t3code.log
+fdmove -c 1 2
+
+# Initialize only the mount root, never recursively change existing state.
+if { install -d -o 5230 -g 5230 -m 0700 -- /home/x/.t3 }
+
+s6-notifyoncheck -d -n 0 -w 200 -t 2000 -T 60000
+  -c "curl -fsS --max-time 2 -o /dev/null http://127.0.0.1:8040/"
+s6-setuidgid x
+s6-env HOME=/home/x
+cd /workspace
+exec /bin/bash /etc/s6/s6-rc.d/t3code/run.sh
