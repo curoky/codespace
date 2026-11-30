@@ -50,6 +50,9 @@ autoload -Uz compinit
 compinit -i -d "$ZSH_CACHE_DIR/zcompdump"
 source "$ZSH/lib/completion.zsh"
 
+# Generic host matches make _ssh_hosts return before reading SSH config/Include.
+zstyle ':completion:*:ssh:*:hosts' hosts
+
 # oh-my-zsh
 source "$ZSH/lib/key-bindings.zsh"
 source "$ZSH/lib/directories.zsh"

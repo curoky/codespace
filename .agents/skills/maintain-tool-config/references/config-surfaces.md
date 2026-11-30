@@ -49,6 +49,7 @@ rclone remotes、Paseo 结构化配置与共享 Atuin client 文件继续由原�
 | Antigravity plugins / manifests | 原生 plugin 目录为 `.gemini/config/plugins/`，以 `plugin.json` 为标记；`plugins.json`、`skills.json` 的 `entries`/`inherits` 只用于额外来源，不创建空清单或复制安装产物，见 [官方说明](https://antigravity.google/docs/plugins?tab=cli#cli-filesystem-location) |
 | VS Code / Trae editor settings、keybindings、snippets，Warp、Snipaste、mpv | 原生 GUI/user 配置，Shell 变量不表达这些选项；editor 模板不是已生效的 runtime config |
 | SSH client/server、Nginx、sudo、sysctl、FUSE、cron | 专属文件/definition 合同；环境不能等价替代现有安全、连接、服务规则 |
+| zsh SSH completion | 两端 `.zshrc` 用零元素 `hosts` style 禁用 SSH 的通用主机来源，避免 `_ssh_hosts` 提前返回而漏读 config/Include；不从 `/etc/hosts`、`known_hosts` 提供 SSH 候选，其他命令的主机补全不受影响 |
 | Podman containers/storage/registries/policy/mounts | `CONTAINERS_*_CONF` 是 selector；`STORAGE_DRIVER` 会忽略文件中的 storage options，不能为补齐配置破坏 storage 合同 |
 | Nixpkgs `config.nix` 的包集合设置 | Nix evaluation 配置，不是 Nix CLI scalar settings；如 allowUnfree 的环境入口需要 evaluation 显式 impure，与持久 evaluation 默认不等价 |
 

@@ -301,6 +301,9 @@ def test_zshrc_preserves_completion_and_plugin_contracts(
         [[ "$completion_args[3]" = "$5" ]]
         [[ "$ZSH_CACHE_DIR" = "$HOME/.cache/oh-my-zsh" && -d "$ZSH_CACHE_DIR" ]]
         [[ "$HISTFILE" = "$HOME/.zsh_history" ]]
+        zstyle -a ':completion::complete:ssh:argument-1:hosts' hosts ssh_hosts
+        (( $#ssh_hosts == 0 ))
+        ! zstyle -a ':completion::complete:ping:argument-1:hosts' hosts ssh_hosts
         [[ -o HIST_FIND_NO_DUPS && -o HIST_SAVE_NO_DUPS ]]
         [[ "$(bindkey -M emacs '^R')" = *atuin-search ]]
         [[ "${aliases[l]}" = 'eza-wrapper -la' ]]
@@ -379,6 +382,76 @@ def test_zshrc_preserves_completion_and_plugin_contracts(
             if item != "/nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh"
         ]
     assert actual == expected
+
+
+@pytest.mark.parametrize("system", ["Linux", "Darwin"])
+@pytest.mark.parametrize("prefix", ["", "space"])
+def test_zsh_ssh_completion_reads_nested_config_with_generic_hosts(
+    system: str, prefix: str, tmp_path: Path
+) -> None:
+    home = tmp_path / "home with spaces"
+    routes = home / ".ssh/codespace/workspaces"
+    routes.mkdir(parents=True)
+    (home / ".ssh/config").write_text("Include codespace/config\nHost direct-host\n")
+    (home / ".ssh/codespace/config").write_text("Include codespace/workspaces/*\nHost space-*\n")
+    aliases = ["space-example-default-cpu1", "space-example-default-h100"]
+    for alias in aliases:
+        (routes / alias).write_text(f"Host {alias}\n  Port 2222\n")
+    (home / ".ssh/known_hosts").write_text("generic-host ssh-ed25519 fixture\n")
+    shell = _MACOS / ".zshrc" if system == "Darwin" else _WORKSPACE / "home/x/.zshrc"
+    child = r"""
+        function /opt/homebrew/bin/brew() { :; }
+        source() { :; }
+        ulimit() { :; }
+        RUSTUP_HOME="$HOME/.local/opt/rust/rustup"
+        builtin source "$TEST_ZSHRC"
+        bindkey -e
+        compadd() {
+          local -a matches
+          builtin compadd -O matches "$@"
+          captured+=("${matches[@]}")
+          builtin compadd "$@"
+        }
+        _capture_ssh() {
+          local -a captured
+          _main_complete
+          print -rl -- "${captured[@]}"
+          print -r -- __SSH_COMPLETION_DONE__
+        }
+        zle -C capture-ssh complete-word _capture_ssh
+        bindkey '^I' capture-ssh
+        PS1=''
+    """
+    (home / ".zshrc").write_text(child)
+    script = r"""
+        zmodload zsh/zpty
+        zpty completion "${(q)1} -d -i"
+        {
+          zpty -w -n completion "ssh $2"$'\t'
+          zpty -r completion output '*__SSH_COMPLETION_DONE__*'
+          print -r -- "$output"
+        } always {
+          zpty -d completion
+        }
+    """
+    result = subprocess.run(
+        [_native("zsh"), "-f", "-c", script, "ssh-test", _native("zsh"), prefix],
+        env={
+            "HOME": str(home),
+            "PATH": "/usr/bin:/bin",
+            "TERM": "xterm",
+            "TEST_ZSHRC": str(shell),
+        },
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=15,
+    )
+    for alias in aliases:
+        assert alias in result.stdout
+    assert "generic-host" not in result.stdout
+    assert ("direct-host" in result.stdout) == (not prefix)
 
 
 @pytest.mark.parametrize("system", ["Linux", "Darwin"])
