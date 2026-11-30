@@ -96,7 +96,10 @@ is_settings_sync_enabled = true
 spacing = "normal"
 
 [appearance.vertical_tabs]
-enabled = false
+enabled = true
+show_panel_in_restored_windows = false
+hide_title_bar_search_bar = true
+use_latest_prompt_as_title = true
 
 [appearance.themes]
 theme = "gruvbox_dark"
@@ -106,10 +109,14 @@ notebook_font_size = 14.0
 font_size = 20.0
 font_name = "UbuntuMono Nerd Font Mono"
 
+[appearance.tabs]
+tab_close_button_position = "left"
+
 [terminal]
 
 [terminal.input]
 input_box_type_setting = "universal"
+warp_completions_enabled = false
 
 [warp_drive]
 enabled = true
@@ -140,3 +147,4 @@ play_notification_sound = true
 
 [warpify.ssh]
 ssh_extension_install_mode = "always_install"
+reuse_existing_control_master = true

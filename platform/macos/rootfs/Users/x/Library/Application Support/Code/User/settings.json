@@ -242,7 +242,7 @@
     "goimports": "/Users/x/.local/profile/go/bin/goimports",
     "golangci-lint": "/Users/x/.local/profile/go/bin/golangci-lint",
     "gomodifytags": "/Users/x/.local/profile/go/bin/gomodifytags",
-    "gopls": "/Users/x/.local/profile/go/bin/gopls",
+    "gopls": "trae-gopls",
     "gotests": "/Users/x/.local/profile/go/bin/gotests",
     "impl": "/Users/x/.local/profile/go/bin/impl",
     "staticcheck": "/Users/x/.local/profile/go/bin/staticcheck"
