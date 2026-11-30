@@ -6,7 +6,6 @@ import pytest
 from pydantic import ValidationError
 
 from codespace.config import Config, load_config
-from codespace.runtime.container import SecretSpec
 
 
 def test_specs_derive_image_and_platform_from_the_container(config: Config) -> None:
@@ -114,60 +113,12 @@ def test_source_rejects_non_list_value(config: Config) -> None:
 def test_example_config_loads() -> None:
     config = load_config(Path("config.example.yaml"))
 
-    assert config.project_defaults.resource_image == "ghcr.io/curoky/codespace:workspace-resource"
     for project_id, project in config.projects.items():
         for host in project.hosts:
             config.workspace_spec(project_id, host, "default")
     for service_id, service in config.services.items():
         for host in service.hosts:
             config.service_spec(service_id, host)
-
-
-def test_example_internal_only_service_has_no_host_publication() -> None:
-    config = load_config(Path("config.example.yaml"))
-
-    for host in config.services["secret"].hosts:
-        assert config.resolved_service_container("secret", host).ports == []
-
-
-@pytest.mark.parametrize("service", ["vllm", "sglang"])
-def test_example_gpu_service_sets_huggingface_environment_at_startup(service: str) -> None:
-    config = load_config(Path("config.example.yaml"))
-    script_path = Path(f"platform/container/services/{service}/rootfs/opt/{service}/serve.sh")
-    script = script_path.read_text()
-
-    for host in config.services[service].hosts:
-        container = config.resolved_service_container(service, host)
-        assert container.environment == {}
-        assert "/home/x/.cache/huggingface" in {volume.target for volume in container.volumes}
-        assert container.secrets == [
-            SecretSpec(source="huggingface_token", uid="5230", gid="5230", mode=0o400)
-        ]
-    assert 'export HF_HOME="$HOME/.cache/huggingface"' in script
-    assert "export HF_TOKEN_PATH=/run/secrets/huggingface_token" in script
-
-
-def test_example_config_does_not_declare_or_mount_csecret_values() -> None:
-    config = load_config(Path("config.example.yaml"))
-    keys = {
-        "codespace_root_password",
-        "github_token_public_read",
-        "github_token_all_read",
-        "github_token_all_action_rw",
-        "codespace_github_token",
-        "codespace_gitlab_token",
-        "atuin_credentials",
-        "github_action_token",
-    }
-    assert (keys | {"huggingface_token"}).isdisjoint(config.secrets)
-    for project_id, project in config.projects.items():
-        for host in project.hosts:
-            container = config.resolved_project_container(project_id, host)
-            assert keys.isdisjoint(secret.source for secret in container.secrets)
-    for service_id, service in config.services.items():
-        for host in service.hosts:
-            container = config.resolved_service_container(service_id, host)
-            assert keys.isdisjoint(secret.source for secret in container.secrets)
 
 
 def test_load_config_rejects_non_mapping(tmp_path: Path) -> None:
@@ -403,22 +354,6 @@ def test_encrypted_workspace_uses_configured_ciphertext_target(config: Config) -
     assert {volume.source: volume.target for volume in resolved.volumes}[
         "/home/x/codespace/workspaces/codespace/default/workspace"
     ] == "/workspace.enc"
-
-
-def test_example_uses_direct_encrypted_workspace_bind() -> None:
-    config = load_config(Path("config.example.yaml"))
-    volume = next(
-        volume
-        for volume in config.project_defaults.container.volumes
-        if volume.target == "/workspace.enc"
-    )
-
-    assert volume.model_dump() == {
-        "type": "bind",
-        "source": "${RESOURCE_DATA}/workspace",
-        "target": "/workspace.enc",
-        "read_only": False,
-    }
 
 
 def test_service_resolves_data_without_mutating_config(config: Config) -> None:

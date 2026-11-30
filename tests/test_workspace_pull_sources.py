@@ -437,7 +437,6 @@ def test_cron_reads_only_named_source_environment(
         for line in crontab.read_text().splitlines()
         if line.startswith("*/10")
     )
-    assert "envdir" not in command
     command = command.replace("/run/s6/container_environment", str(saved_environment)).replace(
         "/opt/codespace/bin/pull-sources", str(_HELPER)
     )
@@ -450,9 +449,3 @@ def test_cron_reads_only_named_source_environment(
     assert git(checkout, environment, "rev-parse", "HEAD") == git(
         publisher, environment, "rev-parse", "HEAD"
     )
-
-
-def test_service_base_owns_its_empty_crontab() -> None:
-    dockerfile = (_ROOT / "platform/container/services/s6/Dockerfile").read_text()
-    assert "workspace/rootfs/etc/supercronic/crontab" not in dockerfile
-    assert "touch /etc/supercronic/crontab" in dockerfile

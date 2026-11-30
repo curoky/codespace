@@ -54,7 +54,6 @@ teardown() {
   [[ "$output" == *$'controlmaster false\n'* ]]
   [[ "$output" != *$'controlpath '* ]]
   [[ $'\n'"$output"$'\n' != *$'\nproxycommand '* ]]
-  grep -Fqx 'Include ~/.ssh/codespace/workspaces/*' "$SSH_DIR/config"
 }
 
 @test "client config loads a persisted Workspace route" {

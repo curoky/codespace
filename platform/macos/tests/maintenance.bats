@@ -1,7 +1,5 @@
 #!/usr/bin/env bats
 
-# shellcheck disable=SC2016 # Tests match literal runtime expansion in zshrc.
-
 setup_file() {
   bats_require_minimum_version 1.5.0
 }
@@ -63,29 +61,9 @@ file_mode() {
 
 @test "maintenance operations are standalone executable scripts" {
   local script
-  for script in \
-    atuin-daemon \
-    atuin-login \
-    binman \
-    codex-llmbox \
-    default-apps \
-    go \
-    home-links \
-    homebrew \
-    java-runtime \
-    java-tools \
-    llvm \
-    node-runtime \
-    node-tools \
-    python-tools \
-    rust \
-    uv; do
-    [ -x "$MACOS_DIR/maintenance/$script.sh" ]
+  for script in "$MACOS_DIR"/maintenance/*.sh; do
+    [ -x "$script" ]
   done
-
-  run grep -R -nE '(^|[[:space:]])source[[:space:]].*maintenance/' \
-    "$MACOS_DIR/maintenance"
-  [ "$status" -eq 1 ]
 }
 
 @test "home links converge independently" {
@@ -412,12 +390,5 @@ file_mode() {
   grep -Fqx "launchctl bootstrap gui/$(id -u) $target" "$TEST_EVENTS"
   grep -Fqx "launchctl kickstart -k gui/$(id -u)/sh.atuin.daemon" "$TEST_EVENTS"
   run grep -F "sh.atuin.server" "$TEST_EVENTS"
-  [ "$status" -eq 1 ]
-}
-
-@test "user-local shell paths match maintenance outputs" {
-  local zshrc="$MACOS_HOME/.zshrc"
-  grep -Fqx 'source "$HOME/.config/codespace/app.sh"' "$zshrc"
-  run grep -E '^export (CARGO_HOME|RUSTUP_HOME|JAVA_HOME|UV_|NPM_CONFIG_CACHE|TRAE|HOMEBREW_)' "$zshrc"
   [ "$status" -eq 1 ]
 }

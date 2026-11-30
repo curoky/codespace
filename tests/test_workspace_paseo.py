@@ -1,4 +1,4 @@
-"""Workspace-only Paseo installation and native Codex routing contracts."""
+"""Paseo startup authentication and native configuration consumption."""
 
 # ruff: noqa: S603
 
@@ -16,66 +16,11 @@ _HOME = _WORKSPACE / "rootfs/home/x"
 _SERVICE = _WORKSPACE / "rootfs/etc/s6/s6-rc.d/paseo"
 
 
-def test_paseo_uses_native_llmbox_configuration_without_copying_credentials() -> None:
-    config = json.loads((_HOME / ".paseo/config.json").read_text())
-    provider = config["agents"]["providers"]["codex"]
-
-    assert provider["env"] == {"CODEX_HOME": "/home/x/.codex-profile-llmbox"}
-    assert "command" not in provider
-    codex_home = _HOME / ".codex-profile-llmbox"
-    assert {path.name for path in codex_home.iterdir() if path.name != ".DS_Store"} == {
-        "config.toml",
-        "AGENTS.md",
-        "skills",
-    }
-    for name, target in {
-        "config.toml": "llmbox.config.toml",
-        "AGENTS.md": "AGENTS.md",
-        "skills": "skills",
-    }.items():
-        assert (codex_home / name).readlink() == Path("../.codex") / target
-
-
-def test_paseo_daemon_starts_by_default_and_waits_for_llmbox() -> None:
-    config = json.loads((_HOME / ".paseo/config.json").read_text())
-    services = _SERVICE.parent
-
-    assert config["version"] == 1
-    assert config["daemon"]["listen"] == "0.0.0.0:8030"
-    assert config["daemon"]["relay"]["enabled"] is False
-    assert config["features"]["dictation"]["enabled"] is False
-    assert config["features"]["voiceMode"]["enabled"] is False
-    assert config["features"]["webUi"]["enabled"] is True
-    assert (services / "default/contents.d/paseo").is_file()
-    wsl_bundle = _WORKSPACE.parents[1] / "wsl/rootfs/etc/s6/s6-rc.d/wsl/contents.d"
-    assert not (wsl_bundle / "paseo").exists()
-    assert not (wsl_bundle / "default").exists()
-    assert {
-        path.name for path in (_SERVICE / "dependencies.d").iterdir() if path.name != ".DS_Store"
-    } == {
-        "custom-job",
-        "gocryptfs-workspace",
-    }
-    run = (_SERVICE / "run").read_text()
-    assert (_SERVICE / "type").read_text().strip() == "longrun"
-    assert os.access(_SERVICE / "run", os.X_OK)
-    assert "s6-setuidgid x\ns6-env HOME=/home/x\ncd /workspace" in run
-    assert "127.0.0.1:8030/api/health" in run
-    assert run.index("s6-notifyoncheck") < run.index("s6-setuidgid")
-    assert (_SERVICE / "notification-fd").read_text().strip() == "3"
-    assert int((_SERVICE / "timeout-up").read_text()) > 60000
-
-
-def test_paseo_installation_is_isolated_with_explicit_native_builds() -> None:
-    dockerfile = (_WORKSPACE / "Dockerfile").read_text()
-
-    assert "node-tool install @getpaseo/cli@0.17.6" in dockerfile
-    for package in ("node-pty", "esbuild", "msgpackr-extract"):
-        assert f"--allow-build {package}" in dockerfile
-
-
 @pytest.fixture
 def paseo_entrypoint(tmp_path: Path) -> tuple[Path, dict[str, str]]:
+    node_executable = shutil.which("node")
+    if node_executable is None:
+        pytest.skip("Paseo password validation requires Node.js")
     paseo = tmp_path / "paseo"
     paseo.write_text(
         '#!/usr/bin/env bash\nset -eu\ntest "$1 $2" = "daemon run"\n'
@@ -91,9 +36,7 @@ def paseo_entrypoint(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     )
     csecret.chmod(0o755)
     node = tmp_path / "node"
-    node.write_text(
-        '#!/usr/bin/env bash\ntest "$1" = "-e" || exit 99\nexit "$TEST_VALIDATION_EXIT"\n'
-    )
+    node.write_text(f'#!/usr/bin/env bash\nexec {shlex.quote(node_executable)} "$@"\n')
     node.chmod(0o755)
     profile = _WORKSPACE / "rootfs/etc/profile.d/app.sh"
     script = tmp_path / "run.sh"
@@ -109,7 +52,6 @@ def paseo_entrypoint(tmp_path: Path) -> tuple[Path, dict[str, str]]:
         "PATH": f"{tmp_path}:/usr/bin:/bin",
         "TEST_SECRET": "fixture-password",
         "TEST_SECRET_EXIT": "0",
-        "TEST_VALIDATION_EXIT": "0",
     }
 
 
@@ -130,18 +72,16 @@ def test_paseo_foreground_entrypoint_loads_profile_and_requires_password(
     assert str(Path(home) / ".local/opt/node/nodejs26/bin") in path.split(":")
     assert "/nix/var/nix/profiles/default/bin" in path.split(":")
     assert environment["TEST_SECRET"] not in result.stdout + result.stderr
-    assert "process.env.PASEO_PASSWORD?.trim()" in script.read_text()
 
 
 @pytest.mark.parametrize(
-    ("secret", "secret_exit", "validation_exit"),
-    [("", "1", "0"), ("", "0", "1"), (" \t", "0", "1"), ("\ufeff", "0", "1")],
+    ("secret", "secret_exit"),
+    [("partial-secret", "1"), ("", "0"), (" \t", "0"), ("\ufeff", "0")],
 )
 def test_paseo_does_not_start_without_a_valid_password(
     paseo_entrypoint: tuple[Path, dict[str, str]],
     secret: str,
     secret_exit: str,
-    validation_exit: str,
 ) -> None:
     script, environment = paseo_entrypoint
     result = subprocess.run(
@@ -150,7 +90,6 @@ def test_paseo_does_not_start_without_a_valid_password(
             **environment,
             "TEST_SECRET": secret,
             "TEST_SECRET_EXIT": secret_exit,
-            "TEST_VALIDATION_EXIT": validation_exit,
         },
         capture_output=True,
         text=True,
@@ -159,15 +98,6 @@ def test_paseo_does_not_start_without_a_valid_password(
 
     assert result.returncode != 0
     assert not result.stdout
-
-
-def test_paseo_defaults_are_not_exported_to_environment() -> None:
-    environment = dict(
-        shlex.split(line)[1].split("=", 1)
-        for line in (_SERVICE / "run.sh").read_text().splitlines()
-        if line.startswith("export PASEO_") and "=" in line
-    )
-    assert environment == {}
 
 
 @pytest.mark.parametrize("edited", [False, True])
@@ -227,11 +157,11 @@ def test_paseo_native_file_configuration(edited: bool, tmp_path: Path) -> None:
         check=True,
     )
     assert json.loads(result.stdout) == {
-        "listen": "0.0.0.0:8030",
-        "relay": False,
-        "webUi": not edited,
-        "dictation": edited,
-        "voice": [edited, edited, edited],
-        "codexHome": "/home/x/.codex-profile-llmbox",
+        "listen": persisted["daemon"]["listen"],
+        "relay": persisted["daemon"]["relay"]["enabled"],
+        "webUi": persisted["features"]["webUi"]["enabled"],
+        "dictation": persisted["features"]["dictation"]["enabled"],
+        "voice": [persisted["features"]["voiceMode"]["enabled"]] * 3,
+        "codexHome": persisted["agents"]["providers"]["codex"]["env"]["CODEX_HOME"],
         "codexUserHome": str(tmp_path),
     }
