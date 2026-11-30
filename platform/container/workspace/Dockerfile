@@ -3,7 +3,8 @@ ARG BASE_IMAGE=debian:13
 
 # --------------------------- Standalone binaries ----------------------------
 FROM docker.io/debian:latest AS stage_sb
-RUN apt-get update -y && apt-get install -y curl
+RUN apt-get update -y && apt-get install -y curl \
+  && rm -rf /var/lib/apt/lists/*
 
 COPY platform/container/workspace/config/binman.yaml /tmp/binman.yaml
 # Some packages expose sbin as a symlink to bin; preserve Debian's real directory after linking.
@@ -23,9 +24,11 @@ FROM docker.io/debian:stable-slim AS stage_conda
 
 RUN apt-get update -y \
   && apt-get install -y --no-install-recommends ca-certificates curl \
+  && rm -rf /var/lib/apt/lists/* \
   && curl -fsSL -o /tmp/miniconda.sh \
     "https://repo.anaconda.com/miniconda/Miniconda3-latest-Linux-$(uname -m).sh" \
   && bash /tmp/miniconda.sh -b -u -p /home/x/.local/opt/conda \
+  && rm /tmp/miniconda.sh \
   && /home/x/.local/opt/conda/bin/conda clean -afy
 
 COPY platform/container/workspace/scripts/install-conda-environment.sh /home/x/.local/opt/conda/condabin/install-conda-environment
@@ -36,6 +39,7 @@ ENV CARGO_HOME=/home/x/.local/opt/rust/cargo RUSTUP_HOME=/home/x/.local/opt/rust
 ENV PATH=/home/x/.local/opt/rust/cargo/bin:${PATH}
 RUN apt-get update -y \
   && apt-get install -y --no-install-recommends ca-certificates curl \
+  && rm -rf /var/lib/apt/lists/* \
   && curl https://sh.rustup.rs -sSf | bash -s -- -y --profile minimal --no-modify-path --default-toolchain 1.100.0 \
   && rustup component add clippy rustfmt rust-src rust-analyzer llvm-tools
 
@@ -53,12 +57,15 @@ FROM docker.io/golang:1.27.4 AS stage_workspace_tools
 ENV CGO_ENABLED=0
 WORKDIR /src
 COPY platform/container/workspace/go.mod platform/container/workspace/go.sum ./
-RUN go mod download
+# Cache mounts stay out of registry exports; builds also work when these mounts are empty.
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY platform/container/workspace/agent/ ./agent/
 COPY platform/container/workspace/tools/node-tool/ ./tools/node-tool/
 COPY platform/container/workspace/tools/java-tool/ ./tools/java-tool/
 COPY platform/container/workspace/tools/codex-llmbox/ ./tools/codex-llmbox/
-RUN go build -mod=readonly -trimpath -o /out/node-tool ./tools/node-tool \
+RUN --mount=type=cache,target=/go/pkg/mod \
+  --mount=type=cache,target=/root/.cache/go-build \
+  go build -mod=readonly -trimpath -o /out/node-tool ./tools/node-tool \
   && go build -mod=readonly -trimpath -o /out/java-tool ./tools/java-tool \
   && go build -mod=readonly -trimpath -o /out/codex-llmbox ./tools/codex-llmbox \
   && go build -mod=readonly -trimpath -o /out/workspace-agent ./agent
@@ -66,7 +73,8 @@ RUN go build -mod=readonly -trimpath -o /out/node-tool ./tools/node-tool \
 # ----------------------------------- Java -----------------------------------
 FROM docker.io/debian:stable-slim AS stage_java
 RUN apt-get update -y \
-  && apt-get install -y --no-install-recommends ca-certificates
+  && apt-get install -y --no-install-recommends ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
 ADD --checksum=sha256:27eda854481d20806d918b30cdd417c6bed4fd15882e24f3595dc8ae7fb5d095 \
   https://github.com/adoptium/temurin8-binaries/releases/download/jdk8u514-b01/OpenJDK8U-jdk_x64_linux_hotspot_8u514b01.tar.gz \
   /tmp/openjdk8.tar.gz
@@ -83,9 +91,11 @@ ADD --checksum=sha256:52005a6a0783dee2fd324aea1cc7cc29e6239a700f2eea94f9dd685d07
 RUN gzip -dc /tmp/cs.gz > /home/x/.local/opt/java/cs \
   && chmod 0755 /home/x/.local/opt/java/cs
 
-ENV HOME=/home/x PATH=/home/x/.local/opt/java:${PATH}
+ENV HOME=/home/x PATH=/home/x/.local/opt/java:${PATH} \
+  COURSIER_CACHE=/home/x/.cache/coursier/v1
 COPY --from=stage_workspace_tools /out/java-tool /home/x/.local/opt/java/java-tool
-RUN java-tool \
+RUN --mount=type=cache,target=/home/x/.cache/coursier \
+  java-tool \
     install maven@3.9.16 org.apache.maven:apache-maven:3.9.16 \
     --extract --type zip --classifier bin \
     --executable mvn=bin/mvn --executable mvnDebug=bin/mvnDebug \
@@ -101,9 +111,12 @@ COPY --from=stage_sb /usr/local/store/uv/bin/uv /usr/local/bin/uv
 ENV UV_TOOL_DIR=/home/x/.local/opt/uv/tools \
   UV_TOOL_BIN_DIR=/home/x/.local/opt/uv/bin \
   UV_PYTHON_INSTALL_DIR=/home/x/.local/opt/uv/python \
-  UV_PYTHON_BIN_DIR=/home/x/.local/opt/uv/bin
-RUN apt-get update -y \
+  UV_PYTHON_BIN_DIR=/home/x/.local/opt/uv/bin \
+  UV_LINK_MODE=copy
+RUN --mount=type=cache,target=/root/.cache/uv \
+  apt-get update -y \
   && apt-get install -y --no-install-recommends ca-certificates \
+  && rm -rf /var/lib/apt/lists/* \
   && uv python install --default 3.15.2 \
   && uv tool install copyparty --python "$UV_PYTHON_BIN_DIR/python3.15" \
   && uv tool install licenseheaders --python "$UV_PYTHON_BIN_DIR/python3.15" \
@@ -116,7 +129,8 @@ RUN apt-get update -y \
 # ---------------------------------- Node.js ---------------------------------
 FROM stage_python AS stage_node
 RUN apt-get update -y \
-  && apt-get install -y --no-install-recommends ca-certificates libatomic1 patchelf xz-utils
+  && apt-get install -y --no-install-recommends ca-certificates libatomic1 patchelf xz-utils \
+  && rm -rf /var/lib/apt/lists/*
 ADD --checksum=sha256:4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb \
   https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-x64.tar.xz \
   /tmp/node24.tar.xz
@@ -155,6 +169,7 @@ RUN tar -xzf /tmp/nvidia-container-toolkit.tar.gz -C /tmp \
 FROM docker.io/debian:stable-slim AS stage_nix
 RUN apt-get update -y \
   && apt-get install -y --no-install-recommends ca-certificates curl xz-utils \
+  && rm -rf /var/lib/apt/lists/* \
   && useradd --create-home --uid 5230 --user-group x
 
 RUN mkdir -m 0755 /nix && chown 5230:5230 /nix
@@ -185,6 +200,13 @@ COPY --link platform/container/workspace/rootfs/usr/ /usr/
 COPY --link --chown=5230:5230 platform/container/workspace/rootfs/home/x/ /home/x/
 
 COPY --link --from=stage_sb /usr/local /usr/local
+
+# Configure only rootfs and standalone tools; later SDK layers stay lazy on cache hits.
+RUN --mount=type=bind,source=platform/container/workspace/scripts/configure-system.sh,target=/tmp/configure-system.sh \
+  --mount=type=bind,source=platform/container/workspace/scripts/install-s6.sh,target=/tmp/install-s6.sh \
+  bash /tmp/configure-system.sh \
+  && bash /tmp/install-s6.sh
+
 COPY --link --chown=5230:5230 --from=stage_workspace_tools /out/workspace-agent /opt/workspace-agent
 COPY --link --from=stage_nvidia_container_toolkit /opt/nvidia-container-toolkit/ /opt/nvidia/nvidia-container-toolkit/
 
@@ -200,11 +222,6 @@ COPY --link --chown=5230:5230 --from=stage_rust /home/x/.local/opt/rust /home/x/
 COPY --link --chown=5230:5230 --from=stage_java /home/x/.local/opt/java /home/x/.local/opt/java
 COPY --link --chown=5230:5230 --from=stage_workspace_tools /out/codex-llmbox /home/x/.local/opt/stage_codex_llmbox/bin/codex-llmbox
 COPY --link --chown=5230:5230 platform/container/workspace/tools/csecret/ /home/x/.local/opt/csecret/
-
-RUN --mount=type=bind,source=platform/container/workspace/scripts/configure-system.sh,target=/tmp/configure-system.sh \
-  --mount=type=bind,source=platform/container/workspace/scripts/install-s6.sh,target=/tmp/install-s6.sh \
-  bash /tmp/configure-system.sh \
-  && bash /tmp/install-s6.sh
 
 USER root
 ENTRYPOINT ["/etc/s6/init/bin/init"]

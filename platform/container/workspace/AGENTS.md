@@ -26,8 +26,9 @@
 - root service 只用 root-owned 命令路径；用户 `x` 的挂载身份与 Host 一致，s6 用户服务
   显式设置 HOME。用户软件/cache 与系统内容分离。
 - Runtime 装配用 `COPY --chown` 设置 home/payload 归属，系统 rootfs 保持 root-owned；
-  保留 `COPY --link` 的独立 payload 缓存，全部复制后统一配置系统与生成 s6，不递归
-  改写已复制的 SDK。
+  保留 `COPY --link` 的独立 payload 缓存。rootfs/standalone tools 到位后配置系统与生成
+  s6，再复制 SDK；后续不能添加依赖完整 filesystem 的 `RUN`，避免热构建解包/合并所有
+  大型层，不递归改写已复制的 SDK。
 - Workspace、加密数据与 Podman 挂载根只初始化，不递归 chown、迁移或清理已有数据；
   home-init 的递归归属调整仅限声明的 IDE 目录。
 
@@ -63,6 +64,8 @@
 ### Validation
 
 artifact 行为变化构建 Dockerfile 的最终 `workspace` target，验证无 Resource 也能启动。
+发布配方变化另运行 `docker buildx bake -f platform/container/workspace/docker-bake.hcl --print`，
+核对 variants、tags、cache refs 和 output；`--print` 不构建或发布镜像。
 工具文件/环境声明与原生解析见 [test_tool_config.py](../../../tests/test_tool_config.py)；
 原生工具缺失会 skip，须记录并在所属平台补验证。共享 profile/home 变化同时检查
 [macOS 装配](../../macos/AGENTS.md)；fixture 不证明真实 GUI、服务或平台已生效。
@@ -94,6 +97,7 @@ Go Agent/tools 共用 [go.mod](go.mod)；构建输入、默认值与业务入口
 | 路径 / 入口 | 职责与阅读时机 |
 | --- | --- |
 | [Dockerfile](Dockerfile) / [resource.Dockerfile](resource.Dockerfile) | 主 image 与可选 payload 的 runtime、CLI 声明和装配；[scripts](scripts/) 拥有构建期安装/系统配置 |
+| [docker-bake.hcl](docker-bake.hcl) / [publish-workspace-images](../../../.github/workflows/publish-workspace-images.yaml) | 同一 BuildKit solver 共享 variants 的软件阶段；各 target 独占 cache manifest，workflow 拥有全量刷新与发布互斥 |
 | [binman.yaml](config/binman.yaml) / [binman-resource.yaml](config/binman-resource.yaml) | 两个 image 的 standalone 工具与版本；其余 package 由配方所属 manager 声明 |
 | [app.sh](rootfs/etc/profile.d/app.sh) / [home rootfs](rootfs/home/x/) | 共享工具环境、用户配置与 Shell 入口；变更联动 [macOS](../../macos/AGENTS.md)，[WSL](../../wsl/AGENTS.md) 继承 filesystem |
 | [Config Surfaces](../../../.agents/skills/maintain-tool-config/references/config-surfaces.md) | 工具的文件/环境映射、优先级与原生例外；维护默认配置时阅读 |
