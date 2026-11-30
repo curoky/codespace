@@ -16,10 +16,12 @@ Shell 职责见 [Workspace](../../../../platform/container/workspace/AGENTS.md)�
 | 消费者 | 当前读取方式与保留边界 |
 | --- | --- |
 | Zsh / completion | `.zshrc` 保留原生入口；source 直读共享 app.sh 与 zsh 定义，fpath 直指 Workspace site-functions，不装配中转文件 |
+| Homebrew | `.config/homebrew/brew.env` 与 `.homebrew/brew.env` 两个 Home 发现入口直接 link 同一 macOS source，覆盖有/无 `XDG_CONFIG_HOME` 的调用；不向 Shell 导出文件中的开关 |
 | Starship | 保留 `~/.config/starship.toml` 直指 Workspace 最终 source 的 link，使用原生默认发现路径；不设置 `STARSHIP_CONFIG`，不移动 cache |
 | Git | macOS `.gitconfig` 保留默认入口，原生 include Workspace `.gitconfig`，`core.excludesFile` 直指共享 ignore；身份继续由 repository 配置，不安装无消费者的 user.gitconfig |
 | SSH | macOS `.ssh/config` 保留默认入口，Include 直指仓库静态策略；控制面 `-F`、IdentityFile、UserKnownHostsFile 同样直读来源。动态 routes、socket 和其他可写 known_hosts 留在 Home |
 | Atuin | 保留 `~/.config/atuin/config.toml` 直指 Workspace 最终 source 的 link，使 Shell、daemon、登录脚本共用原生发现入口；不设置 `ATUIN_CONFIG_DIR`，key/session/DB/socket 不改址。config set/enable/disable 会修改共享 source；不把 secret 写进 extra_headers |
+| tmux | macOS 主配置保留 Home 发现入口，插件 payload 用本机 binman 布局，局部配置直读 Workspace 最终 source；`TMUX_CONF`/`TMUX_CONF_LOCAL` 仅在 tmux server 环境中由原生配置设置，不向全局 Shell 导出。插件仍按软件声明选择安装 |
 | IINA / mpv | 保留 `~/.config/mpv/mpv.conf` 直指 macOS source 的 link；IINA 需在高级设置启用自定义配置目录并选择 `~/.config/mpv`，装配不修改其应用偏好。独立 mpv CLI 使用原生默认发现路径；IINA 是否读取须从 GUI 验证 |
 | Editor / Trae sandbox | 保留原生发现入口；Code、Trae、Trae CN 直接 link Code 最终 source，两个 sandbox 目标直接 link Workspace `.trae/sandbox.json`，不经过仓库内中转链接 |
 | Atuin LaunchAgent | Home 标准 LaunchAgents 目录保留直指仓库 plist 的 link，保证登录发现；bootstrap 仓库路径本身不能替代下次登录的发现入口。plist 用绝对路径，不作 Shell 展开 |
@@ -27,28 +29,33 @@ Shell 职责见 [Workspace](../../../../platform/container/workspace/AGENTS.md)�
 bat 的 `BAT_CONFIG_PATH`、Nix 的 `NIX_USER_CONF_FILES`/`NIXPKGS_CONFIG` 和新版 Bazel
 的 `BAZELRC` 尚不能保证覆盖所有脚本、GUI/IDE 入口，继续保留默认文件；Nixpkgs selector
 还依赖 impure evaluation。Ruff/mypy/uv 的显式配置选择会改变项目配置发现或合并，不能
-机械替代用户默认文件。Kerberos、Vim、tmux 的原生发现入口同样保留；`KRB5CCNAME`、
-`TMUX_CONF_LOCAL` 分别只控制 cache 与第三方 tmux 局部覆盖，不是主配置 selector。
+机械替代用户默认文件。Kerberos、Vim、tmux 的原生发现入口同样保留；Linux 的
+`KRB5CCNAME` 只选择凭据 cache，不是主配置 selector。
 不将 `XDG_CONFIG_HOME`、`CODEX_HOME`、`TRAE_HOME`、`T3CODE_HOME` 整体指向仓库；
 AI rules/skills 保留逐项发现入口，避免将容器专属内容和可写安装目录一起引入 macOS。
 
-## Existing Environment Sources
+## Tool Default Sources
 
 | 工具 / 设置 | 配置文件与环境入口 | 消费约束 |
 | --- | --- | --- |
-| npm cache | `NPM_CONFIG_CACHE` | `.npmrc` 会由 npm login/config 写入凭据/用户状态，不补 cache 文件副本；prefix 仍由原有文件拥有 |
-| Ruff、mypy cache | 共享 `.config/ruff/ruff.toml`、`.config/mypy/config`；`RUFF_CACHE_DIR`、`MYPY_CACHE_DIR` | 环境覆盖文件；项目选择不同 cache 时同时覆盖项目环境 |
-| Conda ToS plugin | Workspace `.config/conda/condarc`；`CONDA_PLUGINS_AUTO_ACCEPT_TOS` | plugin 设置由 Conda plugin context 解析；测试只读设置，不触发 ToS 操作 |
-| Nix search path | Workspace 用户 `.config/nix/nix.conf`；`NIX_PATH` | Nix search path 不展开 `~`，固定 rootfs 用户用绝对路径；其余 Nix 默认值只维护原生文件 |
-| Kerberos cache name | Workspace `/etc/krb5.conf`、macOS `Library/Preferences/edu.mit.Kerberos`；`KRB5CCNAME` | MIT 用 `default_ccache_name`，Apple Heimdal 用 `default_cc_name`；两端均指定 `FILE:` 类型，不复制 cache 内容 |
+| npm cache / prefix | 共享 `.npmrc` | 原生展开 `${HOME}`；项目 `.npmrc`、调用方环境与 CLI 按原生优先级覆盖，显式 `--userconfig` 会替换用户文件；macOS 独立 copy 隔离 npm login/config 写入的凭据与用户状态 |
+| Homebrew analytics / auto-update | macOS `.config/homebrew/brew.env` | 原生文件使用 `NAME=value`，不支持 Shell 展开；按 system、prefix、user 顺序读取并覆盖已有环境，system priority 开关可让系统文件最后覆盖，见 [原生说明](https://docs.brew.sh/Manpage#environment) |
+| Ruff、mypy cache | 共享 `.config/ruff/ruff.toml`、`.config/mypy/config` | 用户文件不自动与项目配置合并：无项目配置时使用 Home cache；有项目配置时由项目决定，未声明 cache 时使用项目默认目录。不给项目强加环境覆盖或配置继承 |
+| Conda ToS plugin | Workspace `.config/conda/condarc` | plugin 设置由 Conda plugin context 解析；用户文件只作用于受管用户，不为 root 增加设置；验证只读配置，不触发 ToS 操作 |
+| Nix search path | Workspace 用户 `.config/nix/nix.conf` | Nix search path 不展开 `~`，固定 rootfs 用户用绝对路径；用户文件不影响 root 或 macOS 的默认值；不设置 `NIX_PATH` 覆盖原生搜索路径 |
+| Kerberos cache name | Workspace `/etc/krb5.conf` 与 Linux `KRB5CCNAME`；macOS `Library/Preferences/edu.mit.Kerberos` | Host 可挂载并遮蔽 Workspace 的系统配置，Shell/Agent/cron 因而保留 secret cache 选择；镜像文件供未被挂载覆盖的消费者使用。macOS 两种实现均读取该用户文件，分别使用 MIT 的 `default_ccache_name` 与 Apple Heimdal 的 `default_cc_name`，无需 Shell 覆盖；不复制 cache 内容 |
 | Go proxy | 原生默认值、用户配置或调用方 `GOPROXY` | 不强制默认 proxy；不分发用户 env 文件或设置 `GOENV=off`，用户可通过 `go env -w` 写本机状态 |
-| uv system certs | macOS `.config/uv/uv.toml`；`UV_SYSTEM_CERTS` | 原生 key `system-certs`；Workspace 未声明此平台默认值，不机械增加 |
-| Trae seed relay | 共享 `.trae/traecli.toml`；`TRAE_SEED_SUPER_RELAY_ENABLED` | 当前 CLI 使用带 `TRAE_` 前缀的变量；`.trae-cn` 复用共享 source |
+| uv system certs | macOS `.config/uv/uv.toml` | 原生 key `system-certs`；项目配置可覆盖用户默认值，`--no-config` 或显式 `--config-file` 可跳过用户文件；Workspace 未声明此平台默认值，不机械增加 |
+| Trae seed relay | 共享 `.trae/traecli.toml` 的 `seed_super_relay_enabled` 与 profile 中的 `TRAE_SEED_SUPER_RELAY_ENABLED=true` | 按项目明确要求保留环境声明，作为普通默认值迁移的例外；`.trae-cn` 复用共享 source |
 
 ## Service Startup Sources
 
+Service 镜像不参与普通工具环境变量迁移。s6/LaunchAgent 既有环境变量继续由所属
+definition 管理，不迁入配置文件，也不在安装或启动脚本中生成配置。
+
 Atuin Server 的 `ATUIN_HOST`、`ATUIN_PORT`、`ATUIN_OPEN_REGISTRATION` 留在归档 s6
-definition 与可选 plist，DB URI 仍是凭据输入；配置维护不启用归档或可选服务。
+definition 与可选 plist，DB URI 仍是凭据输入；不新增 server.toml 或启用归档/可选服务。
+pyannote 的 `PYANNOTE_METRICS_ENABLED` 保留在模型运行入口，不修改包内配置或安装流程。
 
 rclone remotes、Paseo 结构化配置与共享 Atuin client 文件继续由原生消费者读取，见下表。
 
@@ -57,7 +64,7 @@ rclone remotes、Paseo 结构化配置与共享 Atuin client 文件继续由原�
 | 当前文件设置 | 保留文件的原因 |
 | --- | --- |
 | SSH login cwd | Workspace `.zlogin` 在 SSH 交互式登录时读取 s6 保存的 `CODESPACE_OPEN_PATH`，复用已部署的项目打开路径；不放入共享 profile 或 macOS home 分发 |
-| npm prefix、bat theme、Conda auto_activate | 分别由共享 `.npmrc`、`.config/bat/config`、Workspace `.config/conda/condarc` 拥有；不添加环境覆盖；macOS `.npmrc` 按平台指南安装独立副本 |
+| bat theme、Conda auto_activate | 分别由共享 `.config/bat/config`、Workspace `.config/conda/condarc` 拥有；不添加环境覆盖 |
 | Atuin client settings | 共享 `.config/atuin/config.toml` 由 Shell client、s6 daemon 与 macOS daemon 原生读取；macOS 保留默认路径的单文件 link，不复制 scalar/array 到 profile 或 plist，保留文件 watcher 的修改入口 |
 | Nix CLI 默认值 | Workspace `/etc/nix/nix.conf`、macOS `.config/nix/nix.conf` 拥有设置，不反向生成 `NIX_CONFIG` |
 | Paseo daemon / features | Workspace `.paseo/config.json` 拥有默认值；不加 `PASEO_LISTEN` 或 feature/relay 环境覆盖，Web UI 保持原生修改能力；密码仍是凭据输入 |
@@ -66,7 +73,7 @@ rclone remotes、Paseo 结构化配置与共享 Atuin client 文件继续由原�
 | rclone remotes | Workspace `/etc/rclone.conf` 由两个 serve definition 的原生 `--config` 读取，不复制 `RCLONE_CONFIG_<REMOTE>_<OPTION>` |
 | Git `.gitconfig`、global ignore | macOS 原生入口 include 共享最终来源；`GIT_CONFIG_GLOBAL` 只覆盖继承环境的消费者，`GIT_CONFIG_COUNT/KEY/VALUE` 是 command scope，会压过 repository config，不能将 global defaults 升格成命令覆盖 |
 | Starship format/module settings | `STARSHIP_CONFIG` 只选择文件，`STARSHIP_SHELL/SESSION_KEY` 属于运行状态，不表达这些设置 |
-| Vim、tmux options、Bazel JVM startup | 原生文件配置；`TMUX_CONF_LOCAL` 只选择文件，通用 Java 环境会影响所有 JVM，不等价 Bazel startup scope；macOS 分发共享 `.bazelrc` |
+| Vim、tmux options、Bazel JVM startup | 原生文件配置；tmux 的插件路径与局部覆盖由自己的配置拥有，通用 Java 环境会影响所有 JVM，不等价 Bazel startup scope；macOS 分发共享 `.bazelrc` |
 | Codex / Trae model、permission、features、editor rules 等 | CLI `-c` 是显式覆盖，不存在可编造的 `CODEX_MODEL` 等通用环境 key；按当前 schema 保留文件。Trae telemetry 文件和多条 sink env 并非逐项等价，不能据此虚构文件字段 |
 | Codex config / MCP / plugins | `.codex/config.toml` 统一由 Workspace 来源维护，含 CLI 默认值、容器 trust 与 Desktop 偏好；macOS 强制 copy，服务 profile 独立。MCP、插件及额外来源用同文件的 `mcp_servers`、`plugins`、`marketplaces`；不回存凭据、Desktop 注入的运行环境路径和安装记录，见 [schema](https://developers.openai.com/codex/config-schema.json) |
 | Codex LLMBox profile / auth | `-p llmbox` 原生读取独立的 `.codex/llmbox.config.toml`；共享模板由 Workspace custom-job 与 [macOS 维护](../../../../platform/macos/maintenance/codex-llmbox.sh) 消费，后者设置当前用户 helper 路径。profile/auth 从 csecret 生成，不作为 home-links 默认配置分发 |
@@ -103,8 +110,8 @@ uv 的 tool/runtime 安装目录由 `UV_TOOL_DIR`、`UV_TOOL_BIN_DIR`、
 `UV_PYTHON_INSTALL_DIR`、`UV_PYTHON_BIN_DIR` 控制，当前 uv settings/schema 没有文件等价
 key。`CARGO_HOME`、`RUSTUP_HOME`、`JAVA_HOME`、`CUDA_HOME`、`LD_LIBRARY_PATH`、
 `PATH`、XDG、`HOME`、临时目录与 Workspace/session/proxy 是发现或进程环境合同，不
-编造对应配置文件。Homebrew analytics/auto-update 开关和 Buildah isolation 同样保留
-原生环境入口。Trae 独立 trace/feedback sink 变量在两端同步，没有已核实文件 key 的项
+编造对应配置文件。Buildah isolation 保留原生环境入口。
+Trae 独立 trace/feedback sink 变量在两端同步，没有已核实文件 key 的项
 保持 env-only；不能把多个 sink 合并为一个 endpoint 并声称等价。
 
 token、password、Atuin DB URI、动态 auth/session 文件按凭据流程维护，不因补文件把 secret

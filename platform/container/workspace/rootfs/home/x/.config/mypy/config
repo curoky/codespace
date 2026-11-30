@@ -1,2 +1,3 @@
+# Mypy selects one config file; a project config replaces this user default.
 [mypy]
 cache_dir = ~/.cache/mypy

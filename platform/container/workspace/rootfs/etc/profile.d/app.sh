@@ -36,16 +36,6 @@ export_linux() {
   fi
 }
 
-export_darwin() {
-  if [ "$codespace_platform" = Darwin ]; then
-    export "${@?}"
-  fi
-}
-
-# homebrew
-export_darwin HOMEBREW_NO_ANALYTICS=1
-export_darwin HOMEBREW_NO_AUTO_UPDATE=1
-
 # user tools
 add_path "$HOME/.local/bin"
 
@@ -56,26 +46,21 @@ add_path "$CARGO_HOME/bin"
 add_path "$HOME/.local/opt/rust/cargo/bin"
 
 # python
-export RUFF_CACHE_DIR="$HOME/.cache/ruff"
-export MYPY_CACHE_DIR="$HOME/.cache/mypy"
 export UV_TOOL_DIR="$HOME/.local/opt/uv/tools"
 export UV_TOOL_BIN_DIR="$HOME/.local/opt/uv/bin"
 export UV_PYTHON_INSTALL_DIR="$HOME/.local/opt/uv/python"
 export UV_PYTHON_BIN_DIR="$HOME/.local/opt/uv/bin"
-export_darwin UV_SYSTEM_CERTS=true
 add_path "$UV_TOOL_BIN_DIR"
 add_path "$UV_PYTHON_BIN_DIR"
 add_path_linux /opt/resource/home/x/.local/opt/uv/bin
 
 # conda
-export_linux CONDA_PLUGINS_AUTO_ACCEPT_TOS=yes
 add_path_linux "$HOME/.local/opt/conda/condabin"
 
 # resource
 add_path_linux /opt/resource/usr/local/bin
 
 # go
-# export_darwin GOPROXY="https://goproxy.cn,direct"
 add_path "$HOME/go/bin"
 add_path "$HOME/.local/opt/go/go1.27/bin"
 add_path_linux /usr/local/profile/go/bin
@@ -96,7 +81,6 @@ add_path_linux /opt/resource/home/x/.local/opt/java/tools/bin
 add_path "$JAVA_HOME/bin"
 
 # nodejs
-export NPM_CONFIG_CACHE="$HOME/.cache/npm"
 add_path_linux "$HOME/.local/share/pnpm/bin"
 add_path "$HOME/.local/opt/node"
 add_path "$HOME/.local/opt/node/tools/bin"
@@ -110,7 +94,6 @@ add_path_linux /opt/podman/bin
 export_linux BUILDAH_ISOLATION=chroot
 
 # nix
-export_linux NIX_PATH="$HOME/.nix-defexpr/channels"
 add_path /nix/var/nix/profiles/default/bin
 add_path_linux "$HOME/.local/state/nix/profiles/profile/bin"
 
@@ -121,15 +104,12 @@ add_path_linux /opt/nvidia/nsight-systems-cli/2026.3.1/bin
 export_linux LD_LIBRARY_PATH=/usr/local/cuda/lib64
 
 # kerberos
+# Host mounts can replace /etc/krb5.conf; this selects the Workspace secret cache.
 export_linux KRB5CCNAME=FILE:/opt/secret/krb5_ccache
-export_darwin KRB5CCNAME=FILE:/tmp/krb5_ccache
-
-# tmux
-export TMUX_CONF_LOCAL="$HOME/.config/tmux/tmux.conf.local"
 
 export PATH="${codespace_paths:+$codespace_paths:}${PATH:-}"
 unset codespace_paths codespace_platform
-unset -f add_path add_path_linux add_path_darwin export_linux export_darwin
+unset -f add_path add_path_linux add_path_darwin export_linux
 
 # trae
 export TRAECLI_TRACE_ENABLED=false

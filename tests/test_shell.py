@@ -248,12 +248,9 @@ def test_macos_shell_preserves_inherited_node_selection(
     expected_version = inherited_versions[0] if inherited_versions else 26
     script = (
         'PATH="$4"; '
-        "unset HOMEBREW_NO_ANALYTICS HOMEBREW_NO_AUTO_UPDATE; "
         "uname() { printf 'Darwin\\n'; }; "
         "function /opt/homebrew/bin/brew() { "
         'test "$1" = shellenv; '
-        'printf \'test "%s:%s" = "1:1"\\n\' '
-        '"${HOMEBREW_NO_ANALYTICS:-}" "${HOMEBREW_NO_AUTO_UPDATE:-}"; '
         "printf '%s\\n' 'export PATH=\"/opt/homebrew/bin:/opt/homebrew/sbin:$PATH\"'; "
         "}; "
         f'eval "$1"; test "$(node)" = node{expected_version}; '
