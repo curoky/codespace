@@ -70,6 +70,7 @@ link_home_path "$workspace_home" ".ssh/workspace_login_key_ed25519" \
 link_home_path "$macos_home" ".ssh/codespace/known_hosts/codespace"
 
 link_home_path "$macos_home" ".zshrc"
+link_home_path "$workspace_home" ".local/share/zsh/site-functions/_ssh_hosts"
 link_home_path "$workspace_rootfs" "etc/profile.d/app.sh" ".config/codespace/app.sh" 0644
 link_home_path "$workspace_home" ".bazelrc"
 link_home_path "$workspace_home" ".config/ruff/ruff.toml"
