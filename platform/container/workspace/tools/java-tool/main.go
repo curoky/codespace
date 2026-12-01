@@ -37,6 +37,7 @@ func command(home string) *cobra.Command {
 	install.Flags().StringVar(&options.root, "root", filepath.Join(home, ".local/opt/java/tools"), "Distributions and launchers root")
 	install.Flags().BoolVar(&options.extract, "extract", false, "Extract a ZIP or TAR archive")
 	install.Flags().StringArrayVar(&options.repositories, "repository", nil, "Additional Maven repository (repeatable)")
+	install.Flags().BoolVar(&options.preferIPv6, "prefer-ipv6", false, "Prefer IPv6 addresses for Coursier downloads")
 	install.Flags().StringVar(&options.artifactType, "type", "", "Artifact type to fetch")
 	install.Flags().StringVar(&options.classifier, "classifier", "", "Artifact classifier to fetch")
 	install.Flags().StringVar(&options.checksum, "checksum", "", "Expected sha256:HASH for a single artifact (required for URLs)")

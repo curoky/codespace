@@ -25,7 +25,7 @@ var launcherTemplate = template.Must(template.New("launcher").Funcs(template.Fun
 
 type installOptions struct {
 	java, root, artifactType, classifier, checksum string
-	inheritJava, extract                           bool
+	inheritJava, extract, preferIPv6               bool
 	executables, mainClasses, executableDirs       []string
 	repositories                                   []string
 }
