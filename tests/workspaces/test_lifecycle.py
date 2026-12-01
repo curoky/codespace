@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from typing import Literal
 
 import pytest
+from pydantic import SecretStr
 
 from codespace import control as control_module
 from codespace import workspaces as inventory
@@ -92,6 +93,9 @@ class FakeAgent:
     def authorize_provider(self) -> None:
         pass
 
+    def t3_pairing(self) -> SecretStr:
+        return SecretStr("one-time-token")
+
 
 @pytest.fixture
 def manager(config: Config, monkeypatch: pytest.MonkeyPatch) -> ControlPlane:
@@ -104,6 +108,29 @@ def manager(config: Config, monkeypatch: pytest.MonkeyPatch) -> ControlPlane:
     )
     control = ControlPlane(config, transport=FakeTransport())  # type: ignore[arg-type]
     return control
+
+
+@pytest.mark.parametrize("ipv4", ["192.0.2.42", ""])
+def test_t3_pairing_uses_actual_port_and_host_environment(
+    manager: ControlPlane, config: Config, monkeypatch: pytest.MonkeyPatch, ipv4: str
+) -> None:
+    running = deployed_container(config.workspace_spec("scratch", "home", "debug"))
+    running.attrs["NetworkSettings"] = {
+        "Ports": {"8040/tcp": [{"HostIp": ipv4 or "::", "HostPort": "49160"}]}
+    }
+    monkeypatch.setattr(control_module.container, "find_container", lambda *_a, **_kw: running)
+    monkeypatch.setattr(
+        host_runtime,
+        "read_environment",
+        lambda *_a, **_kw: {"MY_HOST_IP": ipv4, "MY_HOST_IPV6": "2001:db8::42"},
+    )
+    pairing = manager.pair_t3code(Resource("home", "debug", "scratch"))
+
+    assert (pairing.address, pairing.port) == (ipv4 or "2001:db8::42", 49160)
+    assert pairing.credential.get_secret_value() == "one-time-token"
+    assert "one-time-token" not in repr(pairing)
+    assert manager.transport.socket_forwards == [("home", "/deployed/control/agent.sock")]
+    assert manager.operations.list() == []
 
 
 def test_container_name_collision_fails_before_creation(

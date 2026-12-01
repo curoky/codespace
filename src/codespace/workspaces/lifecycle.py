@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from dataclasses import dataclass
+from ipaddress import ip_address
 from typing import cast
 
 from podman import PodmanClient
 from podman.domain.containers import Container
+from pydantic import SecretStr
 
 from codespace.resources import ResourceConflict
-from codespace.runtime import container
+from codespace.runtime import container, host
 from codespace.runtime.container import ContainerSpec, PortSpec
 from codespace.runtime.transport import PodmanTransport
 from codespace.workspaces import (
@@ -28,6 +31,40 @@ from codespace.workspaces import (
 
 _AGENT_START_TIMEOUT = 60.0
 _AGENT_READY_TIMEOUT = 15 * 60.0
+
+
+@dataclass(frozen=True, slots=True)
+class T3Pairing:
+    address: str
+    port: int
+    credential: SecretStr
+
+
+def pair_t3code(actual: Workspace, transport: PodmanTransport, running: Container) -> T3Pairing:
+    environment = host.read_environment(
+        transport.ssh_route(actual.host), ["MY_HOST_IP", "MY_HOST_IPV6"], required=False
+    )
+    ipv4 = environment.get("MY_HOST_IP", "").strip()
+    value = ipv4 or environment.get("MY_HOST_IPV6", "").strip()
+    if not value:
+        raise ResourceConflict(f"host {actual.host!r} exports neither MY_HOST_IP nor MY_HOST_IPV6")
+    address = ip_address(value)
+    if address.version != (4 if ipv4 else 6) or address.is_loopback or address.is_unspecified:
+        raise ResourceConflict(
+            "MY_HOST_IP must be a reachable IPv4 address; MY_HOST_IPV6 an IPv6 address"
+        )
+    bindings = [
+        port
+        for port in actual.published_ports
+        if port.target == 8040
+        and port.protocol == "tcp"
+        and port.host_ip in {str(address), "0.0.0.0" if ipv4 else "::"}  # noqa: S104 - match Podman metadata
+    ]
+    if len(bindings) != 1:
+        raise ResourceConflict(f"T3 requires one publication of port 8040 reachable at {address}")
+    return T3Pairing(
+        str(address), bindings[0].published, agent.connect(actual, transport, running).t3_pairing()
+    )
 
 
 def check_inventory(client: PodmanClient, spec: WorkspaceSpec) -> None:
@@ -110,14 +147,7 @@ def inspect_deletion(
             f"container {actual.id!r} is {actual.status}; "
             "repository state cannot be inspected while it is not running"
         )
-    control_source = next(
-        mount["Source"]
-        for mount in running.attrs["Mounts"]
-        if mount["Destination"] == CONTROL_MOUNT
-    )
-    return agent.WorkspaceAgentClient(
-        transport.forward_socket(actual.host, f"{control_source}/agent.sock")
-    ).git_state()
+    return agent.connect(actual, transport, running).git_state()
 
 
 def container_spec(

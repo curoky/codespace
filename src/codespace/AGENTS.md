@@ -21,6 +21,9 @@ single-process/single-worker，operation 不持久恢复或跨 worker 协调。
   loopback 入口须显式配置认证/网络边界。Host socket 只授予 maintenance owner。
 - 应用端口省略 published 时由 Podman 分配；实际映射只读 Podman metadata，重建后可变。
   配置不回写分配结果，Web 不以 desired port 或 SSH alias 推测可访问地址。
+- T3 配对地址读取 Host 环境 MY_HOST_IP，缺失时用 MY_HOST_IPV6，端口取实际 publication。
+  点击后由 Workspace Agent 调用原生 CLI 签发短期凭据，WebUI 组装 app link 配对已有 server；
+  凭据不进 dashboard、日志或持久配置，响应禁止缓存；配对写操作与 Workspace lifecycle 共用互斥。
 
 ## Lifecycle & Side Effects
 

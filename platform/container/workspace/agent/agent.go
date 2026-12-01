@@ -3,12 +3,15 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -135,6 +138,14 @@ func (agent *workspaceAgent) run(ctx context.Context, timeout time.Duration, com
 	defer cancel()
 	cmd := exec.CommandContext(ctx, command, args...)
 	cmd.Dir = agent.home
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		if errors.Is(err, syscall.ESRCH) {
+			return os.ErrProcessDone
+		}
+		return err
+	}
 	cmd.WaitDelay = time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -146,4 +157,23 @@ func (agent *workspaceAgent) run(ctx context.Context, timeout time.Duration, com
 		return "", fmt.Errorf("%s failed (%w): %s", filepath.Base(command), err, detail)
 	}
 	return stdout.String(), nil
+}
+
+type t3Pairing struct {
+	Credential string `json:"credential"`
+}
+
+func (agent *workspaceAgent) pairT3(ctx context.Context) (t3Pairing, error) {
+	output, err := agent.run(ctx, 20*time.Second, filepath.Join(agent.home, ".local/bin/t3"),
+		"auth", "pairing", "create", "--base-dir", filepath.Join(agent.home, ".t3"),
+		"--ttl", "5m", "--label", "Codespace", "--json")
+	if err != nil {
+		// The runner's error may contain a credential; never return or log it.
+		return t3Pairing{}, fmt.Errorf("cannot issue T3 pairing code; check T3 availability")
+	}
+	var pairing t3Pairing
+	if err := json.Unmarshal([]byte(output), &pairing); err != nil || strings.TrimSpace(pairing.Credential) == "" {
+		return t3Pairing{}, fmt.Errorf("T3 returned invalid pairing data")
+	}
+	return pairing, nil
 }

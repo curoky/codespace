@@ -31,3 +31,6 @@ def test_read_environment_requires_every_forwarded_name(
 
     with pytest.raises(RuntimeError, match="NO_PROXY"):
         host.read_environment(SSHRoute(host="home"), ["HTTP_PROXY", "NO_PROXY"])
+    assert host.read_environment(
+        SSHRoute(host="home"), ["HTTP_PROXY", "NO_PROXY"], required=False
+    ) == {"HTTP_PROXY": "http://proxy"}

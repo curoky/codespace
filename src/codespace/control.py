@@ -373,6 +373,20 @@ class ControlPlane:
     def logs(self, resource: Resource) -> str:
         return container.container_logs(self._container(resource))
 
+    def pair_t3code(self, resource: Resource) -> workspace_runtime.T3Pairing:
+        if not isinstance(self.config.resource_spec(resource), WorkspaceSpec):
+            raise ResourceNotFound("T3 pairing requires a Workspace")
+        self._queue(resource)
+        with self.operations.run(resource.host, resource.id, reraise=True):
+            self.operations.update(
+                resource.host, resource.id, status="running", stage="pairing T3 Code"
+            )
+            running = self._container(resource)
+            actual = workspaces.read_workspace(running, resource.host)
+            if actual.status != "running":
+                raise ResourceConflict(f"workspace {actual.id!r} is not running")
+            return workspace_runtime.pair_t3code(actual, self.transport, running)
+
     def open_tunnel(self, resource: Resource, port: int) -> int:
         self.config.resource_spec(resource)
         ports = (

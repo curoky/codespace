@@ -8,10 +8,12 @@ from pathlib import Path
 from typing import Annotated, Literal, overload
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from podman.domain.containers import Container
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, TypeAdapter, ValidationError
 
 from codespace.runtime.container import NonBlankString
-from codespace.workspaces import RepoGitState
+from codespace.runtime.transport import PodmanTransport
+from codespace.workspaces import CONTROL_MOUNT, RepoGitState, Workspace
 
 _RESPONSE_LIMIT = 64 * 1024
 _DEFAULT_TIMEOUT = 30.0
@@ -61,6 +63,26 @@ class _ErrorResponse(BaseModel):
     detail: NonBlankString
 
 
+class _T3Pairing(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    credential: SecretStr = Field(min_length=1)
+
+
+def connect(
+    actual: Workspace, transport: PodmanTransport, running: Container
+) -> WorkspaceAgentClient:
+    """Locate the deployed Agent socket from its actual control mount."""
+    control_source = next(
+        mount["Source"]
+        for mount in running.attrs["Mounts"]
+        if mount["Destination"] == CONTROL_MOUNT
+    )
+    return WorkspaceAgentClient(
+        transport.forward_socket(actual.host, f"{control_source}/agent.sock")
+    )
+
+
 class WorkspaceAgentClient:
     """Call the fixed workspace agent API through a local Unix socket."""
 
@@ -83,6 +105,14 @@ class WorkspaceAgentClient:
         """Release checkout after deploy-key registration; repeating this is safe."""
         if self._request("POST", "/provider-ready") is not None:
             raise AgentError("workspace agent returned an invalid authorization response")
+
+    def t3_pairing(self) -> SecretStr:
+        try:
+            return _T3Pairing.model_validate(self._request("POST", "/t3code/pair")).credential
+        except AgentError, ValidationError:
+            pass
+        # Do not retain validation input or HTTP bodies in exception chains/logs.
+        raise AgentError("workspace agent could not issue a T3 pairing code; check T3 availability")
 
     @overload
     def wait_for(
