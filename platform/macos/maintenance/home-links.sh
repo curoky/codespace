@@ -104,6 +104,8 @@ for editor in .trae .trae-cn; do
 done
 rm -rf "$HOME/.codex/skills/manage-software" "$HOME/.trae-cn/skills/manage-software"
 link_home_path "$macos_home" ".config/mpv/mpv.conf"
+link_home_path "$macos_home" "Library/Application Support/obs-studio/basic/profiles/Untitled/basic.ini"
+link_home_path "$macos_home" "Library/Application Support/obs-studio/basic/profiles/Untitled/recordEncoder.json"
 # Snipaste writes save paths and first-run state even with an explicit config selector.
 copy_home_path "$macos_home" ".snipaste/config.ini"
 link_home_path "$macos_home" ".warp/settings.toml"

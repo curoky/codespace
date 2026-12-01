@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>appearanceMode</key>
+	<data>
+	IkRhcmsi
+	</data>
+	<key>indicatorInfo</key>
+	<data>
+	eyJiYXNlIjoiaWNvbkFuZFRpdGxlIn0=
+	</data>
+	<key>isShowIconInMenuBar</key>
+	<false/>
+	<key>shortcutModeInputSourceMapping</key>
+	<data>
+	e30=
+	</data>
+	<key>singleModifierInputSourceMapping</key>
+	<data>
+	e30=
+	</data>
+	<key>singleModifierTriggerInputSourceMapping</key>
+	<data>
+	e30=
+	</data>
+	<key>systemWideDefaultKeyboardId</key>
+	<string></string>
+</dict>
+</plist>

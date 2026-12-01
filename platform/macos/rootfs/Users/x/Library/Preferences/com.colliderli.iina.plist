@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSFullScreenMenuItemEverywhere</key>
+	<false/>
+	<key>PluginEnabled.io.iina.opensub</key>
+	<true/>
+	<key>PluginEnabled.io.iina.user-script</key>
+	<true/>
+	<key>PluginEnabled.io.iina.ytdl</key>
+	<true/>
+	<key>PluginOrder</key>
+	<array>
+		<string>io.iina.ytdl</string>
+		<string>io.iina.opensub</string>
+		<string>io.iina.user-script</string>
+	</array>
+	<key>SUEnableAutomaticChecks</key>
+	<false/>
+	<key>SUSendProfileInfo</key>
+	<false/>
+	<key>enableAdvancedSettings</key>
+	<integer>1</integer>
+	<key>softVolume</key>
+	<real>95</real>
+	<key>subTextFont</key>
+	<string>LXGWWenKai-Regular</string>
+	<key>useUserDefinedConfDir</key>
+	<true/>
+	<key>userOptions</key>
+	<array/>
+</dict>
+</plist>

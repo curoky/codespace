@@ -26,7 +26,7 @@ description: 安装、升级、修复或检查本项目 macOS 工具、Home 配�
 2. `uv.sh` → `python-tools.sh`
 3. `node-runtime.sh` → `node-tools.sh`
 4. `go.sh` → `rust.sh` → `java-runtime.sh` → `java-tools.sh`
-5. `home-links.sh` → `default-apps.sh` → `atuin-daemon.sh`
+5. `home-links.sh` → `app-preferences.sh` → `default-apps.sh` → `atuin-daemon.sh`
 
 增量只补前置依赖，不重跑整条链；Atuin daemon/login 均先确认共享配置已装配。
 全量不包含 LLVM、首次认证或可选 Atuin Server。
