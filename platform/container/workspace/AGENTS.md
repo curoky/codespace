@@ -3,8 +3,11 @@
 ## Scope
 
 主 image 提供可独立启动的交互式环境；只读 Resource 提供可选 payload，实例配置归控制面。
-构建与软件声明读 [Dockerfile](Dockerfile)、[resource.Dockerfile](resource.Dockerfile)、
-[config](config/)，启动依赖读 [s6 definitions](rootfs/etc/s6/s6-rc.d/)。
+构建入口为 [Bake](docker-bake.hcl)，统一拥有发布参数与主 image runtime base matrix；
+固定 stage image 在 Dockerfile 中 inline 声明版本 tag，不锁 digest。
+CI 分别选择 `workspace` / `resource` target。软件声明读
+[Dockerfile](Dockerfile)、[resource.Dockerfile](resource.Dockerfile)、[config](config/)，
+启动依赖读 [s6 definitions](rootfs/etc/s6/s6-rc.d/)。
 
 ## Key Contracts
 
@@ -52,5 +55,6 @@ artifact 变化构建最终 `workspace` target，验证无 Resource 也能启动
 服务行为变化验证认证、readiness、停止和持久状态；AI 入口实际验证模型权限，T3 追加
 policy/PTY。自有逻辑选择 [tests](../../../tests/) 或所属工具回归，不搭建薄脚本假环境。
 发布变化核对 [docker-bake.hcl](docker-bake.hcl) 的 `--print` 结果与
-[workflow](../../../.github/workflows/publish-workspace-images.yaml)；macOS helper 需先发布
+[主 image workflow](../../../.github/workflows/publish-workspace-images.yaml) 与
+[Resource workflow](../../../.github/workflows/publish-workspace-resource-image.yaml)；macOS helper 需先发布
 [产物](../../../.github/workflows/publish-workspace-tools.yaml)，Linux image 从源码构建。
