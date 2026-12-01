@@ -10,6 +10,9 @@ includes:
   gemini-quota:
     taskfile: platform/macos/apps/gemini-quota/Taskfile.yaml
     dir: platform/macos/apps/gemini-quota
+  screen-task:
+    taskfile: platform/macos/apps/screen-task/Taskfile.yaml
+    dir: platform/macos/apps/screen-task
 
 vars:
   WORKSPACE_IMAGE: platform/container/workspace

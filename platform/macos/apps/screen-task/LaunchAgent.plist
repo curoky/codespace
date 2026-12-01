@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>local.codespace.screen-task</string>
+    <!-- Native launchd paths do not expand $HOME or ~; command arguments are passed verbatim. -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/x/.local/opt/screen-task/bin/screen-task</string>
+        <string>both</string>
+        <!-- Refreshes Kerberos tickets; the command owns its keytab/cache and reports authentication failures in its output. -->
+        <string>/Users/x/workspace/devbox2/tools/login.sh</string>
+    </array>
+    <key>LimitLoadToSessionType</key>
+    <string>Aqua</string>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
+    <key>StandardOutPath</key>
+    <string>/Users/x/Library/Logs/screen-task.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/x/Library/Logs/screen-task.log</string>
+</dict>
+</plist>
