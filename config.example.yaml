@@ -5,7 +5,7 @@
 # null 继承；除 environment/volumes 外，字段整项替换，空集合可清空继承项。
 # schema 与特殊合并规则见 src/codespace/config.py；示例不是实际部署状态的来源。
 # 所有受管容器实际 publish 的 TCP 端口自动通过 Host SSH（含 ProxyJump）转发到本机 loopback。
-# 本地端口动态分配，只读控制面返回的地址；UDP 不支持 SSH tunnel。
+# 本地端口在 40000–40099 内动态分配，耗尽报错；只读控制面返回的地址，UDP 不支持 SSH tunnel。
 # tunnel_ports 额外声明未 publish 的端口：Workspace 经容器 SSH；Service 自动补 loopback publication。
 hosts:
   cpu1:

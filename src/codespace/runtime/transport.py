@@ -8,6 +8,7 @@ Host commands and Workspace tunnel proxies reuse the same control socket.
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import shutil
 import socket
@@ -17,6 +18,7 @@ import time
 from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
+from random import SystemRandom
 from threading import Lock
 
 from podman import PodmanClient
@@ -38,6 +40,10 @@ _SERVER_ALIVE_COUNT_MAX = 3
 
 class TransportError(RuntimeError):
     """Raised when a configured host cannot expose Podman or an SSH route."""
+
+
+class _LocalPortInUseError(TransportError):
+    """OpenSSH lost the local TCP port between the bind probe and startup."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -192,29 +198,45 @@ class PodmanTransport:
             control_path.unlink(missing_ok=True)
             remote_endpoint = f"[{remote_host}]" if ":" in remote_host else remote_host
             with self._master_start_lock:
-                selected_local_port = local_port
-                if selected_local_port is None:
-                    # Serialize allocation and binding across Hosts; -L port 0 is unsupported.
-                    with socket.socket() as listener:
-                        listener.bind(("127.0.0.1", 0))
-                        selected_local_port = int(listener.getsockname()[1])
+                candidates = [local_port] if local_port is not None else list(range(40000, 40100))
                 if local_port is not None:
                     for competing_key, competing in list(self._tcp_forwards.items()):
-                        if competing.local_port != selected_local_port:
+                        if competing.local_port != local_port:
                             continue
                         self._stop(competing.process)
                         competing.control_path.unlink(missing_ok=True)
                         del self._tcp_forwards[competing_key]
-                process = self._start_tunnel(
-                    control_path,
-                    destination,
-                    f"127.0.0.1:{selected_local_port}:{remote_endpoint}:{port}",
-                    ["-o", "GatewayPorts=no", *options],
-                )
-                self._tcp_forwards[key] = _TCPForward(
-                    control_path, process, selected_local_port, tuple(options), connection_id
-                )
-            return selected_local_port
+                else:
+                    SystemRandom().shuffle(candidates)
+                used_ports = {forward.local_port for forward in self._tcp_forwards.values()}
+                for selected_local_port in candidates:
+                    if local_port is None:
+                        if selected_local_port in used_ports:
+                            continue
+                        # OpenSSH cannot inherit this socket or accept -L port 0.
+                        try:
+                            with socket.socket() as listener:
+                                listener.bind(("127.0.0.1", selected_local_port))
+                        except OSError as exc:
+                            if exc.errno != errno.EADDRINUSE:
+                                raise
+                            continue
+                    try:
+                        process = self._start_tunnel(
+                            control_path,
+                            destination,
+                            f"127.0.0.1:{selected_local_port}:{remote_endpoint}:{port}",
+                            ["-o", "GatewayPorts=no", *options],
+                        )
+                    except _LocalPortInUseError:
+                        if local_port is not None:
+                            raise
+                        continue
+                    self._tcp_forwards[key] = _TCPForward(
+                        control_path, process, selected_local_port, tuple(options), connection_id
+                    )
+                    return selected_local_port
+                raise TransportError("No available local SSH tunnel port in 40000-40099")
 
     def forward_published_port(
         self, host: str, publication: PublishedPort, *, connection_id: str
@@ -365,6 +387,12 @@ class PodmanTransport:
             if process.poll() is not None:
                 stderr = process.stderr.read() if process.stderr is not None else b""
                 message = stderr.decode("utf-8", "replace").strip()
+                if any(
+                    line.startswith("bind [127.0.0.1]:")
+                    and line.endswith(": Address already in use")
+                    for line in message.splitlines()
+                ):
+                    raise _LocalPortInUseError(f"SSH master for {destination!r} exited: {message}")
                 raise TransportError(
                     f"SSH master for {destination!r} exited: {message or 'ssh exited'}"
                 )

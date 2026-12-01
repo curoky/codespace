@@ -4,15 +4,18 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import io
 import os
 import stat
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 from threading import Event
+from types import SimpleNamespace
 
 import pytest
 
@@ -308,6 +311,7 @@ def test_tcp_forward_reuses_serializes_and_rebuilds_connections(
         with ThreadPoolExecutor(max_workers=4) as executor:
             ports = list(executor.map(lambda _: connect(), range(4)))
         assert len(set(ports)) == 1
+        assert 40000 <= ports[0] <= 40099
         assert len(processes) == 1
         command = commands[0]
         assert command[-3:] == ["-L", f"127.0.0.1:{ports[0]}:127.0.0.1:8005", "workspace"]
@@ -405,6 +409,7 @@ def test_tcp_forwards_isolate_ports_workspaces_and_hosts(
         {"home", "other"},
         runtime_parent=tmp_path,
     )
+    ports = []
     try:
         for host, destination, port in [
             ("home", "first", 8005),
@@ -412,10 +417,13 @@ def test_tcp_forwards_isolate_ports_workspaces_and_hosts(
             ("home", "second", 8005),
             ("other", "first", 8005),
         ]:
-            transport.forward_tcp(
-                host, destination, port=port, options=[], connection_id=destination
+            ports.append(
+                transport.forward_tcp(
+                    host, destination, port=port, options=[], connection_id=destination
+                )
             )
         assert len(processes) == 4
+        assert len(set(ports)) == 4
         assert not any(process.terminated for process in processes)
         transport.close_tcp("home", "first")
         assert all(process.terminated for process in processes[:2])
@@ -423,6 +431,93 @@ def test_tcp_forwards_isolate_ports_workspaces_and_hosts(
     finally:
         transport.close()
     assert all(process.terminated for process in processes)
+
+
+@pytest.mark.parametrize("available", [{40000, 40099}, {40099}, set()])
+def test_tcp_port_pool_skips_occupied_ports_and_reports_exhaustion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, available: set[int]
+) -> None:
+    attempts: list[int] = []
+    processes: list[FakeProcess] = []
+
+    def bind(address: tuple[str, int]) -> None:
+        host, port = address
+        assert host == "127.0.0.1"
+        attempts.append(port)
+        if port not in available:
+            raise OSError(errno.EADDRINUSE, "Address already in use")
+
+    @contextmanager
+    def probe() -> Iterator[SimpleNamespace]:
+        yield SimpleNamespace(bind=bind)
+
+    monkeypatch.setattr(transport_module.socket, "socket", probe)
+    monkeypatch.setattr(transport_module.SystemRandom, "shuffle", lambda self, ports: None)
+    monkeypatch.setattr(transport_module.subprocess, "Popen", _master_factory(processes))
+    transport = PodmanTransport({"home", "other"}, runtime_parent=tmp_path)
+    try:
+        for index, expected in enumerate(sorted(available)):
+            assert (
+                transport.forward_tcp(
+                    "home" if index == 0 else "other",
+                    f"workspace-{index}",
+                    port=8005,
+                    options=[],
+                    connection_id=f"container-{index}",
+                )
+                == expected
+            )
+        with pytest.raises(
+            TransportError, match="No available local SSH tunnel port in 40000-40099"
+        ):
+            transport.forward_tcp("other", "extra", port=8005, options=[], connection_id="extra")
+        assert len(processes) == len(available)
+        assert set(attempts) == set(range(40000, 40100))
+        assert not any(process.terminated for process in processes)
+    finally:
+        transport.close()
+
+
+@pytest.mark.parametrize("local_port", [None, 40000])
+def test_tcp_forward_only_retries_local_bind_conflicts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, local_port: int | None
+) -> None:
+    processes: list[FakeProcess] = []
+    factory = _master_factory(processes)
+
+    def start(command: list[str], **kwargs: object) -> FakeProcess:
+        process = factory(command, **kwargs)
+        if len(processes) == 1:
+            process.return_code = 255
+            process.stderr = io.BytesIO(
+                b"bind [127.0.0.1]:40000: Address already in use\n"
+                b"Could not request local forwarding."
+            )  # type: ignore[assignment]
+        return process
+
+    monkeypatch.setattr(transport_module.subprocess, "Popen", start)
+    transport = PodmanTransport({"home"}, runtime_parent=tmp_path)
+    try:
+        if local_port is None:
+            port = transport.forward_tcp(
+                "home", "workspace", port=8005, options=[], connection_id="c"
+            )
+            assert 40000 <= port <= 40099
+            assert len(processes) == 2
+        else:
+            with pytest.raises(TransportError, match="Address already in use"):
+                transport.forward_tcp(
+                    "home",
+                    "workspace",
+                    port=8005,
+                    local_port=local_port,
+                    options=[],
+                    connection_id="c",
+                )
+            assert len(processes) == 1
+            assert not list(transport.runtime_dir.glob("tcp-*.sock"))
+    finally:
+        transport.close()
 
 
 def test_tcp_forward_can_preserve_remote_port_locally(
@@ -536,14 +631,14 @@ def test_tcp_forward_start_failure_is_not_cached(
     def fail(command: list[str], **kwargs: object) -> FakeProcess:
         process = _master_factory(processes)(command, **kwargs)
         process.return_code = 255
-        process.stderr = io.BytesIO(b"bind: Address already in use")  # type: ignore[assignment]
+        process.stderr = io.BytesIO(b"Permission denied (publickey).")  # type: ignore[assignment]
         return process
 
     monkeypatch.setattr(transport_module.subprocess, "Popen", fail)
     transport = PodmanTransport({"home"}, runtime_parent=tmp_path)
     try:
         for _ in range(2):
-            with pytest.raises(TransportError, match="Address already in use"):
+            with pytest.raises(TransportError, match="Permission denied"):
                 transport.forward_tcp("home", "workspace", port=8005, options=[], connection_id="c")
         assert len(processes) == 2
         assert not list(transport.runtime_dir.glob("tcp-*.sock"))
