@@ -26,7 +26,8 @@ CI 分别选择 `workspace` / `resource` target。软件声明读
 - 服务默认 loopback，需 Host publication 时显式声明；可选服务不因补依赖而启用。
   非 loopback UI 只面向可信 LAN/VPN，公网需 HTTPS/防火墙；常驻进程由 s6 管理。
 - LLMBox 初始化准备失败保留旧 profile/auth，发布与后续安装不是事务。Paseo/T3 共用服务
-  Codex home，和默认 Codex 状态隔离；服务 Codex 状态不随 T3 数据持久化，不迁移旧目录。
+  Codex home，和默认 Codex 状态隔离；服务 Codex 会话与 SQLite 数据由子目录 bind
+  持久化，不遮蔽 image 内的共享配置/rules/skills 链接，不迁移旧目录或清理状态。
 - 自动 source 更新只允许干净 checkout 的 fast-forward，不 stash/reset/rebase、执行 hooks
   或覆盖用户文件；仅网络 fetch 限时，不以超时中断本地写入，不承诺与人工 Git 操作隔离。
 - 认证保留发行版 setuid su 和静态 sudo 支持的密码 hash；root 密码由 csecret 提供，

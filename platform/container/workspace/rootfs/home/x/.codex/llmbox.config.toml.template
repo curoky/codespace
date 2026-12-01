@@ -7,6 +7,8 @@ model_reasoning_effort = "high"
 model_provider = "llmbox"
 approval_policy = "never"
 default_permissions = ":danger-full-access"
+# 相对于加载的配置文件目录解析，服务与默认 Codex 各用自身 home 下的 SQLite 数据目录。
+sqlite_home = "sqlite"
 
 [analytics]
 enabled = false
