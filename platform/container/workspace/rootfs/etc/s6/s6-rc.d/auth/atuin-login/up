@@ -1,0 +1,17 @@
+#!/usr/local/bin/execlineb -P
+
+redirfd -w 1 /var/log/s6.atuin-login.log
+fdmove -c 2 1
+
+s6-setuidgid x
+s6-env HOME=/home/x
+backtick -i -n ATUIN_USERNAME { /home/x/.local/bin/csecret get atuin_username }
+importas -u ATUIN_USERNAME ATUIN_USERNAME
+backtick -i -n ATUIN_PASSWORD { /home/x/.local/bin/csecret get atuin_password }
+backtick -i -n ATUIN_ENCRYPTION_KEY { /home/x/.local/bin/csecret get atuin_encryption_key }
+
+if
+{
+  /usr/local/store/atuin/bin/atuin login --username ${ATUIN_USERNAME}
+}
+/usr/local/store/atuin/bin/atuin sync

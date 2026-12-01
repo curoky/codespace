@@ -9,6 +9,8 @@
 
 - [s6](s6/) 提供共享 runtime。异构 leaf 只搬运 payload/skel/definition，在最终 filesystem
   编译 graph；上游缺完整 aarch64 stack，目前 consumer 只支持 linux/amd64。
+- 共享 graph installer 由调用方显式传入 source；Service 保持自身扁平 definition，
+  只从 Workspace 分组目录搬运所需服务，不继承 Workspace 的 source 分类或业务依赖。
 - leaf 不引入 Workspace SSH、deploy key、Agent、home profile 或 rootless Podman；
   专属 policy 不上提 shared base。用户服务显式设置 HOME/cache。
 - Service 使用独立 rc.init，不继承 Workspace supervision 授权；其余共享 skel 变化须

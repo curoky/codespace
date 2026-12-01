@@ -1,0 +1,7 @@
+#!/usr/local/bin/execlineb -P
+
+redirfd -w 1 /var/log/s6.traecli-install.log
+fdmove -c 2 1
+s6-setuidgid x
+s6-env HOME=/home/x
+/bin/bash /etc/s6/s6-rc.d/init/traecli-install/run.sh

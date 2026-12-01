@@ -1,0 +1,8 @@
+#!/usr/local/bin/execlineb -P
+
+redirfd -w 1 /var/log/s6.git-author-init.log
+fdmove -c 2 1
+s6-setuidgid x
+s6-env HOME=/home/x
+foreground { /usr/local/store/git/bin/git config --global user.name curoky }
+/usr/local/store/git/bin/git config --global user.email cccuroky@gmail.com

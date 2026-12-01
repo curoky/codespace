@@ -81,6 +81,6 @@ COPY --from=s6 /etc/s6/s6-rc.d/miniserve-logs/ /etc/s6/s6-rc.d/miniserve-logs/
 COPY --from=s6 /etc/s6/s6-rc.d/default/contents.d/miniserve-logs /etc/s6/s6-rc.d/default/contents.d/miniserve-logs
 COPY platform/container/services/sglang/rootfs/ /
 COPY --from=s6 /etc/s6/install-s6.sh /tmp/install-s6.sh
-RUN /tmp/install-s6.sh
+RUN /tmp/install-s6.sh /etc/s6/s6-rc.d
 
 ENTRYPOINT ["/etc/s6/init/bin/init"]

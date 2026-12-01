@@ -58,6 +58,6 @@ RUN for script in /opt/asr/models/*/download_model.sh; do \
     ln -s "/model-data/${model_dir##*/}" "$model_dir/weights"; \
   done \
   && chmod 0755 /usr/local/bin/asr-start \
-  && /etc/s6/install-s6.sh
+  && /etc/s6/install-s6.sh /etc/s6/s6-rc.d
 
 EXPOSE 8000-8012

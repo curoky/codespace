@@ -223,7 +223,11 @@ COPY --link --from=stage_sb /usr/local /usr/local
 RUN --mount=type=bind,source=platform/container/workspace/scripts/configure-system.sh,target=/tmp/configure-system.sh \
   --mount=type=bind,source=platform/container/workspace/scripts/install-s6.sh,target=/tmp/install-s6.sh \
   bash /tmp/configure-system.sh \
-  && bash /tmp/install-s6.sh
+  && bash /tmp/install-s6.sh \
+    /etc/s6/s6-rc.d/init \
+    /etc/s6/s6-rc.d/auth \
+    /etc/s6/s6-rc.d/services \
+    /etc/s6/s6-rc.d/bundles
 
 COPY --link --chown=5230:5230 --from=stage_workspace_tools /out/workspace-agent /opt/workspace-agent
 COPY --link --from=stage_nvidia_container_toolkit /opt/nvidia-container-toolkit/ /opt/nvidia/nvidia-container-toolkit/

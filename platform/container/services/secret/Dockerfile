@@ -5,4 +5,4 @@ RUN /usr/local/bin/bm --prefix /usr/local install rclone \
 
 COPY platform/container/services/secret/rootfs/ /
 RUN install -d -o x -g x -m 0700 /opt/secret \
-  && /etc/s6/install-s6.sh
+  && /etc/s6/install-s6.sh /etc/s6/s6-rc.d

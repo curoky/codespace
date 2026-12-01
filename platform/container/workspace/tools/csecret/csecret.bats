@@ -60,37 +60,9 @@ EOF
 {
   "token": "fixture-token",
   "empty": "",
-  "multiline": " leading and trailing \n\n",
-  "llmbox_access_token": "fixture\"token\\\n$token",
-  "llmbox_expires_at": "2000-01-01T00:00:00.123456789Z",
-  "OAUTH_DOMAIN": "fixture-oauth",
-  "MODEL_DOMAIN": "fixture-model",
-  "OAUTH_CLIENT_ID": "fixture-client",
-  "LLMBOX_SOURCE": "fixture-source"
+  "multiline": " leading and trailing \n\n"
 }
 EOF
-}
-
-prepare_custom_job() {
-  mkdir -p "$HOME/.codex" "$HOME/.local/bin"
-  cat >"$HOME/.local/bin/csecret" <<'EOF'
-#!/usr/bin/env bash
-jq -jr --arg key "$2" 'if has($key) then .[$key] else error("missing secret") end' "$TOOL/secrets.json"
-EOF
-  chmod 0755 "$HOME/.local/bin/csecret"
-  printf 'printf installed > "%s/installed"\n' "$HOME" >"$BATS_TEST_TMPDIR/install.sh"
-  jq --arg url "file://$BATS_TEST_TMPDIR/install.sh" '.traecli_download_curl = $url' \
-    "$TOOL/secrets.json" >"$BATS_TEST_TMPDIR/updated.json"
-  mv "$BATS_TEST_TMPDIR/updated.json" "$TOOL/secrets.json"
-  cp "$TOOL/secrets.json" "$BATS_TEST_TMPDIR/valid.json"
-  cp "$BATS_TEST_DIRNAME/../../rootfs/home/x/.codex/llmbox.config.toml.template" "$HOME/.codex/"
-  sed "s@/home/x@$HOME@g" "$BATS_TEST_DIRNAME/../../rootfs/etc/s6/s6-rc.d/custom-job/run.sh" >"$BATS_TEST_TMPDIR/custom-job.sh"
-  printf 'previous profile\n' >"$HOME/.codex/llmbox.config.toml"
-  printf 'previous credentials\n' >"$HOME/.codex/llmbox.auth.json"
-  chmod 0755 "$HOME/.codex"
-  chmod 0644 "$HOME/.codex/llmbox.config.toml" "$HOME/.codex/llmbox.auth.json"
-  cp "$HOME/.codex/llmbox.config.toml" "$BATS_TEST_TMPDIR/previous.toml"
-  cp "$HOME/.codex/llmbox.auth.json" "$BATS_TEST_TMPDIR/previous.auth"
 }
 
 @test "encrypt and decrypt roundtrip with private files and no stdout" {
@@ -174,38 +146,4 @@ EOF
   run --separate-stderr "$SCRIPT" get token
   [ "$status" -eq 0 ]
   [ "$output" = fixture-token ]
-}
-
-@test "custom-job privately publishes escaped credentials including expired values before installation" {
-  prepare_custom_job
-  run --separate-stderr bash "$BATS_TEST_TMPDIR/custom-job.sh"
-  [ "$status" -eq 0 ]
-  [ -z "$output" ]
-  [ "$(<"$HOME/installed")" = installed ]
-  run grep -Eq '@[A-Z_]+@' "$HOME/.codex/llmbox.config.toml"
-  [ "$status" -eq 1 ]
-  grep -Fq 'client_id = "fixture-client"' "$HOME/.codex/llmbox.config.toml"
-  jq '{access_token: .llmbox_access_token, expires_at: .llmbox_expires_at}' \
-    "$TOOL/secrets.json" >"$BATS_TEST_TMPDIR/expected.auth"
-  cmp "$BATS_TEST_TMPDIR/expected.auth" "$HOME/.codex/llmbox.auth.json"
-  [ "$(file_mode "$HOME/.codex")" = 700 ]
-  [ "$(file_mode "$HOME/.codex/llmbox.config.toml")" = 600 ]
-  [ "$(file_mode "$HOME/.codex/llmbox.auth.json")" = 600 ]
-  [ -z "$(find "$HOME/.codex" -name '.custom-job.*' -print -quit)" ]
-}
-
-@test "custom-job rejects missing or malformed credentials before publishing files or installing" {
-  prepare_custom_job
-  local update
-  for update in 'del(.llmbox_expires_at)' '.llmbox_expires_at = "invalid-fixture"' \
-    '.llmbox_expires_at = "2030-02-30T00:00:00Z"' '.llmbox_access_token = ""'; do
-    jq "$update" "$BATS_TEST_TMPDIR/valid.json" >"$TOOL/secrets.json"
-    run bash "$BATS_TEST_TMPDIR/custom-job.sh"
-    [ "$status" -ne 0 ]
-    [[ "$output" != *fixture* ]]
-    cmp "$BATS_TEST_TMPDIR/previous.toml" "$HOME/.codex/llmbox.config.toml"
-    cmp "$BATS_TEST_TMPDIR/previous.auth" "$HOME/.codex/llmbox.auth.json"
-    [ ! -e "$HOME/installed" ]
-    [ -z "$(find "$HOME/.codex" -name '.custom-job.*' -print -quit)" ]
-  done
 }

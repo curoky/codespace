@@ -1,5 +1,0 @@
-#!/usr/local/bin/execlineb -P
-
-redirfd -w 1 /var/log/s6.root-password.log
-fdmove -c 2 1
-/opt/codespace/bin/init-root-password
