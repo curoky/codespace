@@ -26,6 +26,7 @@
 拥有软件与配置现状；共享环境读 [Workspace](../container/workspace/AGENTS.md)。binding
 变化联动 [node-tool](../container/workspace/tools/node-tool/AGENTS.md)/[java-tool](../container/workspace/tools/java-tool/AGENTS.md)，
 凭据读 [Csecret](../container/workspace/tools/csecret/AGENTS.md)，浮窗读 [Gemini Quota](apps/gemini-quota/AGENTS.md)。
+亮屏/解锁任务与用户后台启动入口见 [Screen Task](apps/screen-task/AGENTS.md)。
 
 普通声明按根指南 review diff；[tests](tests/) 只验证自有写入、解析与数据保护，不伪造安装器。
 原生验证以 [check-macos](../../.github/workflows/check-macos.yaml) 为入口，受影响 payload
