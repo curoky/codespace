@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Battery_MenubarCustomizeStates</key>
+	<integer>0</integer>
+	<key>Battery_MenubarMode</key>
+	<array>
+		<dict>
+			<key>key</key>
+			<string>2</string>
+			<key>uuid</key>
+			<string>BA6734EC-5E6A-443E-BED8-EC7941DD44EC</string>
+		</dict>
+	</array>
+	<key>FilteringDisks</key>
+	<array/>
+	<key>Sensors_MenubarItems</key>
+	<array/>
+	<key>StatusItems-Order</key>
+	<array>
+		<integer>6</integer>
+		<integer>8</integer>
+	</array>
+	<key>Time_MenubarFormat</key>
+	<array>
+		<dict>
+			<key>format</key>
+			<array>
+				<array>
+					<string>EE</string>
+					<string>' '</string>
+					<string>hh</string>
+					<string>:</string>
+					<string>mm</string>
+				</array>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>
