@@ -40,7 +40,16 @@ class T3Pairing:
     credential: SecretStr
 
 
-def pair_t3code(actual: Workspace, transport: PodmanTransport, running: Container) -> T3Pairing:
+@dataclass(frozen=True, slots=True)
+class PaseoConnection:
+    address: str
+    port: int
+    password: SecretStr
+
+
+def _app_endpoint(
+    actual: Workspace, transport: PodmanTransport, target: int, application: str
+) -> tuple[str, int]:
     environment = host.read_environment(
         transport.ssh_route(actual.host), ["MY_HOST_IP", "MY_HOST_IPV6"], required=False
     )
@@ -56,14 +65,28 @@ def pair_t3code(actual: Workspace, transport: PodmanTransport, running: Containe
     bindings = [
         port
         for port in actual.published_ports
-        if port.target == 8040
+        if port.target == target
         and port.protocol == "tcp"
         and port.host_ip in {str(address), "0.0.0.0" if ipv4 else "::"}  # noqa: S104 - match Podman metadata
     ]
     if len(bindings) != 1:
-        raise ResourceConflict(f"T3 requires one publication of port 8040 reachable at {address}")
-    return T3Pairing(
-        str(address), bindings[0].published, agent.connect(actual, transport, running).t3_pairing()
+        raise ResourceConflict(
+            f"{application} requires one publication of port {target} reachable at {address}"
+        )
+    return str(address), bindings[0].published
+
+
+def pair_t3code(actual: Workspace, transport: PodmanTransport, running: Container) -> T3Pairing:
+    address, port = _app_endpoint(actual, transport, 8040, "T3")
+    return T3Pairing(address, port, agent.connect(actual, transport, running).t3_pairing())
+
+
+def paseo_connection(
+    actual: Workspace, transport: PodmanTransport, running: Container
+) -> PaseoConnection:
+    address, port = _app_endpoint(actual, transport, 8030, "Paseo")
+    return PaseoConnection(
+        address, port, agent.connect(actual, transport, running).paseo_password()
     )
 
 

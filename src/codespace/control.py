@@ -387,6 +387,20 @@ class ControlPlane:
                 raise ResourceConflict(f"workspace {actual.id!r} is not running")
             return workspace_runtime.pair_t3code(actual, self.transport, running)
 
+    def paseo_connection(self, resource: Resource) -> workspace_runtime.PaseoConnection:
+        if not isinstance(self.config.resource_spec(resource), WorkspaceSpec):
+            raise ResourceNotFound("Paseo connection requires a Workspace")
+        self._queue(resource)
+        with self.operations.run(resource.host, resource.id, reraise=True):
+            self.operations.update(
+                resource.host, resource.id, status="running", stage="reading Paseo connection"
+            )
+            running = self._container(resource)
+            actual = workspaces.read_workspace(running, resource.host)
+            if actual.status != "running":
+                raise ResourceConflict(f"workspace {actual.id!r} is not running")
+            return workspace_runtime.paseo_connection(actual, self.transport, running)
+
     def open_tunnel(self, resource: Resource, port: int) -> int:
         self.config.resource_spec(resource)
         ports = (

@@ -54,6 +54,7 @@ projectsElement.addEventListener("click", async (event) => {
   }
   if (action === "copy-ssh") await copySshCommand(target, command);
   if (action === "open-t3") await openT3Code(target, project, host, workspace);
+  if (action === "open-paseo") await openPaseoConnection(target, project, host, workspace);
   if (action === "image-details") openImageDetails(target.dataset);
 });
 
@@ -385,6 +386,12 @@ function renderWorkspace(workspace, tunnelPorts) {
   );
   t3Button.title = "Pair this Workspace with the T3 Code app";
   actions.append(t3Button);
+  const paseoButton = actionButton("Paseo", "open-paseo", target);
+  paseoButton.disabled = workspace.status !== "running" || !workspace.published_ports.some(
+    (port) => port.target === 8030 && port.protocol === "tcp",
+  );
+  paseoButton.title = "Copy this Workspace's direct connection URI for Paseo";
+  actions.append(paseoButton);
   const sshButton = actionButton("SSH", "copy-ssh", target);
   sshButton.classList.add("ssh-command");
   sshButton.dataset.command = workspace.ssh_command;
@@ -441,6 +448,70 @@ async function openT3Code(button, project, host, workspace) {
     document.body.append(dialog);
     dialog.showModal();
     window.location.assign(url);
+  } catch (error) {
+    notify(error.message);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function openPaseoConnection(button, project, host, workspace) {
+  button.disabled = true;
+  try {
+    const { address, port, password } = await api(
+      `${workspacePath(project, host, workspace)}/paseo/connection`, { method: "POST" },
+    );
+    const authority = address.includes(":") ? `[${address}]` : address;
+    const uri = new URL(`tcp://${authority}:${port}`);
+    uri.searchParams.set("password", password);
+
+    const dialog = element("dialog");
+    dialog.setAttribute("aria-label", "Paseo Direct Connection");
+    const body = element("div", "dialog-body");
+    body.append(element("h2", "", "Paseo Direct Connection"));
+    body.append(element("p", "muted", `Workspace endpoint: ${authority}:${port}`));
+    body.append(element("p", "muted", "In Paseo, add a Direct Connection, expand Advanced, and paste this URI. Relay remains disabled."));
+    const label = element("label", "", "Connection URI (contains the daemon password)");
+    const input = element("input");
+    input.type = "password";
+    input.readOnly = true;
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    input.value = uri.href;
+    label.append(input);
+    body.append(label);
+    body.append(element("p", "muted", "This is a reusable password, not a temporary pairing code. Treat the URI as a secret."));
+
+    const actions = element("div", "dialog-actions");
+    const copy = element("button", "secondary", "Copy URI");
+    copy.type = "button";
+    copy.addEventListener("click", async () => {
+      try {
+        if (!navigator.clipboard) throw new Error("Clipboard API is unavailable; show and copy the URI manually.");
+        await navigator.clipboard.writeText(input.value);
+        copy.textContent = "Copied";
+      } catch (error) {
+        notify(`Copy failed: ${error.message}`);
+      }
+    });
+    const show = element("button", "secondary", "Show URI");
+    show.type = "button";
+    show.addEventListener("click", () => {
+      input.type = input.type === "password" ? "text" : "password";
+      show.textContent = input.type === "password" ? "Show URI" : "Hide URI";
+    });
+    const close = element("button", "secondary", "Close");
+    close.type = "button";
+    close.addEventListener("click", () => dialog.close());
+    actions.append(copy, show, close);
+    body.append(actions);
+    dialog.append(body);
+    dialog.addEventListener("close", () => {
+      input.value = "";
+      dialog.remove();
+    }, { once: true });
+    document.body.append(dialog);
+    dialog.showModal();
   } catch (error) {
     notify(error.message);
   } finally {

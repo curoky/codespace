@@ -177,3 +177,21 @@ func (agent *workspaceAgent) pairT3(ctx context.Context) (t3Pairing, error) {
 	}
 	return pairing, nil
 }
+
+type paseoConnection struct {
+	Password string `json:"password"`
+}
+
+func (agent *workspaceAgent) paseoPassword(ctx context.Context) (paseoConnection, error) {
+	output, err := agent.run(ctx, 20*time.Second, filepath.Join(agent.home, ".local/bin/csecret"),
+		"get", "paseo_password")
+	if err != nil {
+		// csecret output may contain the password; do not expose the runner error.
+		return paseoConnection{}, fmt.Errorf("cannot read Paseo password; check csecret")
+	}
+	password := strings.TrimSpace(output)
+	if password == "" {
+		return paseoConnection{}, fmt.Errorf("a nonblank Paseo password is required")
+	}
+	return paseoConnection{Password: password}, nil
+}

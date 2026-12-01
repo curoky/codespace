@@ -45,6 +45,14 @@ def _control(request: Request) -> ControlPlane:
     return cast("ControlPlane", request.app.state.control)
 
 
+def _require_connection_origin(request: Request, application: str) -> None:
+    # Connection credentials are only disclosed to this local WebUI on demand.
+    if request.url.hostname not in {"127.0.0.1", "localhost", "::1"} or request.headers.get(
+        "origin"
+    ) != str(request.base_url).rstrip("/"):
+        raise StarletteHTTPException(403, f"{application} requires a same-origin request")
+
+
 @router.get("/api/dashboard")
 def dashboard(request: Request) -> dict[str, object]:
     return dashboard_view.build(_control(request))
@@ -121,17 +129,32 @@ def pair_workspace_t3code(
     workspace: ResourcePath,
     request: Request,
 ) -> JSONResponse:
-    # Pairing grants access: only an explicit request from this WebUI may mint it.
-    if request.url.hostname not in {"127.0.0.1", "localhost", "::1"} or request.headers.get(
-        "origin"
-    ) != str(request.base_url).rstrip("/"):
-        raise StarletteHTTPException(403, "T3 pairing requires a same-origin request")
+    _require_connection_origin(request, "T3 pairing")
     pairing = _control(request).pair_t3code(Resource(host, workspace, project))
     return JSONResponse(
         {
             "address": pairing.address,
             "port": pairing.port,
             "credential": pairing.credential.get_secret_value(),
+        },
+        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
+    )
+
+
+@router.post("/api/projects/{project}/hosts/{host}/workspaces/{workspace}/paseo/connection")
+def workspace_paseo_connection(
+    project: ResourcePath,
+    host: HostPath,
+    workspace: ResourcePath,
+    request: Request,
+) -> JSONResponse:
+    _require_connection_origin(request, "Paseo connection")
+    connection = _control(request).paseo_connection(Resource(host, workspace, project))
+    return JSONResponse(
+        {
+            "address": connection.address,
+            "port": connection.port,
+            "password": connection.password.get_secret_value(),
         },
         headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
     )
