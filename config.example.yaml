@@ -57,7 +57,6 @@ project_defaults:
     ports:
       - {target: 8030, host_ip: 127.0.0.1}
       - {target: 8040, host_ip: 127.0.0.1}
-    # 按 key 合并；environment: {} 保留继承值，不用于清空环境。
     environment:
       PATH: /opt/bm/bin:/opt/bm/profile/s6/bin:/opt/bm/profile/s6/libexec:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
     secrets:
@@ -67,11 +66,6 @@ project_defaults:
     pids_limit: -1
     ulimits:
       memlock: {soft: -1, hard: -1}
-    # 同 source 或 target 的条目替换，否则追加；volumes: [] 清空继承挂载。
-    # ${RESOURCE_DATA} 由控制面解析为该 Host 上此实例的受管 data root。
-    # 绝对 source 与 ${RESOURCE_DATA} 为 bind，其余为 named volume；named source 不可重复以免 SDK 映射丢项。
-    # 同一 bind source 可挂不同 target。
-    # placeholder 不得逃逸 data root；加密只覆盖业务数据，不覆盖 control socket 或 IDE cache。
     volumes:
       - codespace-resource:/opt/resource:ro
       - ${RESOURCE_DATA}/workspace:/workspace.enc
@@ -82,8 +76,7 @@ project_defaults:
       - ${RESOURCE_DATA}/cache/.paseo/projects:/home/x/.paseo/projects
       - ${RESOURCE_DATA}/cache/.paseo/worktrees:/home/x/.paseo/worktrees
       - ${RESOURCE_DATA}/cache/.paseo/schedules:/home/x/.paseo/schedules
-      # T3 原生状态独立 bind，不属于 /workspace 的加密挂载。
-      - ${RESOURCE_DATA}/cache/t3code:/home/x/.t3
+      - ${RESOURCE_DATA}/cache/.t3:/home/x/.t3
       # - ${RESOURCE_DATA}/cache/.local/share/traex:/home/x/.local/share/traex
       - ${RESOURCE_DATA}/cache/.vscode-server/cli:/home/x/.vscode-server/cli
       - ${RESOURCE_DATA}/cache/.vscode-server/extensions:/home/x/.vscode-server/extensions
