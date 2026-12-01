@@ -1,9 +1,10 @@
 # syntax=docker/dockerfile:1.9.0
 
 # ---------------------------------- Binman ----------------------------------
-FROM docker.io/debian:latest AS stage_bm
+FROM docker.io/debian:13 AS stage_bm
 RUN apt-get update -y && apt-get install -y curl
 
+# Binman currently resolves mutable OCI tags without a version/digest selector.
 RUN curl -fsSL https://raw.githubusercontent.com/curoky/standalone-binaries/refs/heads/master/cmd/binman/install.sh \
     | bash -s -- --prefix /usr/local
 
@@ -19,7 +20,7 @@ FROM stage_bm AS stage_build_tools
 RUN /usr/local/bin/bm --prefix /usr/local install --no-link uv
 
 # ----------------------------------- LLVM -----------------------------------
-FROM docker.io/debian:stable-slim AS stage_llvm
+FROM docker.io/debian:13 AS stage_llvm
 RUN apt-get update -y \
   && apt-get install -y --no-install-recommends xz-utils
 ADD --checksum=sha256:bd4d1c434ff69ef06d19e7934c04708da677e5f2eb51f5bcf052ab91818f0094 \
@@ -30,7 +31,7 @@ RUN mkdir -p /home/x/.local/opt/llvm/llvm23.1.6 \
   && ln -s llvm23.1.6 /home/x/.local/opt/llvm/llvm23
 
 # ---------------------------------- Python ----------------------------------
-FROM docker.io/debian:stable-slim AS stage_python
+FROM docker.io/debian:13 AS stage_python
 COPY --from=stage_build_tools /usr/local/store/uv/bin/uv /usr/local/bin/uv
 ENV UV_TOOL_DIR=/opt/resource/home/x/.local/opt/uv/tools \
   UV_TOOL_BIN_DIR=/opt/resource/home/x/.local/opt/uv/bin \
@@ -39,9 +40,9 @@ ENV UV_TOOL_DIR=/opt/resource/home/x/.local/opt/uv/tools \
 RUN apt-get update -y \
   && apt-get install -y --no-install-recommends ca-certificates \
   && uv python install --no-bin 3.9.25 3.10.22 3.11.18 3.12.16 3.13.18 3.14.10 3.15.2 \
-  && uv tool install tensorboard \
+  && uv tool install tensorboard==2.21.0 \
     --python /opt/resource/home/x/.local/opt/uv/python/cpython-3.12.16-linux-x86_64-gnu/bin/python3.12 \
-    --with tensorboard-plugin-profile --with "setuptools==81.0.0"
+    --with tensorboard-plugin-profile==2.24.2 --with "setuptools==81.0.0"
 
 # ----------------------------------- Java -----------------------------------
 FROM docker.io/golang:1.27.4 AS stage_java_tool
@@ -51,7 +52,7 @@ RUN go mod download
 COPY platform/container/workspace/tools/java-tool/ ./tools/java-tool/
 RUN CGO_ENABLED=0 go build -mod=readonly -trimpath -o /out/java-tool ./tools/java-tool
 
-FROM docker.io/debian:stable-slim AS stage_java
+FROM docker.io/debian:13 AS stage_java
 RUN apt-get update -y \
   && apt-get install -y --no-install-recommends ca-certificates
 # java-tool validates the launcher runtime during installation; the JDK is not exported.
@@ -84,7 +85,7 @@ FROM docker.io/nvidia/cuda:12.2.2-devel-ubuntu22.04 AS stage_cuda
 FROM nvcr.io/nvidia/devtools/nsight-systems-cli:2026.3.1-ubuntu22.04 AS stage_nsys
 
 # --------------------------------- Payload ----------------------------------
-FROM docker.io/debian:stable-slim AS payload
+FROM docker.io/debian:13 AS payload
 COPY --from=stage_llvm /home/x/.local/opt/llvm /opt/resource/home/x/.local/opt/llvm
 COPY --from=stage_cuda /usr/local/cuda-12.2 /opt/resource/usr/local/cuda-12.2
 COPY --from=stage_cuda /opt/nvidia/nsight-compute /opt/resource/opt/nvidia/nsight-compute

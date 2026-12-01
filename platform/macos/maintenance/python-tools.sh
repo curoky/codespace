@@ -12,9 +12,9 @@ export UV_PYTHON_BIN_DIR="$uv_root/bin"
 
 test -x "$UV_PYTHON_BIN_DIR/python3.15"
 
-"$HOME/.local/bin/uv" tool install copyparty --python "$UV_PYTHON_BIN_DIR/python3.15" --upgrade
-"$HOME/.local/bin/uv" tool install licenseheaders --python "$UV_PYTHON_BIN_DIR/python3.15" --upgrade
-"$HOME/.local/bin/uv" tool install netron --python "$UV_PYTHON_BIN_DIR/python3.15" --upgrade
-"$HOME/.local/bin/uv" tool install mitmproxy --python "$UV_PYTHON_BIN_DIR/python3.15" --upgrade
-"$HOME/.local/bin/uv" tool install git-filter-repo --python "$UV_PYTHON_BIN_DIR/python3.15" --upgrade
+"$HOME/.local/bin/uv" tool install copyparty==1.20.28 --python "$UV_PYTHON_BIN_DIR/python3.15" --upgrade
+"$HOME/.local/bin/uv" tool install licenseheaders==0.8.8 --python "$UV_PYTHON_BIN_DIR/python3.15" --upgrade
+"$HOME/.local/bin/uv" tool install netron==9.3.8 --python "$UV_PYTHON_BIN_DIR/python3.15" --upgrade
+"$HOME/.local/bin/uv" tool install mitmproxy==12.3.1 --python "$UV_PYTHON_BIN_DIR/python3.15" --upgrade
+"$HOME/.local/bin/uv" tool install git-filter-repo==2.47.0 --python "$UV_PYTHON_BIN_DIR/python3.15" --upgrade
 "$HOME/.local/bin/uv" tool install google-colab-cli==0.8.0 --python "$UV_PYTHON_BIN_DIR/python3.15" --upgrade

@@ -1,12 +1,14 @@
 # syntax=docker/dockerfile:1.9.0
-ARG BASE_IMAGE=debian:13
+# Bake selects the runtime base; fixed build-stage images are declared inline.
+ARG BASE_IMAGE
 
 # --------------------------- Standalone binaries ----------------------------
-FROM docker.io/debian:latest AS stage_sb
+FROM docker.io/debian:13 AS stage_sb
 RUN apt-get update -y && apt-get install -y curl \
   && rm -rf /var/lib/apt/lists/*
 
 COPY platform/container/workspace/config/binman.yaml /tmp/binman.yaml
+# Binman currently resolves mutable OCI tags without a version/digest selector.
 # Some packages expose sbin as a symlink to bin; preserve Debian's real directory after linking.
 RUN rmdir /usr/local/sbin \
   && curl -fsSL https://raw.githubusercontent.com/curoky/standalone-binaries/refs/heads/master/cmd/binman/install.sh \
@@ -20,13 +22,15 @@ RUN rmdir /usr/local/sbin \
   && find /usr/local/store -type d -exec chmod 0755 {} +
 
 # ---------------------------------- Conda -----------------------------------
-FROM docker.io/debian:stable-slim AS stage_conda
+FROM docker.io/debian:13 AS stage_conda
+
+ADD --checksum=sha256:76cf791877078e74410f64e5c2ef7da4e217fd7a433c2c3674c9d9695225c3bb \
+  https://repo.anaconda.com/miniconda/Miniconda3-py314_26.9.4-1-Linux-x86_64.sh \
+  /tmp/miniconda.sh
 
 RUN apt-get update -y \
-  && apt-get install -y --no-install-recommends ca-certificates curl \
+  && apt-get install -y --no-install-recommends ca-certificates \
   && rm -rf /var/lib/apt/lists/* \
-  && curl -fsSL -o /tmp/miniconda.sh \
-    "https://repo.anaconda.com/miniconda/Miniconda3-latest-Linux-$(uname -m).sh" \
   && bash /tmp/miniconda.sh -b -u -p /home/x/.local/opt/conda \
   && rm /tmp/miniconda.sh \
   && /home/x/.local/opt/conda/bin/conda clean -afy
@@ -34,17 +38,22 @@ RUN apt-get update -y \
 COPY platform/container/workspace/scripts/install-conda-environment.sh /home/x/.local/opt/conda/condabin/install-conda-environment
 
 # ----------------------------------- Rust -----------------------------------
-FROM docker.io/debian:stable-slim AS stage_rust
+FROM docker.io/debian:13 AS stage_rust
 ENV CARGO_HOME=/home/x/.local/opt/rust/cargo RUSTUP_HOME=/home/x/.local/opt/rust/rustup
 ENV PATH=/home/x/.local/opt/rust/cargo/bin:${PATH}
+ADD --checksum=sha256:b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55 \
+  https://static.rust-lang.org/rustup/archive/1.29.3/x86_64-unknown-linux-gnu/rustup-init \
+  /tmp/rustup-init
 RUN apt-get update -y \
   && apt-get install -y --no-install-recommends ca-certificates curl \
   && rm -rf /var/lib/apt/lists/* \
-  && curl https://sh.rustup.rs -sSf | bash -s -- -y --profile minimal --no-modify-path --default-toolchain 1.100.0 \
+  && chmod 0755 /tmp/rustup-init \
+  && /tmp/rustup-init -y --profile minimal --no-modify-path --default-toolchain 1.100.0 \
+  && rm /tmp/rustup-init \
   && rustup component add clippy rustfmt rust-src rust-analyzer llvm-tools
 
 # ------------------------------------ Go ------------------------------------
-FROM docker.io/debian:stable-slim AS stage_go
+FROM docker.io/debian:13 AS stage_go
 ADD --checksum=sha256:7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840 \
   https://go.dev/dl/go1.27.4.linux-amd64.tar.gz \
   /tmp/go.tar.gz
@@ -71,7 +80,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
   && go build -mod=readonly -trimpath -o /out/workspace-agent ./agent
 
 # ----------------------------------- Java -----------------------------------
-FROM docker.io/debian:stable-slim AS stage_java
+FROM docker.io/debian:13 AS stage_java
 RUN apt-get update -y \
   && apt-get install -y --no-install-recommends ca-certificates \
   && rm -rf /var/lib/apt/lists/*
@@ -106,7 +115,7 @@ RUN --mount=type=cache,target=/home/x/.cache/coursier \
     --main lemminx=org.eclipse.lemminx.XMLServerLauncher
 
 # ---------------------------------- Python ----------------------------------
-FROM docker.io/debian:stable-slim AS stage_python
+FROM docker.io/debian:13 AS stage_python
 COPY --from=stage_sb /usr/local/store/uv/bin/uv /usr/local/bin/uv
 ENV UV_TOOL_DIR=/home/x/.local/opt/uv/tools \
   UV_TOOL_BIN_DIR=/home/x/.local/opt/uv/bin \
@@ -118,13 +127,13 @@ RUN --mount=type=cache,target=/root/.cache/uv \
   && apt-get install -y --no-install-recommends ca-certificates \
   && rm -rf /var/lib/apt/lists/* \
   && uv python install --default 3.15.2 \
-  && uv tool install copyparty --python "$UV_PYTHON_BIN_DIR/python3.15" \
-  && uv tool install licenseheaders --python "$UV_PYTHON_BIN_DIR/python3.15" \
-  && uv tool install netron --python "$UV_PYTHON_BIN_DIR/python3.15" \
-  && uv tool install mitmproxy --python "$UV_PYTHON_BIN_DIR/python3.15" \
-  && uv tool install git-filter-repo --python "$UV_PYTHON_BIN_DIR/python3.15" \
+  && uv tool install copyparty==1.20.28 --python "$UV_PYTHON_BIN_DIR/python3.15" \
+  && uv tool install licenseheaders==0.8.8 --python "$UV_PYTHON_BIN_DIR/python3.15" \
+  && uv tool install netron==9.3.8 --python "$UV_PYTHON_BIN_DIR/python3.15" \
+  && uv tool install mitmproxy==12.3.1 --python "$UV_PYTHON_BIN_DIR/python3.15" \
+  && uv tool install git-filter-repo==2.47.0 --python "$UV_PYTHON_BIN_DIR/python3.15" \
   && uv tool install google-colab-cli==0.8.0 --python "$UV_PYTHON_BIN_DIR/python3.15" \
-  && uv tool install dool --python "$UV_PYTHON_BIN_DIR/python3.15"
+  && uv tool install dool==1.3.8 --python "$UV_PYTHON_BIN_DIR/python3.15"
 
 # ---------------------------------- Node.js ---------------------------------
 FROM stage_python AS stage_node
@@ -153,7 +162,7 @@ RUN node-tool install defuddle@0.19.4 \
     --allow-build node-pty --allow-build esbuild --allow-build msgpackr-extract
 
 # --------------------------------- T3 Code ----------------------------------
-FROM docker.io/debian:stable-slim AS stage_t3code
+FROM docker.io/debian:13 AS stage_t3code
 ADD --checksum=sha256:64e0f8446d3f618b157d4e5a0a6808ab3c8bf1a1b3e44eab3100e554be05e5d7 \
   https://github.com/pingdotgg/t3code/releases/download/v0.1.13/t3-0.1.13-linux-x64.tar.gz \
   /tmp/t3code.tar.gz
@@ -162,7 +171,7 @@ RUN mkdir -p /home/x/.local/opt/t3code \
   && rm /tmp/t3code.tar.gz
 
 # ------------------------- NVIDIA Container Toolkit ------------------------
-FROM docker.io/debian:stable-slim AS stage_nvidia_container_toolkit
+FROM docker.io/debian:13 AS stage_nvidia_container_toolkit
 ADD --checksum=sha256:14dc22489851d4f1a6d1bbfdfb51524c8f110091738570cddaddc09778a63ad9 \
   https://github.com/NVIDIA/nvidia-container-toolkit/releases/download/v1.20.1/nvidia-container-toolkit_1.20.1_deb_amd64.tar.gz \
   /tmp/nvidia-container-toolkit.tar.gz
@@ -175,7 +184,7 @@ RUN tar -xzf /tmp/nvidia-container-toolkit.tar.gz -C /tmp \
       ./usr/bin/nvidia-cdi-hook
 
 # ----------------------------------- Nix ------------------------------------
-FROM docker.io/debian:stable-slim AS stage_nix
+FROM docker.io/debian:13 AS stage_nix
 RUN apt-get update -y \
   && apt-get install -y --no-install-recommends ca-certificates curl xz-utils \
   && rm -rf /var/lib/apt/lists/* \
@@ -201,7 +210,7 @@ RUN export NIX_CONFIG='filter-syscalls = false' \
   && nix-store --optimise
 
 # --------------------------------- Runtime ----------------------------------
-FROM docker.io/$BASE_IMAGE AS workspace
+FROM ${BASE_IMAGE} AS workspace
 
 COPY --link platform/container/workspace/rootfs/etc/ /etc/
 COPY --link platform/container/workspace/rootfs/opt/ /opt/
