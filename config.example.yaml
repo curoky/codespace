@@ -76,6 +76,11 @@ project_defaults:
       - ${RESOURCE_DATA}/workspace:/workspace.enc
       - ${RESOURCE_DATA}/podman:/opt/podman/data
       - ${RESOURCE_DATA}/control:/run/codespace-control
+      # 只持久化 Paseo 数据子目录，避免遮蔽 image 内的 ~/.paseo/config.json。
+      - ${RESOURCE_DATA}/cache/.paseo/agents:/home/x/.paseo/agents
+      - ${RESOURCE_DATA}/cache/.paseo/projects:/home/x/.paseo/projects
+      - ${RESOURCE_DATA}/cache/.paseo/worktrees:/home/x/.paseo/worktrees
+      - ${RESOURCE_DATA}/cache/.paseo/schedules:/home/x/.paseo/schedules
       # T3 原生状态独立 bind，不属于 /workspace 的加密挂载。
       - ${RESOURCE_DATA}/cache/t3code:/home/x/.t3
       # - ${RESOURCE_DATA}/cache/.local/share/traex:/home/x/.local/share/traex
