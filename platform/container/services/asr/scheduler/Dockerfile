@@ -14,5 +14,5 @@ RUN uv python install 3.14.7 \
   && uv sync --locked --no-dev --project /opt/asr/scheduler \
   && rm -rf "$HOME/.cache/uv"
 USER root
-RUN /etc/s6/install-s6.sh
+RUN /etc/s6/install-s6.sh /etc/s6/s6-rc.d
 EXPOSE 8080

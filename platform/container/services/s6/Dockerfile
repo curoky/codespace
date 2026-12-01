@@ -14,14 +14,14 @@ RUN --mount=type=bind,source=platform/container/services/s6/binman.yaml,target=/
 COPY platform/container/workspace/rootfs/etc/s6/skel/ /etc/s6/skel/
 # Service owns rc.init; overlay it after the shared shutdown/runlevel scripts.
 COPY platform/container/services/s6/rootfs/ /
-COPY platform/container/workspace/rootfs/etc/s6/s6-rc.d/miniserve-logs/ /etc/s6/s6-rc.d/miniserve-logs/
-COPY platform/container/workspace/rootfs/etc/s6/s6-rc.d/supercronic/ /etc/s6/s6-rc.d/supercronic/
+COPY platform/container/workspace/rootfs/etc/s6/s6-rc.d/services/miniserve-logs/ /etc/s6/s6-rc.d/miniserve-logs/
+COPY platform/container/workspace/rootfs/etc/s6/s6-rc.d/services/supercronic/ /etc/s6/s6-rc.d/supercronic/
 COPY platform/container/workspace/scripts/install-s6.sh /etc/s6/install-s6.sh
 
 # Leaf images own cron policy; the shared base starts with no jobs.
 RUN install -d /etc/supercronic \
   && touch /etc/supercronic/crontab \
-  && /etc/s6/install-s6.sh
+  && /etc/s6/install-s6.sh /etc/s6/s6-rc.d
 
 ENV MINISERVE_INTERFACES=0.0.0.0
 ENTRYPOINT ["/etc/s6/init/bin/init"]

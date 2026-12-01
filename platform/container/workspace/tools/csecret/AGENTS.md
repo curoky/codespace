@@ -14,5 +14,5 @@ Bash secret CLI；实现与输入路径读 [csecret.sh](csecret.sh)，密文维�
 - macOS 读仓库来源，Linux image 读副本，更新须显式分发。CLI 离线边界不覆盖消费者；
   凭据发布、认证与续期由消费者拥有。
 
-`task csecret:test` 用真实 GPG 验证私密输出与失败保护；custom-job 只验证凭据发布边界，
-不重复加解密或第三方 YAML/Git 语义。image 验证遵循 Workspace 指南。
+`task csecret:test` 用真实 GPG 验证私密输出与失败保护；image 初始化验证按
+[Workspace](../../AGENTS.md) 指南覆盖真实凭据消费者。

@@ -6,7 +6,7 @@
 set -euo pipefail
 umask 077
 
-# shellcheck source-path=SCRIPTDIR source=../../../profile.d/app.sh
+# shellcheck source-path=SCRIPTDIR source=../../../../profile.d/app.sh
 source /etc/profile.d/app.sh
 
 # s6 clears the OCI environment; use the Workspace SSH alias as T3's server label.
@@ -16,7 +16,7 @@ if [[ -f /run/s6/container_environment/CODESPACE_SSH_ALIAS ]]; then
 fi
 
 if [[ ! -s /home/x/.codex/llmbox.config.toml || ! -s /home/x/.codex/llmbox.auth.json ]]; then
-  printf '%s\n' 'T3 Code requires the custom-job LLMBox configuration and credentials' >&2
+  printf '%s\n' 'T3 Code requires the codex-llmbox-init configuration and credentials' >&2
   exit 1
 fi
 

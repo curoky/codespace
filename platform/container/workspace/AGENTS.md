@@ -13,6 +13,8 @@ CI 分别选择 `workspace` / `resource` target。软件声明读
 
 - 主 image 默认 runtime/service 不依赖 Resource；可选链接允许悬空。executable、依赖和
   s6 graph 在构建期完成，恢复 archive 服务须更新 bundle 并重建。
+- s6 source 按生命周期职责分组，编译调用方显式传入 source 目录，不递归扫描或展平；
+  服务名全局唯一，分类不表示启动顺序，依赖仍按服务名声明。
 - Resource 在最终 mount path 安装完整 payload，不移动 virtualenv 或改写 binding。
   binman launcher/store/profile 整体分发，调用稳定入口；installer 显式使用目标用户 HOME。
 - 系统 rootfs/root service 命令保持 root-owned，用户挂载身份与 Host 一致。s6 用户服务
@@ -25,7 +27,8 @@ CI 分别选择 `workspace` / `resource` target。软件声明读
   保留 subordinate IDs、setuid helper、运行权限和无限 pids，GPU CDI 依据实际注入设备生成。
 - 服务默认 loopback，需 Host publication 时显式声明；可选服务不因补依赖而启用。
   非 loopback UI 只面向可信 LAN/VPN，公网需 HTTPS/防火墙；常驻进程由 s6 管理。
-- LLMBox 初始化准备失败保留旧 profile/auth，发布与后续安装不是事务。Paseo/T3 共用服务
+- LLMBox 初始化准备失败保留旧 profile/auth，发布不承诺批次事务；Trae CLI 独立安装，
+  不作为 Paseo/T3 启动前置。Paseo/T3 共用服务
   Codex home，和默认 Codex 状态隔离；服务 Codex 会话与 SQLite 数据由子目录 bind
   持久化，不遮蔽 image 内的共享配置/rules/skills 链接，不迁移旧目录或清理状态。
 - 自动 source 更新只允许干净 checkout 的 fast-forward，不 stash/reset/rebase、执行 hooks

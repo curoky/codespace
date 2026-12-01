@@ -22,4 +22,4 @@ RUN /usr/local/bin/uv venv /opt/vllm/venv --python 3.12 \
 ENV PATH="/opt/vllm/venv/bin:$PATH"
 
 COPY platform/container/services/vllm/rootfs/ /
-RUN /etc/s6/install-s6.sh
+RUN /etc/s6/install-s6.sh /etc/s6/s6-rc.d

@@ -15,4 +15,4 @@
   不泄露原始响应或凭据，不修改 secret store，发布后的输出失败不 rollback。
 
 HTTP/TLS fixture 只证明协议/文件/输出，不证明真实授权或模型权限；image 变化验证
-custom-job 准备失败保留、profile 和原生 token helper 消费。
+codex-llmbox-init 准备失败保留、profile 和原生 token helper 消费。

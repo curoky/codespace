@@ -2,8 +2,13 @@
 
 set -xeuo pipefail
 
+if (($# == 0)); then
+  printf 'usage: install-s6.sh <source-directory>...\n' >&2
+  exit 2
+fi
+
 rm -rf /etc/s6/db
-s6-rc-compile /etc/s6/db /etc/s6/s6-rc.d
+s6-rc-compile /etc/s6/db "$@"
 
 rm -rf /etc/s6/init
 s6-linux-init-maker \

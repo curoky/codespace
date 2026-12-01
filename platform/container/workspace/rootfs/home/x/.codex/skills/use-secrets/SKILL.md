@@ -15,4 +15,4 @@ description: 使用 csecret get KEY 读取个人凭据；用户明确要求维�
   Linux 密文更新后须重建 image 或同步副本，Codespace token 更新后须重启控制面。
 - LLMBox 从 `~/.codex/llmbox.auth.json` 提取 `llmbox_access_token` 和
   `llmbox_expires_at`（UTC RFC3339），一起更新，不存完整 JSON，不把凭据放进命令参数。
-  `custom-job` 每次启动从安装密文组装 auth；重新 login 后须回存并同步，否则重启恢复旧凭据。
+  `codex-llmbox-init` 每次启动从安装密文组装 auth；重新 login 后须回存并同步，否则重启恢复旧凭据。
