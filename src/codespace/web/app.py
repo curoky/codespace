@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, cast
 
 from anyio import create_task_group
+from anyio.abc import TaskGroup
 from fastapi import APIRouter, BackgroundTasks, FastAPI, Query, Request
 from fastapi import Path as ApiPath
 from fastapi.exceptions import RequestValidationError
@@ -60,6 +61,28 @@ def dashboard(request: Request) -> dict[str, object]:
     return dashboard_view.build(_control(request))
 
 
+def _refresh_inventory(app: FastAPI) -> None:
+    control = cast("ControlPlane", app.state.control)
+    if control.request_inventory():
+        tasks = cast("TaskGroup", app.state.inventory_tasks)
+        tasks.start_soon(run_in_threadpool, control.refresh_inventory)
+
+
+@router.post("/api/dashboard/refresh", status_code=202)
+async def refresh_dashboard(request: Request) -> dict[str, bool]:
+    _refresh_inventory(request.app)
+    return {"refreshing": True}
+
+
+async def _run_operation(
+    app: FastAPI, operation: Callable[[Resource], None], resource: Resource
+) -> None:
+    try:
+        await run_in_threadpool(operation, resource)
+    finally:
+        _refresh_inventory(app)
+
+
 @router.post("/api/projects/{project}/workspaces", status_code=202)
 def create_workspace(
     project: ResourcePath,
@@ -70,7 +93,7 @@ def create_workspace(
     control = _control(request)
     resource = Resource(payload.host, payload.workspace, project)
     operation = control.queue(resource)
-    background_tasks.add_task(control.deploy, resource)
+    background_tasks.add_task(_run_operation, request.app, control.deploy, resource)
     return operation
 
 
@@ -98,7 +121,7 @@ def rebuild_workspace(
     control = _control(request)
     resource = Resource(host, workspace, project)
     operation = control.queue_rebuild(resource)
-    background_tasks.add_task(control.rebuild, resource)
+    background_tasks.add_task(_run_operation, request.app, control.rebuild, resource)
     return operation
 
 
@@ -163,14 +186,19 @@ def workspace_paseo_connection(
 
 
 @router.delete("/api/projects/{project}/hosts/{host}/workspaces/{workspace}")
-def delete_workspace(
+async def delete_workspace(
     project: ResourcePath,
     host: HostPath,
     workspace: ResourcePath,
     request: Request,
     query: Annotated[DeleteWorkspaceQuery, Query()],
 ) -> dict[str, bool]:
-    _control(request).remove(Resource(host, workspace, project), purge=query.purge)
+    try:
+        await run_in_threadpool(
+            _control(request).remove, Resource(host, workspace, project), purge=query.purge
+        )
+    finally:
+        _refresh_inventory(request.app)
     return {"deleted": True, "data_removed": query.purge}
 
 
@@ -195,7 +223,7 @@ def apply_service(
     control = _control(request)
     resource = Resource(host, service)
     operation = control.queue(resource)
-    background_tasks.add_task(control.deploy, resource)
+    background_tasks.add_task(_run_operation, request.app, control.deploy, resource)
     return operation
 
 
@@ -220,13 +248,18 @@ def open_service_tunnel(
 
 
 @router.delete("/api/services/{service}/hosts/{host}")
-def remove_service(
+async def remove_service(
     service: ResourcePath,
     host: HostPath,
     request: Request,
     purge: Annotated[bool, Query()] = False,
 ) -> dict[str, bool]:
-    removed = _control(request).remove(Resource(host, service), purge=purge)
+    try:
+        removed = await run_in_threadpool(
+            _control(request).remove, Resource(host, service), purge=purge
+        )
+    finally:
+        _refresh_inventory(request.app)
     return {"removed": removed, "data_removed": purge}
 
 
@@ -276,11 +309,13 @@ def create_app(
         try:
             async with create_task_group() as tasks:
                 # Remote discovery must not gate local HTTP readiness.
-                tasks.start_soon(run_in_threadpool, resolved_control.inventory)
+                _app.state.inventory_tasks = tasks
+                _refresh_inventory(_app)
                 try:
                     yield
                 finally:
                     # The threadpool call waits for its worker even after cancellation.
+                    resolved_control.stop_inventory()
                     tasks.cancel_scope.cancel()
         finally:
             resolved_control.close()

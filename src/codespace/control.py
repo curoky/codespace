@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from threading import Lock
@@ -58,6 +58,17 @@ class HostFailure:
 
 
 @dataclass(frozen=True, slots=True)
+class HostPending:
+    host: str
+
+
+@dataclass(frozen=True, slots=True)
+class InventorySnapshot:
+    hosts: dict[str, HostInventory | HostFailure | HostPending]
+    refreshing: bool
+
+
+@dataclass(frozen=True, slots=True)
 class WorkspaceImageCheck:
     host: str
     image: str
@@ -86,6 +97,13 @@ class ControlPlane:
         self.operations = OperationStore()
         # Keep inventory/forward reconciliation consistent with container replacement.
         self._connection_locks = {host: Lock() for host in config.hosts}
+        self._inventory_lock = Lock()
+        self._inventories: dict[str, HostInventory | HostFailure | HostPending] = {
+            host: HostPending(host) for host in config.hosts
+        }
+        self._inventory_refreshing = False
+        self._inventory_requested = False
+        self._inventory_stopping = False
 
     def _token(self, provider: GitProvider) -> str:
         return self._tokens[provider]
@@ -137,15 +155,49 @@ class ControlPlane:
     def close(self) -> None:
         self.transport.close()
 
-    def inventory(self) -> dict[str, HostInventory | HostFailure]:
-        with ThreadPoolExecutor() as executor:
-            return dict(
-                zip(
-                    self.config.hosts,
-                    executor.map(self._host_inventory, self.config.hosts),
-                    strict=True,
-                )
-            )
+    def inventory(self) -> InventorySnapshot:
+        with self._inventory_lock:
+            return InventorySnapshot(dict(self._inventories), self._inventory_refreshing)
+
+    def request_inventory(self) -> bool:
+        """Reserve one worker, coalescing concurrent requests into one follow-up scan."""
+        with self._inventory_lock:
+            if self._inventory_stopping:
+                return False
+            if self._inventory_refreshing:
+                self._inventory_requested = True
+                return False
+            self._inventory_refreshing = True
+            return True
+
+    def stop_inventory(self) -> None:
+        with self._inventory_lock:
+            self._inventory_stopping = True
+            self._inventory_requested = False
+
+    def refresh_inventory(self) -> None:
+        try:
+            while True:
+                with ThreadPoolExecutor() as executor:
+                    pending = [
+                        executor.submit(self._host_inventory, host) for host in self.config.hosts
+                    ]
+                    for completed in as_completed(pending):
+                        self._publish_inventory(completed.result())
+                with self._inventory_lock:
+                    if self._inventory_stopping or not self._inventory_requested:
+                        self._inventory_refreshing = False
+                        return
+                    self._inventory_requested = False
+        except BaseException:
+            with self._inventory_lock:
+                self._inventory_refreshing = False
+                self._inventory_requested = False
+            raise
+
+    def _publish_inventory(self, result: HostInventory | HostFailure) -> None:
+        with self._inventory_lock:
+            self._inventories[result.host] = result
 
     def _host_inventory(self, host_name: str) -> HostInventory | HostFailure:
         with self._connection_locks[host_name]:
@@ -158,6 +210,8 @@ class ControlPlane:
             for workspace in actual_workspaces:
                 ssh.write_route(workspace)
             actual_services = services.list_services(client, host_name)
+            # Publish metadata before image checks and SSH forwarding can delay this Host.
+            self._publish_inventory(HostInventory(host_name, actual_workspaces, actual_services))
             actual_resources: list[Workspace | Service] = [*actual_workspaces, *actual_services]
             self.transport.retain_tcp(
                 host_name,

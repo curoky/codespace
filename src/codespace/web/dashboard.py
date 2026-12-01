@@ -1,4 +1,4 @@
-"""Build the browser-facing Dashboard from live Host inventory."""
+"""Project the control plane's latest inventory into the browser-facing Dashboard."""
 
 from __future__ import annotations
 
@@ -57,7 +57,8 @@ def _tunnel_views(tunnels: list[PortTunnel]) -> list[dict[str, object]]:
 
 def build(control: ControlPlane) -> dict[str, object]:
     config = control.config
-    collected = control.inventory()
+    snapshot = control.inventory()
+    collected = snapshot.hosts
     inventories = [result for result in collected.values() if isinstance(result, HostInventory)]
     workspaces = [workspace for inventory in inventories for workspace in inventory.workspaces]
     services = {
@@ -74,19 +75,21 @@ def build(control: ControlPlane) -> dict[str, object]:
         for resource_id, ports in inventory.tunnels.items()
     }
     return {
+        "refreshing": snapshot.refreshing,
         "hosts": [
             {
                 "id": result.host,
-                "status": result.status,
-                "workspace_count": None,
-                "error": result.error,
-            }
-            if isinstance(result, HostFailure)
-            else {
-                "id": result.host,
-                "status": "online",
-                "workspace_count": len(result.workspaces),
-                "error": None,
+                "status": (
+                    "online"
+                    if isinstance(result, HostInventory)
+                    else result.status
+                    if isinstance(result, HostFailure)
+                    else "loading"
+                ),
+                "workspace_count": (
+                    len(result.workspaces) if isinstance(result, HostInventory) else None
+                ),
+                "error": result.error if isinstance(result, HostFailure) else None,
             }
             for result in collected.values()
         ],

@@ -13,8 +13,12 @@ single-process/single-worker，operation 不持久恢复或跨 worker 协调。
   [runtime/container.py](runtime/container.py) 是 podman-py 字段映射的唯一 owner。
 - identity 统一从 Resource 派生，变化联动 names/labels/inventory/operation/API。写入先
   占用 operation；后台请求先同步 queue/校验再注册，删除错误仍向 HTTP 抛出，失败记录可查询。
-- inventory 隔离 per-Host failure；image freshness 只比较 Host 本地 image，不查 registry
-  或另加 Web cache。Podman DNS 是共享信任域，不代表隔离/ready；容忍 Service replacement 间隙。
+- inventory 快照由控制面拥有，Web 只投影；读取 dashboard 不做远端查询，启动与显式刷新
+  在后台执行，生命周期操作结束（含失败）也请求刷新；同类请求合并为单个 worker 与至多一轮后续扫描。
+  按 Host 逐步发布 metadata，再补齐 image checks/转发；未完成的 Host 显式 loading，
+  查询失败不伪装成空 inventory 或保留旧成功。
+  image freshness 只比较 Host 本地 image，不查 registry 或另加 Web cache。Podman DNS 是
+  共享信任域，不代表隔离/ready；容忍 Service replacement 间隙。
 - provider private key 只在 Workspace，控制面只接 public key；token 从 csecret 进入
   本机内存，缺失直接失败，不降级明文，不进入 Web/日志。更新 token 后重启控制面。
 - Workspace SSH publication 只绑定 Host loopback；其他非 loopback publication 须显式

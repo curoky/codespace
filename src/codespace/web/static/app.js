@@ -1,5 +1,6 @@
 const DEFAULT_WORKSPACE = "default";
 let pollTimer = null;
+let refreshInFlight = false;
 let projectHosts = new Map();
 let pendingDelete = null;
 let pendingLogs = null;
@@ -81,16 +82,35 @@ async function api(path, options = {}) {
   return body;
 }
 
-async function refresh() {
+async function refresh(rescan = true) {
+  if (refreshInFlight) {
+    if (rescan) await api("/api/dashboard/refresh", { method: "POST" });
+    return;
+  }
+  refreshInFlight = true;
   pollStatusElement.textContent = "Refreshing…";
   try {
+    if (rescan) await api("/api/dashboard/refresh", { method: "POST" });
     const dashboard = await api("/api/dashboard");
+    const busy = dashboard.operations.some((operation) =>
+      ["queued", "running"].includes(operation.status),
+    );
+    if ((busy || dashboard.refreshing) && !pollTimer) {
+      pollTimer = window.setInterval(() => refresh(false), 1500);
+    } else if (!busy && !dashboard.refreshing && pollTimer) {
+      window.clearInterval(pollTimer);
+      pollTimer = null;
+    }
+    pollStatusElement.textContent = dashboard.refreshing
+      ? "Refreshing Hosts…"
+      : busy ? "Operations running" : "";
     if (hasActiveSelection()) return;
     render(dashboard);
   } catch (error) {
+    pollStatusElement.textContent = "";
     notify(error.message);
   } finally {
-    pollStatusElement.textContent = "";
+    refreshInFlight = false;
   }
 }
 
@@ -101,20 +121,10 @@ function render(dashboard) {
   document.querySelector("#tokens-status").textContent = Object.entries(dashboard.tokens)
     .map(([provider, loaded]) => `${provider === "github" ? "GitHub" : "GitLab"} ${loaded ? "loaded" : "not configured"}`)
     .join(" · ");
-  const busy = dashboard.operations.some((operation) =>
-    ["queued", "running"].includes(operation.status),
-  );
-  if (busy && !pollTimer) {
-    pollTimer = window.setInterval(refresh, 1500);
-    pollStatusElement.textContent = "Operations running";
-  } else if (!busy && pollTimer) {
-    window.clearInterval(pollTimer);
-    pollTimer = null;
-  }
 }
 
 const RUNNING_STATES = new Set(["running", "succeeded"]);
-const PENDING_STATES = new Set(["queued", "pending", "created", "paused"]);
+const PENDING_STATES = new Set(["queued", "pending", "created", "paused", "loading"]);
 
 function classifyStatus(status) {
   if (RUNNING_STATES.has(status)) return "running";
@@ -152,6 +162,9 @@ function projectSource(project) {
 function renderProjects(dashboard) {
   const onlineHosts = new Set(
     dashboard.hosts.filter((host) => host.status === "online").map((host) => host.id),
+  );
+  const loadingHosts = new Set(
+    dashboard.hosts.filter((host) => host.status === "loading").map((host) => host.id),
   );
   projectHosts = new Map(
     dashboard.projects.map((project) => [
@@ -217,8 +230,12 @@ function renderProjects(dashboard) {
     workspaces.forEach((workspace) => list.append(renderWorkspace(workspace)));
     if (!operations.length && !workspaces.length) {
       const empty = element("div", "empty");
-      empty.append(element("strong", "", "No Workspaces"));
-      empty.append(element("span", "muted", "Pick a Host above to create one."));
+      const loading = project.hosts.some((host) => loadingHosts.has(host.name));
+      const incomplete = project.hosts.some((host) => !onlineHosts.has(host.name));
+      empty.append(element("strong", "", loading
+        ? "Loading Workspaces…" : incomplete ? "Inventory incomplete" : "No Workspaces"));
+      empty.append(element("span", "muted", incomplete
+        ? "Waiting for Host inventory; check Host status above." : "Pick a Host above to create one."));
       list.append(empty);
     }
     card.append(list);
@@ -602,7 +619,7 @@ async function submitWorkspace(project, host, workspace) {
       body: JSON.stringify({ host, workspace }),
     });
     notify(`Queued ${project}/${workspace} on ${host}`);
-    await refresh();
+    await refresh(false);
     return true;
   } catch (error) {
     notify(error.message);
@@ -617,7 +634,7 @@ async function rebuildWorkspace(button, project, host, workspace) {
       method: "POST",
     });
     notify(`Queued rebuild for ${project}/${workspace} on ${host}`);
-    await refresh();
+    await refresh(false);
   } catch (error) {
     button.disabled = false;
     notify(error.message);
@@ -631,7 +648,7 @@ async function dismissWorkspaceOperation(button, project, host, workspace) {
       `/api/projects/${encodeURIComponent(project)}/hosts/${encodeURIComponent(host)}/operations/${encodeURIComponent(workspace)}`,
       { method: "DELETE" },
     );
-    await refresh();
+    await refresh(false);
   } catch (error) {
     button.disabled = false;
     notify(error.message);
@@ -646,7 +663,7 @@ async function applyService(button, service, host) {
       { method: "POST" },
     );
     notify(`Queued ${service} on ${host}`);
-    await refresh();
+    await refresh(false);
   } catch (error) {
     button.disabled = false;
     notify(error.message);
@@ -662,7 +679,7 @@ async function removeService(service, host, purge) {
       { method: "DELETE" },
     );
     notify(`Removed ${service} on ${host}`);
-    await refresh();
+    await refresh(false);
   } catch (error) {
     notify(error.message);
   }
@@ -675,7 +692,7 @@ async function dismissServiceOperation(button, service, host) {
       `/api/services/${encodeURIComponent(service)}/hosts/${encodeURIComponent(host)}/operation`,
       { method: "DELETE" },
     );
-    await refresh();
+    await refresh(false);
   } catch (error) {
     button.disabled = false;
     notify(error.message);
@@ -726,7 +743,7 @@ async function confirmDelete() {
     await api(`${workspacePath(project, host, workspace)}?purge=${purge}`, { method: "DELETE" });
     deleteDialog.close();
     notify(`Deleted ${project}/${workspace} on ${host}`);
-    await refresh();
+    await refresh(false);
   } catch (error) {
     deleteStatusElement.className = "delete-warning";
     deleteStatusElement.textContent = error.message;
@@ -837,4 +854,4 @@ function notify(message) {
   toastTimer = window.setTimeout(() => toastElement.classList.remove("visible"), 3500);
 }
 
-refresh();
+refresh(false);

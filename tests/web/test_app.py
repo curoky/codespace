@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 
@@ -10,6 +11,8 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from codespace.config import Config
+from codespace.control import ControlPlane, HostPending, InventorySnapshot
+from codespace.operations import OperationStore
 from codespace.resources import Resource, ResourceConflict, ResourceNotFound
 from codespace.web.app import create_app
 from codespace.workspaces import RepoGitState
@@ -17,9 +20,12 @@ from codespace.workspaces.lifecycle import PaseoConnection, T3Pairing
 
 
 class FakeControl:
-    def __init__(self) -> None:
+    def __init__(self, config: Config) -> None:
+        self.config = config
+        self.operations = OperationStore()
         self.closed = False
         self.inventoried = False
+        self.refreshing = False
         self.deleted: list[tuple[Resource, bool]] = []
         self.inspected: list[Resource] = []
         self.tunnels_opened: list[tuple[Resource, int]] = []
@@ -29,9 +35,26 @@ class FakeControl:
     def close(self) -> None:
         self.closed = True
 
-    def inventory(self) -> dict[str, object]:
-        self.inventoried = True
+    def inventory(self) -> InventorySnapshot:
+        return InventorySnapshot(
+            {host: HostPending(host) for host in self.config.hosts}, self.refreshing
+        )
+
+    def token_status(self) -> dict[str, bool]:
         return {}
+
+    def request_inventory(self) -> bool:
+        if self.refreshing:
+            return False
+        self.refreshing = True
+        return True
+
+    def refresh_inventory(self) -> None:
+        self.inventoried = True
+        self.refreshing = False
+
+    def stop_inventory(self) -> None:
+        pass
 
     def inspect_deletion(self, resource: Resource) -> RepoGitState:
         self.inspected.append(resource)
@@ -57,14 +80,51 @@ class FakeControl:
 
 
 @pytest.fixture
-def app_client(config: Config) -> tuple[TestClient, FakeControl]:
-    control = FakeControl()
-    client = TestClient(create_app(config, control=control))  # type: ignore[arg-type]
-    return client, control
+def app_client(config: Config) -> Iterator[tuple[TestClient, FakeControl]]:
+    control = FakeControl(config)
+    with TestClient(create_app(config, control=control)) as client:  # type: ignore[arg-type]
+        yield client, control
+
+
+@pytest.mark.parametrize("failed", [False, True])
+def test_operation_completion_requests_inventory_even_on_failure(
+    config: Config, monkeypatch: pytest.MonkeyPatch, failed: bool
+) -> None:
+    control = ControlPlane(config)
+    events: list[str] = []
+
+    def refresh() -> bool:
+        events.append("refresh")
+        return False
+
+    def deploy(_resource: Resource) -> None:
+        events.append("deploy")
+        if failed:
+            raise RuntimeError("deployment failed")
+
+    monkeypatch.setattr(control, "request_inventory", refresh)
+    monkeypatch.setattr(control, "deploy", deploy)
+    with TestClient(create_app(config, control=control)) as client:
+        if failed:
+            with pytest.raises(RuntimeError, match="deployment failed"):
+                client.post(
+                    "/api/projects/codespace/workspaces",
+                    json={"host": "home", "workspace": "debug"},
+                )
+        else:
+            assert (
+                client.post(
+                    "/api/projects/codespace/workspaces",
+                    json={"host": "home", "workspace": "debug"},
+                ).status_code
+                == 202
+            )
+
+    assert events == ["refresh", "deploy", "refresh"]
 
 
 def test_app_lifespan_closes_control(config: Config) -> None:
-    control = FakeControl()
+    control = FakeControl(config)
 
     with TestClient(create_app(config, control=control)):  # type: ignore[arg-type]
         assert control.closed is False
@@ -81,22 +141,27 @@ def test_app_serves_during_inventory_and_waits_before_close(config: Config) -> N
     exiting = Event()
 
     class SlowControl(FakeControl):
-        def inventory(self) -> dict[str, object]:
+        def refresh_inventory(self) -> None:
             inventory_started.set()
             assert inventory_released.wait(5)
             assert self.closed is False
             inventory_finished.set()
-            return super().inventory()
+            super().refresh_inventory()
 
         def close(self) -> None:
             assert inventory_finished.is_set()
             super().close()
 
-    control = SlowControl()
+    control = SlowControl(config)
 
     def serve() -> None:
         with TestClient(create_app(config, control=control)) as client:  # type: ignore[arg-type]
             assert client.get("/").status_code == 200
+            dashboard = client.get("/api/dashboard")
+            assert dashboard.status_code == 200
+            assert dashboard.json()["refreshing"] is True
+            assert dashboard.json()["projects"]
+            assert client.post("/api/dashboard/refresh").status_code == 202
             serving.set()
             assert stop.wait(5)
             exiting.set()

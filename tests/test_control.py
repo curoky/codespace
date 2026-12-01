@@ -1,10 +1,14 @@
 """Tests for ControlPlane aggregation and Host failure isolation."""
 
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+
 import pytest
 
 from codespace import control as control_module
 from codespace.config import Config
-from codespace.control import ControlPlane, HostFailure, HostInventory
+from codespace.control import ControlPlane, HostFailure, HostInventory, HostPending
 from codespace.runtime.container import PublishedPort
 from codespace.runtime.transport import PodmanTransport, SSHRoute, TransportError
 from codespace.services import Service
@@ -35,6 +39,89 @@ class FakeTransport:
         return None
 
 
+def collect_inventory(
+    control: ControlPlane,
+) -> dict[str, HostInventory | HostFailure | HostPending]:
+    assert control.request_inventory()
+    control.refresh_inventory()
+    return control.inventory().hosts
+
+
+@pytest.mark.parametrize("stopping", [False, True])
+def test_inventory_publishes_metadata_before_slow_hosts_and_tunnels(
+    config: Config, monkeypatch: pytest.MonkeyPatch, stopping: bool
+) -> None:
+    slow_host_started = Event()
+    forwarding_started = Event()
+    released = Event()
+    reads: Counter[str] = Counter()
+    transport = FakeTransport()
+    control = ControlPlane(config, transport=transport)  # type: ignore[arg-type]
+    service = Service(
+        service="support",
+        host="home",
+        image="support:actual",
+        container_id="service-id",
+        status="running",
+        published_ports=[PublishedPort(target=8008, published=43008, host_ip="127.0.0.1")],
+    )
+
+    def list_workspaces(_client: object, host: str) -> list[object]:
+        reads[host] += 1
+        if host == "office":
+            slow_host_started.set()
+            assert released.wait(5)
+        return []
+
+    forward = transport.forward_tcp
+
+    def slow_forward(host: str, destination: str, **kwargs: object) -> int:
+        forwarding_started.set()
+        assert released.wait(5)
+        return forward(host, destination, **kwargs)
+
+    monkeypatch.setattr(control_module.workspaces, "list_workspaces", list_workspaces)
+    monkeypatch.setattr(
+        control_module.services,
+        "list_services",
+        lambda _client, host: [service] if host == "home" else [],
+    )
+    monkeypatch.setattr(transport, "forward_tcp", slow_forward)
+
+    initial = build(control)
+    assert {host["status"] for host in initial["hosts"]} == {"loading"}
+    assert reads == {}
+
+    assert control.request_inventory()
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        running = executor.submit(control.refresh_inventory)
+        try:
+            assert slow_host_started.wait(2)
+            assert forwarding_started.wait(2)
+            snapshot = control.inventory()
+            assert snapshot.refreshing
+            assert isinstance(snapshot.hosts["office"], HostPending)
+            home = snapshot.hosts["home"]
+            assert isinstance(home, HostInventory)
+            assert home.services == [service]
+            assert home.tunnels == {}
+            assert build(control)["hosts"][0]["status"] == "online"
+            for _ in range(5):
+                assert control.request_inventory() is False
+            if stopping:
+                control.stop_inventory()
+                assert control.request_inventory() is False
+            assert reads == {"home": 1, "office": 1}
+        finally:
+            released.set()
+        running.result(timeout=5)
+
+    expected_reads = 1 if stopping else 2
+    assert reads == {"home": expected_reads, "office": expected_reads}
+    assert control.inventory().refreshing is False
+    assert build(control)["services"][0]["hosts"][0]["tunnels"]
+
+
 def test_dashboard_isolates_host_failure(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
     control = ControlPlane(config, transport=FakeTransport())  # type: ignore[arg-type]
     monkeypatch.setattr(
@@ -46,6 +133,7 @@ def test_dashboard_isolates_host_failure(config: Config, monkeypatch: pytest.Mon
     )
     monkeypatch.setattr(control_module.services, "list_services", lambda *_args: [])
 
+    collect_inventory(control)
     dashboard = build(control)
 
     hosts = {host["id"]: host for host in dashboard["hosts"]}
@@ -114,6 +202,7 @@ def test_inventory_forwards_all_publications_and_unpublished_workspace_tunnel_po
     )
     monkeypatch.setattr(control_module.ssh, "write_route", lambda _workspace: None)
 
+    collect_inventory(control)
     dashboard = build(control)
 
     tunnels = dashboard["workspaces"][0]["tunnels"]
@@ -166,6 +255,7 @@ def test_tunnel_failure_is_reported_per_port_without_hiding_inventory(
         lambda _client, host: [service] if host == "home" else [],
     )
 
+    collect_inventory(control)
     dashboard = build(control)
 
     assert dashboard["hosts"][0]["status"] == "online"
@@ -188,7 +278,7 @@ def test_failed_inventory_does_not_prune_existing_tunnels(
         lambda *_args: (_ for _ in ()).throw(RuntimeError("inspect failed")),
     )
 
-    assert all(isinstance(item, HostFailure) for item in control.inventory().values())
+    assert all(isinstance(item, HostFailure) for item in collect_inventory(control).values())
     assert transport.retained == {}
 
 
@@ -226,6 +316,7 @@ def test_dashboard_keeps_actual_metadata_when_config_changes(
     written = []
     monkeypatch.setattr(control_module.ssh, "write_route", written.append)
 
+    collect_inventory(control)
     dashboard = build(control)
     assert written == [workspace]
 
@@ -260,7 +351,7 @@ def test_inventory_errors_are_not_classified_as_offline(
     monkeypatch.setattr(control_module.workspaces, "list_workspaces", inventory)
     monkeypatch.setattr(control_module.services, "list_services", lambda *_args: [])
 
-    inventories = control.inventory()
+    inventories = collect_inventory(control)
     assert isinstance(inventories["home"], HostInventory)
     failure = inventories["office"]
     assert isinstance(failure, HostFailure)
@@ -304,7 +395,7 @@ def test_inventory_reads_only_running_workspace_images(
     monkeypatch.setattr(control_module.services, "list_services", lambda *_args: [])
     monkeypatch.setattr(control_module.ssh, "write_route", lambda _workspace: None)
 
-    inventories = control.inventory()
+    inventories = collect_inventory(control)
 
     assert reads == [running.image]
     home = inventories["home"]
@@ -334,7 +425,7 @@ def test_inventory_records_local_image_lookup_failure(
     monkeypatch.setattr(control_module.services, "list_services", lambda *_args: [])
     monkeypatch.setattr(control_module.ssh, "write_route", lambda _workspace: None)
 
-    inventories = control.inventory()
+    inventories = collect_inventory(control)
 
     home = inventories["home"]
     assert isinstance(home, HostInventory)
