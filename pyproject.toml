@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Personal development platform and local control plane"
 requires-python = ">=3.15"
 dependencies = [
+    "anyio>=4.14.1",
     "fastapi>=0.115.0",
     "httpx>=0.28.1",
     "uvicorn>=0.32.0",

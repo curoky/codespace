@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
@@ -65,9 +68,55 @@ def test_app_lifespan_closes_control(config: Config) -> None:
 
     with TestClient(create_app(config, control=control)):  # type: ignore[arg-type]
         assert control.closed is False
-        assert control.inventoried is True
 
     assert control.closed is True
+
+
+def test_app_serves_during_inventory_and_waits_before_close(config: Config) -> None:
+    inventory_started = Event()
+    inventory_released = Event()
+    inventory_finished = Event()
+    serving = Event()
+    stop = Event()
+    exiting = Event()
+
+    class SlowControl(FakeControl):
+        def inventory(self) -> dict[str, object]:
+            inventory_started.set()
+            assert inventory_released.wait(5)
+            assert self.closed is False
+            inventory_finished.set()
+            return super().inventory()
+
+        def close(self) -> None:
+            assert inventory_finished.is_set()
+            super().close()
+
+    control = SlowControl()
+
+    def serve() -> None:
+        with TestClient(create_app(config, control=control)) as client:  # type: ignore[arg-type]
+            assert client.get("/").status_code == 200
+            serving.set()
+            assert stop.wait(5)
+            exiting.set()
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        running = executor.submit(serve)
+        try:
+            assert inventory_started.wait(2)
+            assert serving.wait(2), "Host inventory must not block local HTTP startup"
+            stop.set()
+            assert exiting.wait(2)
+            assert control.closed is False
+            assert running.done() is False
+        finally:
+            stop.set()
+            inventory_released.set()
+        running.result(timeout=5)
+
+    assert control.closed is True
+    assert control.inventoried is True
 
 
 def test_tunnel_route_redirects_and_reports_failure(

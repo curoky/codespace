@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, cast
 
+from anyio import create_task_group
 from fastapi import APIRouter, BackgroundTasks, FastAPI, Query, Request
 from fastapi import Path as ApiPath
 from fastapi.exceptions import RequestValidationError
@@ -273,8 +274,14 @@ def create_app(
     @asynccontextmanager
     async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
         try:
-            await run_in_threadpool(resolved_control.inventory)
-            yield
+            async with create_task_group() as tasks:
+                # Remote discovery must not gate local HTTP readiness.
+                tasks.start_soon(run_in_threadpool, resolved_control.inventory)
+                try:
+                    yield
+                finally:
+                    # The threadpool call waits for its worker even after cancellation.
+                    tasks.cancel_scope.cancel()
         finally:
             resolved_control.close()
 

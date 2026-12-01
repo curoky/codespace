@@ -26,7 +26,8 @@ single-process/single-worker，operation 不持久恢复或跨 worker 协调。
   OpenSSH 配置拥有。tunnel_ports 继续补充未 publish 的 Workspace 端口，经容器 SSH 转发；
   Service 无容器 SSH，tunnel_ports 继续补 loopback 随机 publication。已 publish 的端口优先
   经 Host SSH，重叠声明不重复转发，配置不补齐或改写已部署 publication。
-  启动、create/rebuild/apply 与 inventory 刷新自动建立转发；本地端口仅在 40000–40099 内动态
+  启动后的后台 inventory、create/rebuild/apply 与 inventory 刷新自动建立转发；远端 discovery
+  不阻塞本地 HTTP readiness，关闭时先等待后台线程结束再释放连接。本地端口仅在 40000–40099 内动态
   分配，跳过占用并对本地绑定冲突换端口重试，耗尽直接报错；Web 显示实际地址与逐端口错误，
   单个失败不隐藏 Host inventory。UDP 只显示 publication，不转发。
   转发以 container ID 归属，remove/replacement 和成功 inventory 清理不再运行的连接；
