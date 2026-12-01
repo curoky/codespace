@@ -9,9 +9,9 @@ umask 077
 # shellcheck source-path=SCRIPTDIR source=../../../profile.d/app.sh
 source /etc/profile.d/app.sh
 
-# s6 clears the OCI environment; restore only T3's optional server label.
-if [[ -f /run/s6/container_environment/T3CODE_ENVIRONMENT_LABEL ]]; then
-  T3CODE_ENVIRONMENT_LABEL=$(cat /run/s6/container_environment/T3CODE_ENVIRONMENT_LABEL)
+# s6 clears the OCI environment; use the Workspace SSH alias as T3's server label.
+if [[ -f /run/s6/container_environment/CODESPACE_SSH_ALIAS ]]; then
+  T3CODE_ENVIRONMENT_LABEL=$(cat /run/s6/container_environment/CODESPACE_SSH_ALIAS)
   export T3CODE_ENVIRONMENT_LABEL
 fi
 

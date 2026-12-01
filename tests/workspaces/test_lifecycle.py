@@ -713,20 +713,21 @@ def test_workspace_container_resolves_inputs_without_mutating_spec(
     target = "/workspace.enc" if encrypted else "/workspace"
     data["projects"]["codespace"]["container"] = {
         "volumes": [f"${{RESOURCE_DATA}}/workspace:{target}"],
-        "environment": {"T3CODE_ENVIRONMENT_LABEL": "configured-label"},
+        "environment": {"CODESPACE_SSH_ALIAS": "configured-alias"},
     }
     spec = Config.model_validate(data).workspace_spec("codespace", host, workspace)
     original = spec.model_dump()
     root = _PATHS.workspace("codespace", workspace)
 
     runtime = lifecycle.container_spec(
-        spec, root, {"HTTP_PROXY": "proxy", "T3CODE_ENVIRONMENT_LABEL": "forwarded-label"}
+        spec, root, {"HTTP_PROXY": "proxy", "CODESPACE_SSH_ALIAS": "forwarded-alias"}
     )
 
     assert runtime.environment["HTTP_PROXY"] == "proxy"
     assert runtime.environment["CODESPACE_OPEN_PATH"] == "/workspace/codespace"
     assert runtime.environment["CODESPACE_ENCRYPTED"] == str(encrypted).lower()
-    assert runtime.environment["T3CODE_ENVIRONMENT_LABEL"] == f"space-codespace-{workspace}-{host}"
+    assert runtime.environment["CODESPACE_SSH_ALIAS"] == f"space-codespace-{workspace}-{host}"
+    assert "T3CODE_ENVIRONMENT_LABEL" not in runtime.environment
     mounts = {volume.target: volume.source for volume in runtime.volumes}
     assert mounts[target] == f"{root}/workspace"
     assert mounts["/run/codespace-control"] == f"{root}/control"

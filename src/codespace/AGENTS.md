@@ -24,8 +24,9 @@ single-process/single-worker，operation 不持久恢复或跨 worker 协调。
 - T3 配对地址读取 Host 环境 MY_HOST_IP，缺失时用 MY_HOST_IPV6，端口取实际 publication。
   点击后由 Workspace Agent 调用原生 CLI 签发短期凭据，WebUI 组装 app link 配对已有 server；
   凭据不进 dashboard、日志或持久配置，响应禁止缓存；配对写操作与 Workspace lifecycle 共用互斥。
-  T3 的 environment label 由最终 Workspace spec 注入 SSH alias，不依赖容器 hostname；
-  T3 启动入口从 s6 保存环境恢复该输入。环境变更需 rebuild，启动入口变更须先更新 image；
+  最终 Workspace spec 以 CODESPACE_SSH_ALIAS 注入 SSH alias，不依赖容器 hostname；
+  T3 启动入口从 s6 保存环境读取它并导出 T3CODE_ENVIRONMENT_LABEL。
+  环境变更需 rebuild，启动入口变更须先更新 image；
   不在配对时修改 server 或客户端持久状态。
 - Paseo 直连复用 Host 地址与实际 publication，Agent 按需从 csecret 读取 daemon 密码，
   WebUI 生成原生 TCP Connection URI 供 App 手动导入，不启用 relay。密码可重复使用，
