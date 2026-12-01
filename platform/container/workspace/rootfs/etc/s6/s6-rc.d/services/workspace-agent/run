@@ -10,5 +10,5 @@ foreground { chgrp 5230 -- /run/codespace-control }
 foreground { chmod 0730 -- /run/codespace-control }
 s6-setuidgid x
 s6-env HOME=/home/x
-s6-env KRB5CCNAME=/opt/secret/krb5_ccache
+s6-env KRB5CCNAME=FILE:/opt/secret/krb5_ccache
 exec /opt/workspace-agent

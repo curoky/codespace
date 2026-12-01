@@ -27,6 +27,11 @@ CI 分别选择 `workspace` / `resource` target。软件声明读
   保留 subordinate IDs、setuid helper、运行权限和无限 pids，GPU CDI 依据实际注入设备生成。
 - 服务默认 loopback，需 Host publication 时显式声明；可选服务不因补依赖而启用。
   非 loopback UI 只面向可信 LAN/VPN，公网需 HTTPS/防火墙；常驻进程由 s6 管理。
+- Workspace Agent 在凭据共享挂载成功后启动，避免 Kerberos checkout 抢先读取缓存；
+  secret-mount 前台运行并由 s6 监督，远端 WebDAV 和 x 的 FUSE 目录读取成功后才通知 readiness；
+  finish 有界清理残留挂载，不删除缓存或凭据。挂载失败不进入 bootstrap，不自动重试
+  失败的 checkout。Paseo/T3 当前工作目录为 /workspace，须等待
+  Workspace filesystem 就绪，不以 Agent 进程启动替代 checkout ready。
 - LLMBox 初始化准备失败保留旧 profile/auth，发布不承诺批次事务；Trae CLI 独立安装，
   不作为 Paseo/T3 启动前置。Paseo/T3 共用服务
   Codex home，和默认 Codex 状态隔离；服务 Codex 会话与 SQLite 数据由子目录 bind
