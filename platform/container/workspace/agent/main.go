@@ -137,6 +137,19 @@ func (agent *workspaceAgent) handler() http.Handler {
 		}
 		writeJSON(w, 200, nil)
 	})
+	mux.HandleFunc("POST /t3code/pair", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if agent.snapshot().State != "ready" {
+			writeJSON(w, 409, apiError{"workspace agent is not ready"})
+			return
+		}
+		pairing, err := agent.pairT3(r.Context())
+		if err != nil {
+			writeJSON(w, 500, apiError{"cannot issue T3 pairing code; check T3 availability"})
+			return
+		}
+		writeJSON(w, 200, pairing)
+	})
 	return mux
 }
 

@@ -52,6 +52,7 @@ project_defaults:
     # Paseo / T3 Code 直连 Host IP，不通过 SSH tunnel；仅限可信 LAN/VPN，公网须额外配置 HTTPS 与防火墙。
     # 保留应用原生认证；省略 published，由 Podman 为每个 Workspace 分配 Host 端口，实际映射见控制面。
     # 重建容器后端口可能变化；项目 ports 整项覆盖，ports: [] 关闭发布。
+    # T3 Code 入口读取宿主机 MY_HOST_IP，缺失时用 MY_HOST_IPV6；IPv6 须发布到对应地址或 ::。
     ports:
       - {target: 8030, host_ip: 0.0.0.0}
       - {target: 8040, host_ip: 0.0.0.0}

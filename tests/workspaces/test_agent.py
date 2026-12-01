@@ -16,6 +16,7 @@ import httpx
 import pytest
 from pydantic import ValidationError
 
+from codespace.operations import describe_error
 from codespace.workspaces import agent
 
 
@@ -204,6 +205,17 @@ def test_missing_socket_is_unavailable(tmp_path: Path) -> None:
     assert isinstance(caught.value.__cause__, httpx.ConnectError)
 
 
+@pytest.mark.parametrize("body", [b'{"credential":"sensitive","extra":true}', b"sensitive"])
+def test_pairing_errors_do_not_retain_credentials(
+    client: agent.WorkspaceAgentClient, responses: list[httpx.Response], body: bytes
+) -> None:
+    responses.append(httpx.Response(200, content=body))
+    with pytest.raises(agent.AgentError) as caught:
+        client.t3_pairing()
+    assert "sensitive" not in describe_error(caught.value)
+    assert caught.value.__context__ is None
+
+
 @contextmanager
 def running_image_agent(
     binary: Path,
@@ -261,6 +273,8 @@ def test_image_empty_workspace_protocol(
             client.git_state()
         with pytest.raises(agent.AgentError, match=r"failed \(409\)"):
             client.authorize_provider()
+        with pytest.raises(agent.AgentError, match="could not issue a T3 pairing code"):
+            client.t3_pairing()
 
 
 def test_image_checks_out_and_inspects_multiple_real_repositories(

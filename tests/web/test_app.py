@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 
 from codespace.config import Config
 from codespace.resources import Resource, ResourceConflict, ResourceNotFound
 from codespace.web.app import create_app
 from codespace.workspaces import RepoGitState
+from codespace.workspaces.lifecycle import T3Pairing
 
 
 class FakeControl:
@@ -17,6 +19,7 @@ class FakeControl:
         self.deleted: list[tuple[Resource, bool]] = []
         self.inspected: list[Resource] = []
         self.tunnels_opened: list[tuple[Resource, int]] = []
+        self.paired: list[Resource] = []
         self.state = RepoGitState(unpushed=False, uncommitted=False, detail=[])
 
     def close(self) -> None:
@@ -35,6 +38,10 @@ class FakeControl:
             raise ResourceConflict("Tunnel requires a running Workspace")
         self.tunnels_opened.append((resource, port))
         return 49123 if resource.project is not None else port
+
+    def pair_t3code(self, resource: Resource) -> T3Pairing:
+        self.paired.append(resource)
+        return T3Pairing("192.0.2.42", 49160, SecretStr("pairing-code"))
 
 
 @pytest.fixture
@@ -67,6 +74,32 @@ def test_tunnel_route_redirects_and_reports_failure(
     stopped = client.get(f"{path}/stopped/tunnels/8005")
     assert stopped.status_code == 409
     assert stopped.json() == {"error": "Tunnel requires a running Workspace"}
+
+
+def test_t3_pairing_requires_local_same_origin_post_and_is_not_cached(
+    app_client: tuple[TestClient, FakeControl],
+) -> None:
+    client, control = app_client
+    path = "/api/projects/codespace/hosts/home/workspaces/debug/t3code/pair"
+    local_url = f"http://127.0.0.1:8003{path}"
+    for url, origin in [
+        (local_url, ""),
+        (local_url, "https://unrelated.example"),
+        (f"http://unrelated.example{path}", "http://unrelated.example"),
+    ]:
+        assert client.post(url, headers={"Origin": origin}).status_code == 403
+    assert control.paired == []
+
+    response = client.post(local_url, headers={"Origin": "http://127.0.0.1:8003"})
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["referrer-policy"] == "no-referrer"
+    assert response.json() == {
+        "address": "192.0.2.42",
+        "port": 49160,
+        "credential": "pairing-code",
+    }
+    assert control.paired == [Resource("home", "debug", "codespace")]
 
 
 @pytest.mark.parametrize("purge", [False, True])

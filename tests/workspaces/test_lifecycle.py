@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from typing import Literal
 
 import pytest
+from pydantic import SecretStr
 
 from codespace import control as control_module
 from codespace import workspaces as inventory
@@ -92,6 +93,9 @@ class FakeAgent:
     def authorize_provider(self) -> None:
         pass
 
+    def t3_pairing(self) -> SecretStr:
+        return SecretStr("one-time-token")
+
 
 @pytest.fixture
 def manager(config: Config, monkeypatch: pytest.MonkeyPatch) -> ControlPlane:
@@ -104,6 +108,29 @@ def manager(config: Config, monkeypatch: pytest.MonkeyPatch) -> ControlPlane:
     )
     control = ControlPlane(config, transport=FakeTransport())  # type: ignore[arg-type]
     return control
+
+
+@pytest.mark.parametrize("ipv4", ["192.0.2.42", ""])
+def test_t3_pairing_uses_actual_port_and_host_environment(
+    manager: ControlPlane, config: Config, monkeypatch: pytest.MonkeyPatch, ipv4: str
+) -> None:
+    running = deployed_container(config.workspace_spec("scratch", "home", "debug"))
+    running.attrs["NetworkSettings"] = {
+        "Ports": {"8040/tcp": [{"HostIp": ipv4 or "::", "HostPort": "49160"}]}
+    }
+    monkeypatch.setattr(control_module.container, "find_container", lambda *_a, **_kw: running)
+    monkeypatch.setattr(
+        host_runtime,
+        "read_environment",
+        lambda *_a, **_kw: {"MY_HOST_IP": ipv4, "MY_HOST_IPV6": "2001:db8::42"},
+    )
+    pairing = manager.pair_t3code(Resource("home", "debug", "scratch"))
+
+    assert (pairing.address, pairing.port) == (ipv4 or "2001:db8::42", 49160)
+    assert pairing.credential.get_secret_value() == "one-time-token"
+    assert "one-time-token" not in repr(pairing)
+    assert manager.transport.socket_forwards == [("home", "/deployed/control/agent.sock")]
+    assert manager.operations.list() == []
 
 
 def test_container_name_collision_fails_before_creation(
@@ -619,24 +646,31 @@ def test_stopped_workspace_requires_explicit_delete_without_inspection(
 
 
 @pytest.mark.parametrize("encrypted", [False, True])
+@pytest.mark.parametrize(("host", "workspace"), [("home", "debug"), ("cpu1", "default")])
 def test_workspace_container_resolves_inputs_without_mutating_spec(
-    config: Config, encrypted: bool
+    config: Config, encrypted: bool, host: str, workspace: str
 ) -> None:
     data = config.model_dump()
+    data["hosts"][host] = data["hosts"]["home"]
+    data["projects"]["codespace"]["hosts"] = [host]
     data["projects"]["codespace"]["encrypted"] = encrypted
     target = "/workspace.enc" if encrypted else "/workspace"
     data["projects"]["codespace"]["container"] = {
-        "volumes": [f"${{RESOURCE_DATA}}/workspace:{target}"]
+        "volumes": [f"${{RESOURCE_DATA}}/workspace:{target}"],
+        "environment": {"T3CODE_ENVIRONMENT_LABEL": "configured-label"},
     }
-    spec = Config.model_validate(data).workspace_spec("codespace", "home", "debug")
+    spec = Config.model_validate(data).workspace_spec("codespace", host, workspace)
     original = spec.model_dump()
-    root = _PATHS.workspace("codespace", "debug")
+    root = _PATHS.workspace("codespace", workspace)
 
-    runtime = lifecycle.container_spec(spec, root, {"HTTP_PROXY": "proxy"})
+    runtime = lifecycle.container_spec(
+        spec, root, {"HTTP_PROXY": "proxy", "T3CODE_ENVIRONMENT_LABEL": "forwarded-label"}
+    )
 
     assert runtime.environment["HTTP_PROXY"] == "proxy"
     assert runtime.environment["CODESPACE_OPEN_PATH"] == "/workspace/codespace"
     assert runtime.environment["CODESPACE_ENCRYPTED"] == str(encrypted).lower()
+    assert runtime.environment["T3CODE_ENVIRONMENT_LABEL"] == f"space-codespace-{workspace}-{host}"
     mounts = {volume.target: volume.source for volume in runtime.volumes}
     assert mounts[target] == f"{root}/workspace"
     assert mounts["/run/codespace-control"] == f"{root}/control"

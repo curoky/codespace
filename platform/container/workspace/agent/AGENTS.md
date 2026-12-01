@@ -2,7 +2,7 @@
 
 ## Scope
 
-通过 Unix socket 提供 bootstrap/Git-state 协议；只消费控制面注入输入，不读项目配置、
+通过 Unix socket 提供 bootstrap/Git-state 与 T3 配对协议；只消费控制面注入输入，不读项目配置、
 接收 provider token 或管理 Podman/Host。入口与协议见 [main.go](main.go)、[agent.go](agent.go)。
 
 ## Key Contracts
@@ -14,6 +14,8 @@
 - 只监听 bind-mounted Unix socket，Host 访问由受限父目录保障，不依赖跨容器 UID 一致。
 - Git-state 汇总全部 checkout 的未提交和未被 remote 包含的工作，包括 detached HEAD，
   排除 Agent checkpoint refs。checkout 不覆盖非 repository 目标，多 repository 不构成事务。
+- T3 配对仅按请求调用原生 CLI，签发短期凭据；不启动或接管 server，不读写 T3 数据库。
+  凭据只返回给请求方，命令输出不进入日志/错误；取消请求或 shutdown 时终止并等待命令。
 
 ## Validation
 

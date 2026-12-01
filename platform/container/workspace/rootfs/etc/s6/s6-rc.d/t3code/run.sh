@@ -9,6 +9,12 @@ umask 077
 # shellcheck source-path=SCRIPTDIR source=../../../profile.d/app.sh
 source /etc/profile.d/app.sh
 
+# s6 clears the OCI environment; restore only T3's optional server label.
+if [[ -f /run/s6/container_environment/T3CODE_ENVIRONMENT_LABEL ]]; then
+  T3CODE_ENVIRONMENT_LABEL=$(cat /run/s6/container_environment/T3CODE_ENVIRONMENT_LABEL)
+  export T3CODE_ENVIRONMENT_LABEL
+fi
+
 if [[ ! -s /home/x/.codex/llmbox.config.toml || ! -s /home/x/.codex/llmbox.auth.json ]]; then
   printf '%s\n' 'T3 Code requires the custom-job LLMBox configuration and credentials' >&2
   exit 1
@@ -16,6 +22,6 @@ fi
 
 # An unmanaged `serve` prints a pairing token to stdout. Never put it in service logs;
 # stderr stays in s6.t3code.log and native diagnostics stay in ~/.t3/userdata/logs.
-# Pair explicitly from a terminal with `t3 pair`; s6 owns start/stop, not `t3 service`.
+# Pair on demand through Workspace Agent / WebUI or `t3 pair`; s6 owns start/stop.
 # Listen beyond loopback for container port publication; keep native pairing auth.
 exec /home/x/.local/bin/t3 serve --host 0.0.0.0 --port 8040 --base-dir /home/x/.t3 >/dev/null

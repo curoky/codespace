@@ -114,6 +114,29 @@ def inspect_workspace_deletion(
     return _control(request).inspect_deletion(Resource(host, workspace, project))
 
 
+@router.post("/api/projects/{project}/hosts/{host}/workspaces/{workspace}/t3code/pair")
+def pair_workspace_t3code(
+    project: ResourcePath,
+    host: HostPath,
+    workspace: ResourcePath,
+    request: Request,
+) -> JSONResponse:
+    # Pairing grants access: only an explicit request from this WebUI may mint it.
+    if request.url.hostname not in {"127.0.0.1", "localhost", "::1"} or request.headers.get(
+        "origin"
+    ) != str(request.base_url).rstrip("/"):
+        raise StarletteHTTPException(403, "T3 pairing requires a same-origin request")
+    pairing = _control(request).pair_t3code(Resource(host, workspace, project))
+    return JSONResponse(
+        {
+            "address": pairing.address,
+            "port": pairing.port,
+            "credential": pairing.credential.get_secret_value(),
+        },
+        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
+    )
+
+
 @router.delete("/api/projects/{project}/hosts/{host}/workspaces/{workspace}")
 def delete_workspace(
     project: ResourcePath,

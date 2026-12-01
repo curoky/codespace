@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -121,6 +123,22 @@ func TestCommandTimeout(t *testing.T) {
 	worker := setupAgent(t, nil)
 	_, err := worker.run(t.Context(), time.Millisecond, "sleep", "10")
 	require.Error(t, err)
+}
+
+func TestT3PairingKeepsCommandOutputOutOfErrors(t *testing.T) {
+	worker := setupAgent(t, nil)
+	worker.bootstrap(t.Context())
+	for _, script := range []string{
+		"printf 'sensitive' >&2; printf 'sensitive'; exit 1",
+		"printf '{\"credential\":\"sensitive\",bad}'",
+	} {
+		executable(t, filepath.Join(worker.home, ".local/bin/t3"), "#!/usr/bin/env bash\n"+script+"\n")
+		response := httptest.NewRecorder()
+		worker.handler().ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/t3code/pair", nil))
+		require.Equal(t, 500, response.Code)
+		require.NotContains(t, response.Body.String(), "sensitive")
+		require.Equal(t, "no-store", response.Header().Get("Cache-Control"))
+	}
 }
 
 func TestInvalidBootstrapInputDoesNotCreateSocket(t *testing.T) {

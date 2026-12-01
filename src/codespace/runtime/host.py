@@ -92,7 +92,7 @@ def list_workspaces(route: SSHRoute, root: str) -> list[str]:
     return sorted(paths)
 
 
-def read_environment(route: SSHRoute, names: list[str]) -> dict[str, str]:
+def read_environment(route: SSHRoute, names: list[str], *, required: bool = True) -> dict[str, str]:
     if not names:
         return {}
     result = transport.run_host(
@@ -113,8 +113,8 @@ def read_environment(route: SSHRoute, names: list[str]) -> dict[str, str]:
             )
         environment[name] = value
     missing = sorted(requested - environment.keys())
-    if missing:
+    if required and missing:
         raise RuntimeError(
             f"host {route.host!r} does not export configured environment variables: {missing}"
         )
-    return {name: environment[name] for name in names}
+    return {name: environment[name] for name in names if name in environment}

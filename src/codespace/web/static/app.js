@@ -53,6 +53,7 @@ projectsElement.addEventListener("click", async (event) => {
     await dismissWorkspaceOperation(target, project, host, workspace);
   }
   if (action === "copy-ssh") await copySshCommand(target, command);
+  if (action === "open-t3") await openT3Code(target, project, host, workspace);
   if (action === "image-details") openImageDetails(target.dataset);
 });
 
@@ -378,6 +379,12 @@ function renderWorkspace(workspace, tunnelPorts) {
   actions.append(traeLink);
   actions.append(link("Trae CN", workspace.trae_cn_url));
   actions.append(link("VSCode", workspace.vscode_url));
+  const t3Button = actionButton("T3 Code", "open-t3", target);
+  t3Button.disabled = workspace.status !== "running" || !workspace.published_ports.some(
+    (port) => port.target === 8040 && port.protocol === "tcp",
+  );
+  t3Button.title = "Pair this Workspace with the T3 Code app";
+  actions.append(t3Button);
   const sshButton = actionButton("SSH", "copy-ssh", target);
   sshButton.classList.add("ssh-command");
   sshButton.dataset.command = workspace.ssh_command;
@@ -409,6 +416,36 @@ function renderWorkspace(workspace, tunnelPorts) {
   actions.append(purgeButton);
   row.append(actions);
   return row;
+}
+
+async function openT3Code(button, project, host, workspace) {
+  button.disabled = true;
+  try {
+    const { address, port, credential } = await api(
+      `${workspacePath(project, host, workspace)}/t3code/pair`, { method: "POST" },
+    );
+    const authority = address.includes(":") ? `[${address}]` : address;
+    const pairingUrl = new URL(`http://${authority}:${port}/pair`);
+    pairingUrl.hash = new URLSearchParams({ token: credential }).toString();
+    const url = `t3code://pair?${new URLSearchParams({ pairingUrl: pairingUrl.href })}`;
+    // Keep a user-clickable link when the browser blocks automatic app activation.
+    const dialog = element("dialog");
+    const body = element("div", "dialog-body");
+    const actions = element("div", "dialog-actions");
+    const close = element("button", "secondary", "Close");
+    close.addEventListener("click", () => dialog.close());
+    actions.append(link("Open T3 Code", url), close);
+    body.append(element("p", "muted", "Opening T3 Code. This pairing link is valid for five minutes."), actions);
+    dialog.append(body);
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    document.body.append(dialog);
+    dialog.showModal();
+    window.location.assign(url);
+  } catch (error) {
+    notify(error.message);
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function imageUpdateIndicator(workspace) {
