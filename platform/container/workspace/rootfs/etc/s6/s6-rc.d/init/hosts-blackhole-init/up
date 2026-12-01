@@ -2,4 +2,4 @@
 
 redirfd -w 1 /var/log/s6.hosts-blackhole-init.log
 fdmove -c 2 1
-/opt/codespace/bin/init-hosts-blackhole
+/bin/bash /etc/s6/s6-rc.d/init/hosts-blackhole-init/run.sh

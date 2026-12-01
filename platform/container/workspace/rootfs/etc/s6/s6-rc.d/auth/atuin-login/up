@@ -5,33 +5,13 @@ fdmove -c 2 1
 
 s6-setuidgid x
 s6-env HOME=/home/x
-backtick -i -n ATUIN_USERNAME
-{
-  pipeline { /home/x/.local/bin/csecret get atuin_credentials }
-  /usr/bin/cut -s -d / -f 1
-}
+backtick -i -n ATUIN_USERNAME { /home/x/.local/bin/csecret get atuin_username }
 importas -u ATUIN_USERNAME ATUIN_USERNAME
-backtick -i -n ATUIN_PASSWORD
-{
-  pipeline { /home/x/.local/bin/csecret get atuin_credentials }
-  /usr/bin/cut -s -d / -f 2
-}
-importas -u ATUIN_PASSWORD ATUIN_PASSWORD
-backtick -i -n ATUIN_KEY
-{
-  pipeline { /home/x/.local/bin/csecret get atuin_credentials }
-  /usr/bin/cut -s -d / -f 3-
-}
-importas -u ATUIN_KEY ATUIN_KEY
-if { test -n ${ATUIN_USERNAME} }
-if { test -n ${ATUIN_PASSWORD} }
-if { test -n ${ATUIN_KEY} }
+backtick -i -n ATUIN_PASSWORD { /home/x/.local/bin/csecret get atuin_password }
+backtick -i -n ATUIN_ENCRYPTION_KEY { /home/x/.local/bin/csecret get atuin_encryption_key }
 
 if
 {
-  /usr/local/store/atuin/bin/atuin login
-    --username ${ATUIN_USERNAME}
-    --password ${ATUIN_PASSWORD}
-    --key ${ATUIN_KEY}
+  /usr/local/store/atuin/bin/atuin login --username ${ATUIN_USERNAME}
 }
 /usr/local/store/atuin/bin/atuin sync

@@ -14,9 +14,9 @@ foreground
   /run/user/5230/podman
 }
 foreground { rm -f -- /run/user/5230/podman/podman.sock }
-foreground { /opt/podman/bin/generate-nvidia-cdi }
+foreground { /bin/bash /etc/s6/s6-rc.d/services/podman/generate-nvidia-cdi.sh }
 
 s6-notifyoncheck -d -n 0 -w 100 -t 2000 -T 60000
 -c "test -S /run/user/5230/podman/podman.sock"
 s6-setuidgid x
-exec /opt/podman/bin/podman-server
+exec /bin/bash /etc/s6/s6-rc.d/services/podman/run.sh
