@@ -171,6 +171,7 @@ def container_spec(
         ),
         "CODESPACE_OPEN_PATH": spec.open_path,
         "CODESPACE_ENCRYPTED": str(spec.encrypted).lower(),
+        "T3CODE_ENVIRONMENT_LABEL": spec.ssh_alias,
     }
 
     return ContainerSpec.model_validate(

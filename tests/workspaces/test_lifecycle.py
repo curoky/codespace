@@ -646,24 +646,31 @@ def test_stopped_workspace_requires_explicit_delete_without_inspection(
 
 
 @pytest.mark.parametrize("encrypted", [False, True])
+@pytest.mark.parametrize(("host", "workspace"), [("home", "debug"), ("cpu1", "default")])
 def test_workspace_container_resolves_inputs_without_mutating_spec(
-    config: Config, encrypted: bool
+    config: Config, encrypted: bool, host: str, workspace: str
 ) -> None:
     data = config.model_dump()
+    data["hosts"][host] = data["hosts"]["home"]
+    data["projects"]["codespace"]["hosts"] = [host]
     data["projects"]["codespace"]["encrypted"] = encrypted
     target = "/workspace.enc" if encrypted else "/workspace"
     data["projects"]["codespace"]["container"] = {
-        "volumes": [f"${{RESOURCE_DATA}}/workspace:{target}"]
+        "volumes": [f"${{RESOURCE_DATA}}/workspace:{target}"],
+        "environment": {"T3CODE_ENVIRONMENT_LABEL": "configured-label"},
     }
-    spec = Config.model_validate(data).workspace_spec("codespace", "home", "debug")
+    spec = Config.model_validate(data).workspace_spec("codespace", host, workspace)
     original = spec.model_dump()
-    root = _PATHS.workspace("codespace", "debug")
+    root = _PATHS.workspace("codespace", workspace)
 
-    runtime = lifecycle.container_spec(spec, root, {"HTTP_PROXY": "proxy"})
+    runtime = lifecycle.container_spec(
+        spec, root, {"HTTP_PROXY": "proxy", "T3CODE_ENVIRONMENT_LABEL": "forwarded-label"}
+    )
 
     assert runtime.environment["HTTP_PROXY"] == "proxy"
     assert runtime.environment["CODESPACE_OPEN_PATH"] == "/workspace/codespace"
     assert runtime.environment["CODESPACE_ENCRYPTED"] == str(encrypted).lower()
+    assert runtime.environment["T3CODE_ENVIRONMENT_LABEL"] == f"space-codespace-{workspace}-{host}"
     mounts = {volume.target: volume.source for volume in runtime.volumes}
     assert mounts[target] == f"{root}/workspace"
     assert mounts["/run/codespace-control"] == f"{root}/control"

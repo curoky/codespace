@@ -9,6 +9,12 @@ umask 077
 # shellcheck source-path=SCRIPTDIR source=../../../profile.d/app.sh
 source /etc/profile.d/app.sh
 
+# s6 clears the OCI environment; restore only T3's optional server label.
+if [[ -f /run/s6/container_environment/T3CODE_ENVIRONMENT_LABEL ]]; then
+  T3CODE_ENVIRONMENT_LABEL=$(cat /run/s6/container_environment/T3CODE_ENVIRONMENT_LABEL)
+  export T3CODE_ENVIRONMENT_LABEL
+fi
+
 if [[ ! -s /home/x/.codex/llmbox.config.toml || ! -s /home/x/.codex/llmbox.auth.json ]]; then
   printf '%s\n' 'T3 Code requires the custom-job LLMBox configuration and credentials' >&2
   exit 1
