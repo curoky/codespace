@@ -1,6 +1,57 @@
 {
+  "providerModelPreferences": {
+    "codex": {
+      "hiddenModels": [
+        "deepseek-v4.1-flash",
+        "glm-5.3",
+        "glm-5.3-flash",
+        "kimi-k3",
+        "gpt-5.6-terra",
+        "deepseek-v4-pro-0813",
+        "deepseek-v4-flash-0731",
+        "gpt-5.4",
+        "kimi-k2.5"
+      ],
+      "modelOrder": []
+    }
+  },
+  "defaultModelSelection": {
+    "instanceId": "codex",
+    "model": "gpt-6.1-sol",
+    "options": [
+      {
+        "id": "reasoningEffort",
+        "value": "high"
+      }
+    ]
+  },
+  "projectSettingsOverrides": {
+    "fe48a41b-6d94-4a39-a2db-249fd4fe32fd": {
+      "defaultModelSelection": {
+        "instanceId": "codex",
+        "model": "gpt-6.1-sol",
+        "options": [
+          {
+            "id": "reasoningEffort",
+            "value": "high"
+          }
+        ]
+      }
+    }
+  },
   "projectSettingsFolded": true,
   "idleCompaction": "onReturn",
+  "defaultThreadEnvMode": "local",
+  "textGenerationModelSelection": {
+    "instanceId": "codex",
+    "model": "gpt-6.1-sol",
+    "options": [
+      {
+        "id": "reasoningEffort",
+        "value": "high"
+      }
+    ]
+  },
   "providerInstances": {
     "codex": {
       "driver": "codex",
@@ -14,14 +65,5 @@
       "driver": "claudeAgent",
       "enabled": false
     }
-  },
-  "defaultModelSelection": {
-    "instanceId": "codex",
-    "model": "gpt-6.1-sol",
-    "options": [{ "id": "reasoningEffort", "value": "high" }]
-  },
-  "textGenerationModelSelection": {
-    "instanceId": "codex",
-    "model": "gpt-6.1-sol"
   }
 }

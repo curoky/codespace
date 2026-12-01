@@ -2,7 +2,7 @@
   "notificationMode": "off",
   "inAppNotificationsEnabled": false,
   "diffColorScheme": "red-green",
-  "chatWidth": "comfortable",
+  "chatWidth": "wide",
   "htmlPreviewWidth": "chat",
   "effortDisplay": "label",
   "loadBalancingEnabled": false,
@@ -18,7 +18,7 @@
   "browserRecordingShowKeyPresses": false,
   "browserRecordingShowMousePresses": false,
   "browserLinkTarget": "system",
-  "browserSearchEngine": "duckduckgo",
+  "browserSearchEngine": "google",
   "browserCustomSearchUrl": "",
   "browserAutoShowFloatingPreview": true,
   "browserProfiles": [],
@@ -30,18 +30,19 @@
   "confirmThreadUnpin": false,
   "diffFilesCollapsed": true,
   "diffIgnoreWhitespace": true,
-  "diffLayout": "stacked",
+  "diffLayout": "split",
   "environmentIdentificationMode": "artwork",
   "glassOpacity": 80,
   "fontSizeInterface": 16,
   "fontSizePrompt": 14,
-  "fontSizeCode": 13,
+  "fontSizeCode": 14,
   "fontSizeTerminal": 12,
-  "fontFamilyCode": "",
+  "fontFamilyCode": "UbuntuMono Nerd Font Mono",
   "fontFamilyComposer": "",
   "fontFamilySans": "",
   "fontFamilyTerminal": "",
   "fontSmoothing": true,
+  "onboardingCompletedAt": "2026-12-01T02:54:03.628Z",
   "persistComposerContextStrip": false,
   "favorites": [],
   "providerModelPreferences": {},
@@ -49,7 +50,7 @@
   "pullRequestLinksOpenInApp": true,
   "composerRichTextEnabled": true,
   "sendShortcut": "enter",
-  "followUpBehavior": "steer",
+  "followUpBehavior": "queue",
   "sideThreadOpenTarget": "panel",
   "proactivePanelsEnabled": false,
   "showSkillsInSlashMenu": true,
@@ -62,10 +63,23 @@
   "threadDetailsItems": {},
   "sidebarWorkingShelfEnabled": true,
   "sidebarProjectGroupingMode": "repository",
-  "sidebarProjectGroupingOverrides": {},
+  "sidebarProjectGroupingOverrides": {
+    "68908552-ccec-42c1-8574-51e2d86773eb:/workspace/codespace": "separate"
+  },
   "sidebarProjectSortOrder": "updated_at",
   "sidebarThreadSortOrder": "updated_at",
   "timestampFormat": "locale",
+  "voiceMicrophone": "",
+  "voiceMicrophones": [
+    {
+      "kind": "default"
+    },
+    {
+      "kind": "device",
+      "deviceId": "8295ed3cc0917f0c126c3142de2a05146ec4e7955984383ae015f6df2185c819",
+      "label": "MacBook Pro Microphone (Built-in)"
+    }
+  ],
   "voiceShortcutMode": "auto",
   "speechLanguage": "auto",
   "speechTranslateToEnglish": false,
@@ -88,6 +102,6 @@
   "snapShotSound": "soft-pop",
   "snapShotFlash": true,
   "snapShotAnimations": true,
-  "wordWrap": true,
-  "mathRenderingEnabled": false
+  "wordWrap": false,
+  "mathRenderingEnabled": true
 }
