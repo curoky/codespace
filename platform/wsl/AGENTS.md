@@ -9,6 +9,8 @@
 
 - WSL 差异留在 overlay，构建期编译独立 s6 graph，不向共享 source 增加平台分支。
   不启 rootless Podman，不依赖控制面注入 secret/mount/environment。
+- Atuin daemon 不依赖 Workspace 自动登录；认证由用户原生 `atuin login` 完成，
+  使用本机持久 session/key，不向 distribution 烘焙或注入 csecret 解密 key。
 - flat rootfs 不保留 OCI 启动 metadata；导出成功不代表 WSL boot 成功。
 - build/export 不修改 Windows 状态；import、keep-alive 显式执行，boot 由 WSL `/init`
   按 [wsl.conf](rootfs/etc/wsl.conf) 自动调用。
