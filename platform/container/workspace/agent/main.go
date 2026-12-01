@@ -150,6 +150,19 @@ func (agent *workspaceAgent) handler() http.Handler {
 		}
 		writeJSON(w, 200, pairing)
 	})
+	mux.HandleFunc("POST /paseo/connection", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if agent.snapshot().State != "ready" {
+			writeJSON(w, 409, apiError{"workspace agent is not ready"})
+			return
+		}
+		connection, err := agent.paseoPassword(r.Context())
+		if err != nil {
+			writeJSON(w, 500, apiError{"cannot read Paseo password; check csecret"})
+			return
+		}
+		writeJSON(w, 200, connection)
+	})
 	return mux
 }
 

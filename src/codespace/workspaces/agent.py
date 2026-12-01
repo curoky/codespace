@@ -69,6 +69,12 @@ class _T3Pairing(BaseModel):
     credential: SecretStr = Field(min_length=1)
 
 
+class _PaseoConnection(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    password: SecretStr = Field(min_length=1)
+
+
 def connect(
     actual: Workspace, transport: PodmanTransport, running: Container
 ) -> WorkspaceAgentClient:
@@ -113,6 +119,18 @@ class WorkspaceAgentClient:
             pass
         # Do not retain validation input or HTTP bodies in exception chains/logs.
         raise AgentError("workspace agent could not issue a T3 pairing code; check T3 availability")
+
+    def paseo_password(self) -> SecretStr:
+        try:
+            password = _PaseoConnection.model_validate(
+                self._request("POST", "/paseo/connection")
+            ).password
+            if password.get_secret_value().strip():
+                return password
+        except AgentError, ValidationError:
+            pass
+        # Never retain the secret or response body in an exception chain.
+        raise AgentError("workspace agent could not read the Paseo password; check csecret")
 
     @overload
     def wait_for(

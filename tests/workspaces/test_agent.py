@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import subprocess
 import tempfile
 from collections.abc import Iterator
@@ -216,6 +217,27 @@ def test_pairing_errors_do_not_retain_credentials(
     assert caught.value.__context__ is None
 
 
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(200, json={"password": "sensitive", "extra": True}),
+        httpx.Response(200, json={"password": " "}),
+        httpx.Response(200, content=b"sensitive"),
+        httpx.Response(500, json={"detail": "sensitive"}),
+    ],
+)
+def test_paseo_password_errors_do_not_retain_credentials(
+    client: agent.WorkspaceAgentClient,
+    responses: list[httpx.Response],
+    response: httpx.Response,
+) -> None:
+    responses.append(response)
+    with pytest.raises(agent.AgentError) as caught:
+        client.paseo_password()
+    assert "sensitive" not in describe_error(caught.value)
+    assert caught.value.__context__ is None
+
+
 @contextmanager
 def running_image_agent(
     binary: Path,
@@ -275,6 +297,21 @@ def test_image_empty_workspace_protocol(
             client.authorize_provider()
         with pytest.raises(agent.AgentError, match="could not issue a T3 pairing code"):
             client.t3_pairing()
+        with pytest.raises(agent.AgentError, match="could not read the Paseo password"):
+            client.paseo_password()
+
+
+def test_image_paseo_password_protocol(workspace_agent_binary: Path, tmp_path: Path) -> None:
+    secret = 'paseo?&=# +"/password'
+    helper = tmp_path / ".local/bin/csecret"
+    helper.parent.mkdir(parents=True)
+    helper.write_text(f"#!/usr/bin/env bash\nprintf '%s\\n' {shlex.quote('  ' + secret + '  ')}\n")
+    helper.chmod(0o755)
+    with running_image_agent(workspace_agent_binary, tmp_path, []) as client:
+        client.wait_for("ready", timeout=5)
+        password = client.paseo_password()
+        assert password.get_secret_value() == secret
+        assert secret not in repr(password)
 
 
 def test_image_checks_out_and_inspects_multiple_real_repositories(

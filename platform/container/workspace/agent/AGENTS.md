@@ -2,8 +2,8 @@
 
 ## Scope
 
-通过 Unix socket 提供 bootstrap/Git-state 与 T3 配对协议；只消费控制面注入输入，不读项目配置、
-接收 provider token 或管理 Podman/Host。入口与协议见 [main.go](main.go)、[agent.go](agent.go)。
+通过 Unix socket 提供 bootstrap/Git-state、T3 配对与 Paseo 密码读取协议；只消费控制面注入输入，
+不读项目配置、接收 provider token 或管理 Podman/Host。入口与协议见 [main.go](main.go)、[agent.go](agent.go)。
 
 ## Key Contracts
 
@@ -16,6 +16,8 @@
   排除 Agent checkpoint refs。checkout 不覆盖非 repository 目标，多 repository 不构成事务。
 - T3 配对仅按请求调用原生 CLI，签发短期凭据；不启动或接管 server，不读写 T3 数据库。
   凭据只返回给请求方，命令输出不进入日志/错误；取消请求或 shutdown 时终止并等待命令。
+- Paseo 密码仅在 ready 后按请求调用 csecret 读取，去除首尾空白并拒绝空值；不读取 daemon
+  配置中的 password hash，不启动/reload daemon 或启用 relay，明文仅返回给请求方且禁止缓存。
 
 ## Validation
 

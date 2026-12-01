@@ -141,6 +141,25 @@ func TestT3PairingKeepsCommandOutputOutOfErrors(t *testing.T) {
 	}
 }
 
+func TestPaseoPasswordRequiresReadyAndKeepsOutputOutOfErrors(t *testing.T) {
+	worker := setupAgent(t, nil)
+	response := httptest.NewRecorder()
+	worker.handler().ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/paseo/connection", nil))
+	require.Equal(t, 409, response.Code)
+	worker.bootstrap(t.Context())
+	for _, script := range []string{
+		"printf 'sensitive' >&2; printf 'sensitive'; exit 1",
+		"printf '   \\n'",
+	} {
+		executable(t, filepath.Join(worker.home, ".local/bin/csecret"), "#!/usr/bin/env bash\n"+script+"\n")
+		response = httptest.NewRecorder()
+		worker.handler().ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/paseo/connection", nil))
+		require.Equal(t, 500, response.Code)
+		require.NotContains(t, response.Body.String(), "sensitive")
+		require.Equal(t, "no-store", response.Header().Get("Cache-Control"))
+	}
+}
+
 func TestInvalidBootstrapInputDoesNotCreateSocket(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CODESPACE_OPEN_PATH", t.TempDir())

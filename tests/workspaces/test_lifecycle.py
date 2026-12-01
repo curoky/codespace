@@ -96,6 +96,9 @@ class FakeAgent:
     def t3_pairing(self) -> SecretStr:
         return SecretStr("one-time-token")
 
+    def paseo_password(self) -> SecretStr:
+        return SecretStr("paseo-password")
+
 
 @pytest.fixture
 def manager(config: Config, monkeypatch: pytest.MonkeyPatch) -> ControlPlane:
@@ -111,12 +114,18 @@ def manager(config: Config, monkeypatch: pytest.MonkeyPatch) -> ControlPlane:
 
 
 @pytest.mark.parametrize("ipv4", ["192.0.2.42", ""])
-def test_t3_pairing_uses_actual_port_and_host_environment(
-    manager: ControlPlane, config: Config, monkeypatch: pytest.MonkeyPatch, ipv4: str
+@pytest.mark.parametrize("application", ["t3", "paseo"])
+def test_app_connection_uses_actual_port_and_host_environment(
+    manager: ControlPlane,
+    config: Config,
+    monkeypatch: pytest.MonkeyPatch,
+    ipv4: str,
+    application: str,
 ) -> None:
     running = deployed_container(config.workspace_spec("scratch", "home", "debug"))
+    target = 8040 if application == "t3" else 8030
     running.attrs["NetworkSettings"] = {
-        "Ports": {"8040/tcp": [{"HostIp": ipv4 or "::", "HostPort": "49160"}]}
+        "Ports": {f"{target}/tcp": [{"HostIp": ipv4 or "::", "HostPort": "49160"}]}
     }
     monkeypatch.setattr(control_module.container, "find_container", lambda *_a, **_kw: running)
     monkeypatch.setattr(
@@ -124,13 +133,60 @@ def test_t3_pairing_uses_actual_port_and_host_environment(
         "read_environment",
         lambda *_a, **_kw: {"MY_HOST_IP": ipv4, "MY_HOST_IPV6": "2001:db8::42"},
     )
-    pairing = manager.pair_t3code(Resource("home", "debug", "scratch"))
+    resource = Resource("home", "debug", "scratch")
+    connection = (
+        manager.pair_t3code(resource) if application == "t3" else manager.paseo_connection(resource)
+    )
 
-    assert (pairing.address, pairing.port) == (ipv4 or "2001:db8::42", 49160)
-    assert pairing.credential.get_secret_value() == "one-time-token"
-    assert "one-time-token" not in repr(pairing)
+    assert (connection.address, connection.port) == (ipv4 or "2001:db8::42", 49160)
+    credential = (
+        connection.credential
+        if isinstance(connection, lifecycle.T3Pairing)
+        else connection.password
+    )
+    assert credential.get_secret_value() == (
+        "one-time-token" if application == "t3" else "paseo-password"
+    )
+    assert credential.get_secret_value() not in repr(connection)
     assert manager.transport.socket_forwards == [("home", "/deployed/control/agent.sock")]
     assert manager.operations.list() == []
+
+
+@pytest.mark.parametrize(
+    ("environment", "bindings", "status"),
+    [
+        ({}, [{"HostIp": "192.0.2.42", "HostPort": "49160"}], "running"),
+        ({"MY_HOST_IP": "127.0.0.1"}, [], "running"),
+        ({"MY_HOST_IP": "192.0.2.42"}, [], "running"),
+        (
+            {"MY_HOST_IP": "192.0.2.42"},
+            [{"HostIp": "127.0.0.1", "HostPort": "49160"}],
+            "running",
+        ),
+        (
+            {"MY_HOST_IP": "192.0.2.42"},
+            [{"HostIp": "192.0.2.42", "HostPort": "49160"}] * 2,
+            "running",
+        ),
+        ({"MY_HOST_IP": "192.0.2.42"}, [], "exited"),
+    ],
+)
+def test_paseo_connection_rejects_unreachable_publication_before_reading_password(
+    manager: ControlPlane,
+    config: Config,
+    monkeypatch: pytest.MonkeyPatch,
+    environment: dict[str, str],
+    bindings: list[dict[str, str]],
+    status: str,
+) -> None:
+    running = deployed_container(config.workspace_spec("scratch", "home", "debug"), status=status)
+    running.attrs["NetworkSettings"] = {"Ports": {"8030/tcp": bindings}}
+    monkeypatch.setattr(control_module.container, "find_container", lambda *_a, **_kw: running)
+    monkeypatch.setattr(host_runtime, "read_environment", lambda *_a, **_kw: environment)
+    with pytest.raises(ResourceConflict):
+        manager.paseo_connection(Resource("home", "debug", "scratch"))
+    assert manager.transport.socket_forwards == []
+    assert manager.operations.list()[0].status == "failed"
 
 
 def test_container_name_collision_fails_before_creation(
@@ -657,20 +713,21 @@ def test_workspace_container_resolves_inputs_without_mutating_spec(
     target = "/workspace.enc" if encrypted else "/workspace"
     data["projects"]["codespace"]["container"] = {
         "volumes": [f"${{RESOURCE_DATA}}/workspace:{target}"],
-        "environment": {"T3CODE_ENVIRONMENT_LABEL": "configured-label"},
+        "environment": {"CODESPACE_SSH_ALIAS": "configured-alias"},
     }
     spec = Config.model_validate(data).workspace_spec("codespace", host, workspace)
     original = spec.model_dump()
     root = _PATHS.workspace("codespace", workspace)
 
     runtime = lifecycle.container_spec(
-        spec, root, {"HTTP_PROXY": "proxy", "T3CODE_ENVIRONMENT_LABEL": "forwarded-label"}
+        spec, root, {"HTTP_PROXY": "proxy", "CODESPACE_SSH_ALIAS": "forwarded-alias"}
     )
 
     assert runtime.environment["HTTP_PROXY"] == "proxy"
     assert runtime.environment["CODESPACE_OPEN_PATH"] == "/workspace/codespace"
     assert runtime.environment["CODESPACE_ENCRYPTED"] == str(encrypted).lower()
-    assert runtime.environment["T3CODE_ENVIRONMENT_LABEL"] == f"space-codespace-{workspace}-{host}"
+    assert runtime.environment["CODESPACE_SSH_ALIAS"] == f"space-codespace-{workspace}-{host}"
+    assert "T3CODE_ENVIRONMENT_LABEL" not in runtime.environment
     mounts = {volume.target: volume.source for volume in runtime.volumes}
     assert mounts[target] == f"{root}/workspace"
     assert mounts["/run/codespace-control"] == f"{root}/control"
