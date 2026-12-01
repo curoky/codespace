@@ -17,18 +17,28 @@ single-process/single-worker，operation 不持久恢复或跨 worker 协调。
   或另加 Web cache。Podman DNS 是共享信任域，不代表隔离/ready；容忍 Service replacement 间隙。
 - provider private key 只在 Workspace，控制面只接 public key；token 从 csecret 进入
   本机内存，缺失直接失败，不降级明文，不进入 Web/日志。更新 token 后重启控制面。
-- Workspace SSH publication 只绑定 Host loopback，tunnel 只开放 allowlist；其他非
-  loopback 入口须显式配置认证/网络边界。Host socket 只授予 maintenance owner。
+- Workspace SSH publication 只绑定 Host loopback；其他非 loopback publication 须显式
+  配置认证/网络边界。Host socket 只授予 maintenance owner。
 - 应用端口省略 published 时由 Podman 分配；实际映射只读 Podman metadata，重建后可变。
   配置不回写分配结果，Web 不以 desired port 或 SSH alias 推测可访问地址。
-- T3 配对地址读取 Host 环境 MY_HOST_IP，缺失时用 MY_HOST_IPV6，端口取实际 publication。
-  点击后由 Workspace Agent 调用原生 CLI 签发短期凭据，WebUI 组装 app link 配对已有 server；
+- 所有受管容器运行中的 TCP publication（含 Workspace SSH）统一通过 Host SSH 转发到
+  macOS loopback，不判断 Host 可直连性，已 publish 的端口无需额外 allowlist；ProxyJump 由
+  OpenSSH 配置拥有。tunnel_ports 继续补充未 publish 的 Workspace 端口，经容器 SSH 转发；
+  Service 无容器 SSH，tunnel_ports 继续补 loopback 随机 publication。已 publish 的端口优先
+  经 Host SSH，重叠声明不重复转发，配置不补齐或改写已部署 publication。
+  启动、create/rebuild/apply 与 inventory 刷新自动建立转发；本地端口动态分配，Web 显示实际
+  地址与逐端口错误，单个失败不隐藏 Host inventory。UDP 只显示 publication，不转发。
+  转发以 container ID 归属，remove/replacement 和成功 inventory 清理不再运行的连接；
+  inventory 与替换临界区互斥，inventory 失败不清理已有连接；关闭控制面释放全部转发。
+- T3 配对与 Paseo Connection URI 均使用控制面返回的 127.0.0.1 与本地 tunnel 端口，
+  不读取 Host IP；使用期间须保持控制面运行，重启控制面或重建容器后须重新获取连接地址。
+  T3 点击配对后由 Workspace Agent 调用原生 CLI 签发短期凭据，WebUI 组装 app link 配对已有 server；
   凭据不进 dashboard、日志或持久配置，响应禁止缓存；配对写操作与 Workspace lifecycle 共用互斥。
   最终 Workspace spec 以 CODESPACE_SSH_ALIAS 注入 SSH alias，不依赖容器 hostname；
   T3 启动入口从 s6 保存环境读取它并导出 T3CODE_ENVIRONMENT_LABEL。
   环境变更需 rebuild，启动入口变更须先更新 image；
   不在配对时修改 server 或客户端持久状态。
-- Paseo 直连复用 Host 地址与实际 publication，Agent 按需从 csecret 读取 daemon 密码，
+- Paseo Agent 按需从 csecret 读取 daemon 密码，
   WebUI 生成原生 TCP Connection URI 供 App 手动导入，不启用 relay。密码可重复使用，
   不进 dashboard、日志或持久配置；接口仅接受本机同源 POST，禁止缓存，并共用 Workspace 互斥。
   更新 secret 后须按 Paseo 原生启动流程应用，读取新 secret 不代表运行中的 daemon 已更新。

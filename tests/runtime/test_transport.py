@@ -1,5 +1,7 @@
 """Tests for reusable system-SSH Podman socket forwards over one ControlMaster."""
 
+# ruff: noqa: S104 - Podman publication fixtures; no sockets bind wildcard addresses.
+
 from __future__ import annotations
 
 import hashlib
@@ -15,7 +17,8 @@ from threading import Event
 import pytest
 
 from codespace.runtime import transport as transport_module
-from codespace.runtime.transport import PodmanTransport, TransportError
+from codespace.runtime.container import PublishedPort
+from codespace.runtime.transport import PodmanTransport, SSHRoute, TransportError
 
 
 class FakeProcess:
@@ -324,9 +327,9 @@ def test_tcp_forward_reuses_serializes_and_rebuilds_connections(
         connect("container-2")
         assert len(processes) == 3
 
-        transport.close_tcp("home", "workspace")
+        transport.close_tcp("home", "container-2")
         assert processes[2].terminated
-        transport.close_tcp("home", "workspace")
+        transport.close_tcp("home", "container-2")
         connect("container-2")
     finally:
         transport.close()
@@ -334,6 +337,63 @@ def test_tcp_forward_reuses_serializes_and_rebuilds_connections(
     assert not transport.runtime_dir.exists()
     with pytest.raises(TransportError, match="closed"):
         connect()
+
+
+@pytest.mark.parametrize(
+    ("host_ip", "remote"),
+    [
+        ("0.0.0.0", "127.0.0.1"),
+        ("::", "[::1]"),
+        ("192.0.2.42", "192.0.2.42"),
+        ("fd00::42", "[fd00::42]"),
+    ],
+)
+def test_published_port_forwards_through_host_alias_and_reuses_listener(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, host_ip: str, remote: str
+) -> None:
+    commands: list[list[str]] = []
+    processes: list[FakeProcess] = []
+    monkeypatch.setattr(transport_module.subprocess, "Popen", _master_factory(processes, commands))
+    transport = PodmanTransport({"h100"}, runtime_parent=tmp_path)
+    monkeypatch.setattr(transport, "ssh_route", lambda host: SSHRoute(host))
+    publication = PublishedPort(target=8040, published=43040, host_ip=host_ip)
+    try:
+        port = transport.forward_published_port("h100", publication, connection_id="container")
+        assert (
+            transport.forward_published_port("h100", publication, connection_id="container") == port
+        )
+        assert len(commands) == 1
+        assert commands[0][-3:] == ["-L", f"127.0.0.1:{port}:{remote}:43040", "h100"]
+        with pytest.raises(TransportError, match="only supports TCP"):
+            transport.forward_published_port(
+                "h100",
+                publication.model_copy(update={"protocol": "udp"}),
+                connection_id="container",
+            )
+    finally:
+        transport.close()
+
+
+def test_inventory_retention_only_closes_stale_container_listeners_on_its_host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    processes: list[FakeProcess] = []
+    monkeypatch.setattr(transport_module.subprocess, "Popen", _master_factory(processes))
+    transport = PodmanTransport({"home", "other"}, runtime_parent=tmp_path)
+    try:
+        for host, port, connection_id in [
+            ("home", 43001, "running"),
+            ("home", 43002, "removed"),
+            ("home", 43003, "removed"),
+            ("other", 43002, "removed"),
+        ]:
+            transport.forward_tcp(host, host, port=port, options=[], connection_id=connection_id)
+        transport.retain_tcp("home", ["running"])
+        assert [p.terminated for p in processes] == [False, True, True, False]
+        transport.close_tcp("home", "running")
+        assert [p.terminated for p in processes] == [True, True, True, False]
+    finally:
+        transport.close()
 
 
 def test_tcp_forwards_isolate_ports_workspaces_and_hosts(
@@ -352,7 +412,9 @@ def test_tcp_forwards_isolate_ports_workspaces_and_hosts(
             ("home", "second", 8005),
             ("other", "first", 8005),
         ]:
-            transport.forward_tcp(host, destination, port=port, options=[], connection_id="c")
+            transport.forward_tcp(
+                host, destination, port=port, options=[], connection_id=destination
+            )
         assert len(processes) == 4
         assert not any(process.terminated for process in processes)
         transport.close_tcp("home", "first")

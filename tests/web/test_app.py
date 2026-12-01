@@ -16,6 +16,7 @@ from codespace.workspaces.lifecycle import PaseoConnection, T3Pairing
 class FakeControl:
     def __init__(self) -> None:
         self.closed = False
+        self.inventoried = False
         self.deleted: list[tuple[Resource, bool]] = []
         self.inspected: list[Resource] = []
         self.tunnels_opened: list[tuple[Resource, int]] = []
@@ -24,6 +25,10 @@ class FakeControl:
 
     def close(self) -> None:
         self.closed = True
+
+    def inventory(self) -> dict[str, object]:
+        self.inventoried = True
+        return {}
 
     def inspect_deletion(self, resource: Resource) -> RepoGitState:
         self.inspected.append(resource)
@@ -41,11 +46,11 @@ class FakeControl:
 
     def pair_t3code(self, resource: Resource) -> T3Pairing:
         self.paired.append(resource)
-        return T3Pairing("192.0.2.42", 49160, SecretStr("pairing-code"))
+        return T3Pairing("127.0.0.1", 49160, SecretStr("pairing-code"))
 
     def paseo_connection(self, resource: Resource) -> PaseoConnection:
         self.paired.append(resource)
-        return PaseoConnection("192.0.2.42", 49160, SecretStr("paseo-password"))
+        return PaseoConnection("127.0.0.1", 49160, SecretStr("paseo-password"))
 
 
 @pytest.fixture
@@ -60,6 +65,7 @@ def test_app_lifespan_closes_control(config: Config) -> None:
 
     with TestClient(create_app(config, control=control)):  # type: ignore[arg-type]
         assert control.closed is False
+        assert control.inventoried is True
 
     assert control.closed is True
 
@@ -103,7 +109,7 @@ def test_app_connection_requires_local_same_origin_post_and_is_not_cached(
     assert response.headers["cache-control"] == "no-store"
     assert response.headers["referrer-policy"] == "no-referrer"
     assert response.json() == {
-        "address": "192.0.2.42",
+        "address": "127.0.0.1",
         "port": 49160,
         **(
             {"credential": "pairing-code"}

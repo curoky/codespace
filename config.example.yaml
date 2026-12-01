@@ -4,6 +4,9 @@
 # container 覆盖顺序：Project 为 project_defaults -> Host -> Project；Service 为 Host -> Service。
 # null 继承；除 environment/volumes 外，字段整项替换，空集合可清空继承项。
 # schema 与特殊合并规则见 src/codespace/config.py；示例不是实际部署状态的来源。
+# 所有受管容器实际 publish 的 TCP 端口自动通过 Host SSH（含 ProxyJump）转发到本机 loopback。
+# 本地端口动态分配，只读控制面返回的地址；UDP 不支持 SSH tunnel。
+# tunnel_ports 额外声明未 publish 的端口：Workspace 经容器 SSH；Service 自动补 loopback publication。
 hosts:
   cpu1:
     container:
@@ -49,13 +52,11 @@ project_defaults:
     network_mode: bridge
     privileged: true
     restart: unless-stopped
-    # Paseo / T3 Code 直连 Host IP，不通过 SSH tunnel；仅限可信 LAN/VPN，公网须额外配置 HTTPS 与防火墙。
-    # 保留应用原生认证；省略 published，由 Podman 为每个 Workspace 分配 Host 端口，实际映射见控制面。
-    # 重建容器后端口可能变化；项目 ports 整项覆盖，ports: [] 关闭发布。
-    # T3 Code 入口读取宿主机 MY_HOST_IP，缺失时用 MY_HOST_IPV6；IPv6 须发布到对应地址或 ::。
+    # 省略 published 由 Podman 分配 Host 端口；重建后可能变化。应用仍保留原生认证。
+    # ports 整项覆盖；ports: [] 关闭应用发布，Workspace SSH publication 仍由控制面拥有。
     ports:
-      - {target: 8030, host_ip: 0.0.0.0}
-      - {target: 8040, host_ip: 0.0.0.0}
+      - {target: 8030, host_ip: 127.0.0.1}
+      - {target: 8040, host_ip: 127.0.0.1}
     # 按 key 合并；environment: {} 保留继承值，不用于清空环境。
     environment:
       PATH: /opt/bm/bin:/opt/bm/profile/s6/bin:/opt/bm/profile/s6/libexec:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin

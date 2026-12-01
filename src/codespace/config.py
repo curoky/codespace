@@ -222,6 +222,9 @@ class Config(FrozenModel):
         ports = self.projects[project].tunnel_ports
         return self.project_defaults.tunnel_ports if ports is None else ports
 
+    def service_tunnel_ports(self, service: str) -> list[int]:
+        return self.services[service].tunnel_ports
+
     def project_encrypted(self, project: str) -> bool:
         encrypted = self.projects[project].encrypted
         return self.project_defaults.encrypted if encrypted is None else encrypted
@@ -232,17 +235,6 @@ class Config(FrozenModel):
             self.hosts[host].container,
         )
         return ContainerSpec.model_validate(merged).image
-
-    def service_tunnel_ports(self, service: str) -> list[int]:
-        return self.services[service].tunnel_ports
-
-    def service_port_publication(
-        self, service: str, host: str, target_port: int
-    ) -> tuple[str, int | None] | None:
-        for port in self.resolved_service_container(service, host).ports:
-            if port.protocol == "tcp" and port.target == target_port:
-                return port.host_ip, port.published
-        return None
 
     def workspace_spec(self, project: str, host: str, workspace: str) -> WorkspaceSpec:
         configured = self.projects[project]

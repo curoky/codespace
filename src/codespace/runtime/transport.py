@@ -21,6 +21,8 @@ from threading import Lock
 
 from podman import PodmanClient
 
+from codespace.runtime.container import PublishedPort
+
 _PODMAN_SOCKET = "/run/podman/podman.sock"
 _DEFAULT_RUNTIME_PARENT = Path("/tmp")  # noqa: S108 - short parent; mkdtemp creates mode 0700
 
@@ -188,14 +190,14 @@ class PodmanTransport:
             ).hexdigest()[:16]
             control_path = self._runtime_dir / f"tcp-{digest}.sock"
             control_path.unlink(missing_ok=True)
-            selected_local_port = local_port
-            if selected_local_port is None:
-                # OpenSSH cannot allocate a local TCP port with -L port 0.
-                with socket.socket() as listener:
-                    listener.bind(("127.0.0.1", 0))
-                    selected_local_port = int(listener.getsockname()[1])
             remote_endpoint = f"[{remote_host}]" if ":" in remote_host else remote_host
             with self._master_start_lock:
+                selected_local_port = local_port
+                if selected_local_port is None:
+                    # Serialize allocation and binding across Hosts; -L port 0 is unsupported.
+                    with socket.socket() as listener:
+                        listener.bind(("127.0.0.1", 0))
+                        selected_local_port = int(listener.getsockname()[1])
                 if local_port is not None:
                     for competing_key, competing in list(self._tcp_forwards.items()):
                         if competing.local_port != selected_local_port:
@@ -214,11 +216,39 @@ class PodmanTransport:
                 )
             return selected_local_port
 
-    def close_tcp(self, host: str, destination: str) -> None:
-        """Release all local listeners and SSH connections for a destination."""
+    def forward_published_port(
+        self, host: str, publication: PublishedPort, *, connection_id: str
+    ) -> int:
+        """Forward an actual TCP publication through the Host's SSH alias."""
+        if publication.protocol != "tcp":
+            raise TransportError("OpenSSH port forwarding only supports TCP")
+        # Wildcard bind addresses are listeners, not SSH forwarding destinations.
+        remote_host = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(  # noqa: S104
+            publication.host_ip, publication.host_ip
+        )
+        return self.forward_tcp(
+            host,
+            self.ssh_route(host).host,
+            port=publication.published,
+            remote_host=remote_host,
+            options=[],
+            connection_id=connection_id,
+        )
+
+    def close_tcp(self, host: str, connection_id: str) -> None:
+        """Release only the listeners owned by one deployed container."""
         with self._locks[self._known(host)]:
-            for key in [key for key in self._tcp_forwards if key[:2] == (host, destination)]:
-                forward = self._tcp_forwards.pop(key)
+            self._prune_tcp(host, {connection_id}, retain=False)
+
+    def retain_tcp(self, host: str, connection_ids: Collection[str]) -> None:
+        """Release listeners for containers absent from a successful running inventory."""
+        with self._locks[self._known(host)]:
+            self._prune_tcp(host, set(connection_ids), retain=True)
+
+    def _prune_tcp(self, host: str, connection_ids: set[str], *, retain: bool) -> None:
+        for key, forward in list(self._tcp_forwards.items()):
+            if key[0] == host and (forward.connection_id in connection_ids) != retain:
+                del self._tcp_forwards[key]
                 self._stop(forward.process)
                 forward.control_path.unlink(missing_ok=True)
 

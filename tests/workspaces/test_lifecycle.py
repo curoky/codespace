@@ -1,5 +1,7 @@
 """Tests for Workspace lifecycle orchestration."""
 
+# ruff: noqa: S104 - Podman publication fixtures; no sockets are opened.
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -16,7 +18,7 @@ from codespace.control import ControlPlane
 from codespace.resources import Resource, ResourceConflict, ResourceNotFound
 from codespace.runtime import host as host_runtime
 from codespace.runtime.host import HostDataPaths
-from codespace.runtime.transport import SSHRoute
+from codespace.runtime.transport import PodmanTransport, SSHRoute
 from codespace.workspaces import (
     GitProvider,
     ProviderSource,
@@ -48,6 +50,8 @@ def deployed_container(
 
 
 class FakeTransport:
+    forward_published_port = PodmanTransport.forward_published_port
+
     def __init__(self) -> None:
         self.client_value = SimpleNamespace(secrets=SimpleNamespace(exists=lambda _name: True))
         self.socket_forwards: list[tuple[str, str]] = []
@@ -113,32 +117,44 @@ def manager(config: Config, monkeypatch: pytest.MonkeyPatch) -> ControlPlane:
     return control
 
 
-@pytest.mark.parametrize("ipv4", ["192.0.2.42", ""])
+@pytest.mark.parametrize("host_ip", ["127.0.0.1", "192.0.2.42", "0.0.0.0", "::", "fd00::42"])
 @pytest.mark.parametrize("application", ["t3", "paseo"])
-def test_app_connection_uses_actual_port_and_host_environment(
+def test_app_connection_uses_actual_publication_through_host_ssh(
     manager: ControlPlane,
     config: Config,
     monkeypatch: pytest.MonkeyPatch,
-    ipv4: str,
+    host_ip: str,
     application: str,
 ) -> None:
     running = deployed_container(config.workspace_spec("scratch", "home", "debug"))
     target = 8040 if application == "t3" else 8030
     running.attrs["NetworkSettings"] = {
-        "Ports": {f"{target}/tcp": [{"HostIp": ipv4 or "::", "HostPort": "49160"}]}
+        "Ports": {f"{target}/tcp": [{"HostIp": host_ip, "HostPort": "49160"}]}
     }
     monkeypatch.setattr(control_module.container, "find_container", lambda *_a, **_kw: running)
     monkeypatch.setattr(
         host_runtime,
         "read_environment",
-        lambda *_a, **_kw: {"MY_HOST_IP": ipv4, "MY_HOST_IPV6": "2001:db8::42"},
+        lambda *_a, **_kw: pytest.fail("app connections must not read Host IP environment"),
     )
     resource = Resource("home", "debug", "scratch")
     connection = (
         manager.pair_t3code(resource) if application == "t3" else manager.paseo_connection(resource)
     )
 
-    assert (connection.address, connection.port) == (ipv4 or "2001:db8::42", 49160)
+    assert (connection.address, connection.port) == ("127.0.0.1", 49123)
+    assert manager.transport.tcp_forwards == [
+        (
+            "home",
+            "home",
+            {
+                "port": 49160,
+                "remote_host": {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host_ip, host_ip),
+                "options": [],
+                "connection_id": "container-id",
+            },
+        )
+    ]
     credential = (
         connection.credential
         if isinstance(connection, lifecycle.T3Pairing)
@@ -153,36 +169,26 @@ def test_app_connection_uses_actual_port_and_host_environment(
 
 
 @pytest.mark.parametrize(
-    ("environment", "bindings", "status"),
+    ("bindings", "status"),
     [
-        ({}, [{"HostIp": "192.0.2.42", "HostPort": "49160"}], "running"),
-        ({"MY_HOST_IP": "127.0.0.1"}, [], "running"),
-        ({"MY_HOST_IP": "192.0.2.42"}, [], "running"),
+        ([], "running"),
         (
-            {"MY_HOST_IP": "192.0.2.42"},
-            [{"HostIp": "127.0.0.1", "HostPort": "49160"}],
-            "running",
-        ),
-        (
-            {"MY_HOST_IP": "192.0.2.42"},
             [{"HostIp": "192.0.2.42", "HostPort": "49160"}] * 2,
             "running",
         ),
-        ({"MY_HOST_IP": "192.0.2.42"}, [], "exited"),
+        ([], "exited"),
     ],
 )
-def test_paseo_connection_rejects_unreachable_publication_before_reading_password(
+def test_paseo_connection_rejects_unavailable_publication_before_reading_password(
     manager: ControlPlane,
     config: Config,
     monkeypatch: pytest.MonkeyPatch,
-    environment: dict[str, str],
     bindings: list[dict[str, str]],
     status: str,
 ) -> None:
     running = deployed_container(config.workspace_spec("scratch", "home", "debug"), status=status)
     running.attrs["NetworkSettings"] = {"Ports": {"8030/tcp": bindings}}
     monkeypatch.setattr(control_module.container, "find_container", lambda *_a, **_kw: running)
-    monkeypatch.setattr(host_runtime, "read_environment", lambda *_a, **_kw: environment)
     with pytest.raises(ResourceConflict):
         manager.paseo_connection(Resource("home", "debug", "scratch"))
     assert manager.transport.socket_forwards == []
@@ -385,7 +391,7 @@ def test_rebuild_pulls_latest_image_before_replacing_container(
         ("bootstrap", spec.image, "new-container", [(spec.source[0], "token")]),
     ]
     assert manager.transport.closed_tcp == [  # type: ignore[attr-defined]
-        ("home", spec.ssh_alias)
+        ("home", "old-container")
     ]
     assert manager.operations.list() == []
 
@@ -638,7 +644,7 @@ def test_purge_attempts_key_revocation_before_data_and_container(
 
     assert events == ["revoke", "stop", "data", "container", "route"]
     assert manager.transport.closed_tcp == [  # type: ignore[attr-defined]
-        ("home", "space-codespace-debug-home")
+        ("home", "container-id")
     ]
 
 
@@ -761,28 +767,31 @@ def tunnel_container(
         config.workspace_spec("codespace", "home", "debug"), container_id="deployed-container"
     )
     monkeypatch.setattr(lifecycle.container, "find_container", lambda *_args, **_kwargs: running)
-    data = config.model_dump()
-    data["project_defaults"]["tunnel_ports"] = [8005, 8080]
-    manager.config = Config.model_validate(data)
+    running.attrs["NetworkSettings"] = {
+        "Ports": {
+            "8005/tcp": [{"HostIp": "127.0.0.1", "HostPort": "42005"}],
+            "8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": "42080"}],
+            "5353/udp": [{"HostIp": "127.0.0.1", "HostPort": "42535"}],
+        }
+    }
     return running
 
 
 @pytest.mark.parametrize("port", [8005, 8080])
-def test_tunnel_uses_configured_port_and_deployed_ssh_metadata(
+def test_tunnel_uses_deployed_host_publication(
     manager: ControlPlane,
     tunnel_container: SimpleNamespace,
     port: int,
 ) -> None:
-    actual = inventory.read_workspace(tunnel_container, "home")
-
     assert manager.open_tunnel(Resource("home", "debug", "codespace"), port) == 49123
     assert manager.transport.tcp_forwards == [  # type: ignore[attr-defined]
         (
             "home",
-            actual.ssh_alias,
+            "home",
             {
-                "port": port,
-                "options": ssh.connection_options(actual, SSHRoute(host="home")),
+                "port": 42005 if port == 8005 else 42080,
+                "remote_host": "127.0.0.1",
+                "options": [],
                 "connection_id": "deployed-container",
             },
         )
@@ -801,11 +810,12 @@ def test_tunnel_rejects_nonrunning_workspace(
     assert manager.transport.tcp_forwards == []  # type: ignore[attr-defined]
 
 
-def test_tunnel_rejects_unconfigured_port(
-    manager: ControlPlane, tunnel_container: SimpleNamespace
+@pytest.mark.parametrize("port", [22, 5353])
+def test_tunnel_rejects_unpublished_or_udp_port(
+    manager: ControlPlane, tunnel_container: SimpleNamespace, port: int
 ) -> None:
-    with pytest.raises(ResourceNotFound, match="not configured"):
-        manager.open_tunnel(Resource("home", "debug", "codespace"), 22)
+    with pytest.raises(ResourceNotFound, match="does not publish TCP"):
+        manager.open_tunnel(Resource("home", "debug", "codespace"), port)
     assert manager.transport.tcp_forwards == []  # type: ignore[attr-defined]
 
 
@@ -816,3 +826,31 @@ def test_tunnel_rejects_missing_workspace(
     with pytest.raises(ResourceNotFound, match="not found"):
         manager.open_tunnel(Resource("home", "debug", "codespace"), 8005)
     assert manager.transport.tcp_forwards == []  # type: ignore[attr-defined]
+
+
+def test_unpublished_port_still_uses_tunnel_ports_and_deployed_workspace_ssh(
+    manager: ControlPlane, tunnel_container: SimpleNamespace
+) -> None:
+    data = manager.config.model_dump()
+    data["project_defaults"]["tunnel_ports"] = [8007, 8080]
+    manager.config = Config.model_validate(data)
+    actual = inventory.read_workspace(tunnel_container, "home")
+
+    assert manager.open_tunnel(Resource("home", "debug", "codespace"), 8007) == 49123
+    assert manager.transport.tcp_forwards == [
+        (
+            "home",
+            actual.ssh_alias,
+            {
+                "port": 8007,
+                "options": ssh.connection_options(actual, SSHRoute(host="home")),
+                "connection_id": "deployed-container",
+            },
+        )
+    ]
+    with pytest.raises(ResourceNotFound, match="does not publish TCP"):
+        manager.open_tunnel(Resource("home", "debug", "codespace"), 8006)
+
+    manager.open_tunnel(Resource("home", "debug", "codespace"), 8080)
+    assert manager.transport.tcp_forwards[-1][1] == "home"
+    assert manager.transport.tcp_forwards[-1][2]["port"] == 42080

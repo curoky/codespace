@@ -4,10 +4,15 @@ from __future__ import annotations
 
 from podman import PodmanClient
 from podman.domain.containers import Container
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from codespace.resources import LABEL_IMAGE, LABEL_KIND, HostId, Resource, ResourceId
-from codespace.runtime.container import ContainerSpec, container_status
+from codespace.runtime.container import (
+    ContainerSpec,
+    PublishedPort,
+    container_status,
+    published_ports,
+)
 
 LABEL_SERVICE = "codespace.service"
 
@@ -49,6 +54,7 @@ class Service(ServiceMetadata):
     image: str
     container_id: str
     status: str
+    published_ports: list[PublishedPort] = Field(default_factory=list)
 
 
 def list_services(client: PodmanClient, host: str) -> list[Service]:
@@ -70,4 +76,5 @@ def read_service(container: Container, host: str) -> Service:
         image=container.labels[LABEL_IMAGE],
         container_id=container.id,
         status=container_status(container),
+        published_ports=published_ports(container),
     )

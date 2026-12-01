@@ -214,7 +214,7 @@ function renderProjects(dashboard) {
         }),
       );
     });
-    workspaces.forEach((workspace) => list.append(renderWorkspace(workspace, project.tunnel_ports)));
+    workspaces.forEach((workspace) => list.append(renderWorkspace(workspace)));
     if (!operations.length && !workspaces.length) {
       const empty = element("div", "empty");
       empty.append(element("strong", "", "No Workspaces"));
@@ -294,22 +294,8 @@ function renderServiceHost(service, host, hostStatus) {
   applyButton.classList.remove("secondary");
   applyButton.classList.add("primary");
   actions.append(applyButton);
-  for (const port of host.tunnel_ports) {
-    const path = `/api/services/${encodeURIComponent(service.id)}/hosts/${encodeURIComponent(host.host)}/tunnels/${port}`;
-    if (status === "running") {
-      const portLink = link(String(port), path);
-      portLink.target = "_blank";
-      portLink.rel = "noopener noreferrer";
-      portLink.title = `Open port ${port} via SSH tunnel`;
-      actions.append(portLink);
-    } else {
-      const button = element("button", "secondary", String(port));
-      button.type = "button";
-      button.disabled = true;
-      button.title = `Open port ${port} via SSH tunnel`;
-      actions.append(button);
-    }
-  }
+  appendTunnelActions(actions, host.tunnels);
+  if (actual !== null) appendPortBindings(info, actual.published_ports, host.host);
   if (actual !== null) {
     actions.append(actionButton("Logs", "logs", target));
     actions.append(actionButton("Remove", "remove", target));
@@ -340,7 +326,41 @@ function renderOperation(operation, title, dismissTarget) {
   return row;
 }
 
-function renderWorkspace(workspace, tunnelPorts) {
+function appendPortBindings(info, ports, host) {
+  for (const port of ports) {
+    const address = port.host_ip.includes(":") ? `[${port.host_ip}]` : port.host_ip;
+    const binding = element(
+      "span", "badge", `${address}:${port.published} → ${port.target}/${port.protocol}`,
+    );
+    binding.title = port.protocol === "udp"
+      ? "UDP publication: OpenSSH cannot forward UDP"
+      : `Host ${host} port mapping`;
+    info.append(binding);
+  }
+}
+
+function appendTunnelActions(actions, tunnels) {
+  for (const tunnel of tunnels) {
+    if (tunnel.local_port !== null) {
+      const address = `127.0.0.1:${tunnel.local_port}`;
+      const portLink = link(String(tunnel.target), `http://${address}/`);
+      portLink.target = "_blank";
+      portLink.rel = "noopener noreferrer";
+      portLink.title = tunnel.published === null
+        ? `Workspace SSH tunnel: ${address} → ${tunnel.target}/tcp (not published)`
+        : `Host SSH tunnel: ${address} → ${tunnel.host_ip}:${tunnel.published} → ${tunnel.target}/tcp`;
+      actions.append(portLink);
+    } else {
+      const button = element("button", "secondary", String(tunnel.target));
+      button.type = "button";
+      button.disabled = true;
+      button.title = `SSH tunnel failed: ${tunnel.error}`;
+      actions.append(button);
+    }
+  }
+}
+
+function renderWorkspace(workspace) {
   const row = element("div", "workspace");
   const info = element("div", "workspace-info");
   info.append(element("span", `workspace-status-dot ${classifyStatus(workspace.status)}`));
@@ -359,14 +379,7 @@ function renderWorkspace(workspace, tunnelPorts) {
   const image = element("span", "workspace-image", workspace.image);
   image.title = workspace.image;
   info.append(image);
-  for (const port of workspace.published_ports) {
-    const address = port.host_ip.includes(":") ? `[${port.host_ip}]` : port.host_ip;
-    const binding = element(
-      "span", "badge", `${address}:${port.published} → ${port.target}/${port.protocol}`,
-    );
-    binding.title = `Host ${workspace.host} port mapping`;
-    info.append(binding);
-  }
+  appendPortBindings(info, workspace.published_ports, workspace.host);
   row.append(info);
 
   const target = {
@@ -381,38 +394,23 @@ function renderWorkspace(workspace, tunnelPorts) {
   actions.append(link("Trae CN", workspace.trae_cn_url));
   actions.append(link("VSCode", workspace.vscode_url));
   const t3Button = actionButton("T3 Code", "open-t3", target);
-  t3Button.disabled = workspace.status !== "running" || !workspace.published_ports.some(
-    (port) => port.target === 8040 && port.protocol === "tcp",
+  t3Button.disabled = !workspace.tunnels.some(
+    (tunnel) => tunnel.target === 8040 && tunnel.local_port !== null,
   );
   t3Button.title = "Pair this Workspace with the T3 Code app";
   actions.append(t3Button);
   const paseoButton = actionButton("Paseo", "open-paseo", target);
-  paseoButton.disabled = workspace.status !== "running" || !workspace.published_ports.some(
-    (port) => port.target === 8030 && port.protocol === "tcp",
+  paseoButton.disabled = !workspace.tunnels.some(
+    (tunnel) => tunnel.target === 8030 && tunnel.local_port !== null,
   );
-  paseoButton.title = "Copy this Workspace's direct connection URI for Paseo";
+  paseoButton.title = "Copy this Workspace's SSH-tunneled connection URI for Paseo";
   actions.append(paseoButton);
   const sshButton = actionButton("SSH", "copy-ssh", target);
   sshButton.classList.add("ssh-command");
   sshButton.dataset.command = workspace.ssh_command;
   sshButton.title = `Copy ${workspace.ssh_command}`;
   actions.append(sshButton);
-  for (const port of tunnelPorts) {
-    const path = `/api/projects/${encodeURIComponent(workspace.project)}/hosts/${encodeURIComponent(workspace.host)}/workspaces/${encodeURIComponent(workspace.workspace)}/tunnels/${port}`;
-    if (workspace.status === "running") {
-      const portLink = link(String(port), path);
-      portLink.target = "_blank";
-      portLink.rel = "noopener noreferrer";
-      portLink.title = `Open port ${port} via SSH tunnel`;
-      actions.append(portLink);
-    } else {
-      const button = element("button", "secondary", String(port));
-      button.type = "button";
-      button.disabled = true;
-      button.title = `Open port ${port} via SSH tunnel`;
-      actions.append(button);
-    }
-  }
+  appendTunnelActions(actions, workspace.tunnels);
   actions.append(actionButton("Logs", "logs", target));
   const rebuildButton = actionButton("Rebuild", "rebuild", target);
   rebuildButton.title = "Pull the image and rebuild this Workspace container";
@@ -469,7 +467,7 @@ async function openPaseoConnection(button, project, host, workspace) {
     dialog.setAttribute("aria-label", "Paseo Direct Connection");
     const body = element("div", "dialog-body");
     body.append(element("h2", "", "Paseo Direct Connection"));
-    body.append(element("p", "muted", `Workspace endpoint: ${authority}:${port}`));
+    body.append(element("p", "muted", `Local SSH tunnel: ${authority}:${port}. Keep the Codespace control plane running.`));
     body.append(element("p", "muted", "In Paseo, add a Direct Connection, expand Advanced, and paste this URI. Relay remains disabled."));
     const label = element("label", "", "Connection URI (contains the daemon password)");
     const input = element("input");

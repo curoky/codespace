@@ -5,6 +5,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from threading import Lock
 from typing import Literal
 
 from loguru import logger
@@ -17,6 +18,7 @@ from codespace.credentials import load_tokens
 from codespace.operations import Operation, OperationStore, describe_error
 from codespace.resources import Resource, ResourceConflict, ResourceNotFound
 from codespace.runtime import container, host
+from codespace.runtime.container import PublishedPort
 from codespace.runtime.transport import PodmanTransport, TransportError
 from codespace.services import Service, ServiceSpec
 from codespace.workspaces import (
@@ -32,11 +34,20 @@ from codespace.workspaces import lifecycle as workspace_runtime
 
 
 @dataclass(frozen=True, slots=True)
+class PortTunnel:
+    target: int
+    publication: PublishedPort | None
+    local_port: int | None
+    error: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class HostInventory:
     host: str
     workspaces: list[Workspace]
     services: list[Service]
     image_checks: list[WorkspaceImageCheck] = field(default_factory=list)
+    tunnels: dict[str, list[PortTunnel]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +84,8 @@ class ControlPlane:
         self.config = config
         self.transport = transport or PodmanTransport(config.hosts)
         self.operations = OperationStore()
+        # Keep inventory/forward reconciliation consistent with container replacement.
+        self._connection_locks = {host: Lock() for host in config.hosts}
 
     def _token(self, provider: GitProvider) -> str:
         return self._tokens[provider]
@@ -135,16 +148,27 @@ class ControlPlane:
             )
 
     def _host_inventory(self, host_name: str) -> HostInventory | HostFailure:
+        with self._connection_locks[host_name]:
+            return self._read_host_inventory(host_name)
+
+    def _read_host_inventory(self, host_name: str) -> HostInventory | HostFailure:
         try:
             client = self.transport.client(host_name)
             actual_workspaces = workspaces.list_workspaces(client, host_name)
             for workspace in actual_workspaces:
                 ssh.write_route(workspace)
+            actual_services = services.list_services(client, host_name)
+            actual_resources: list[Workspace | Service] = [*actual_workspaces, *actual_services]
+            self.transport.retain_tcp(
+                host_name,
+                [actual.container_id for actual in actual_resources if actual.status == "running"],
+            )
             return HostInventory(
                 host=host_name,
                 workspaces=actual_workspaces,
-                services=services.list_services(client, host_name),
+                services=actual_services,
                 image_checks=self._workspace_image_checks(client, host_name, actual_workspaces),
+                tunnels={actual.id: self._port_tunnels(actual) for actual in actual_resources},
             )
         except Exception as exc:
             return HostFailure(
@@ -152,6 +176,55 @@ class ControlPlane:
                 status="offline" if isinstance(exc, TransportError) else "error",
                 error=describe_error(exc),
             )
+
+    def _port_tunnels(self, actual: Workspace | Service) -> list[PortTunnel]:
+        if actual.status != "running":
+            return []
+        tunnels = []
+        for publication in actual.published_ports:
+            if publication.protocol != "tcp":
+                continue
+            try:
+                port = self.transport.forward_published_port(
+                    actual.host, publication, connection_id=actual.container_id
+                )
+                tunnels.append(PortTunnel(publication.target, publication, port, None))
+            except Exception as exc:
+                tunnels.append(
+                    PortTunnel(publication.target, publication, None, describe_error(exc))
+                )
+        if isinstance(actual, Workspace) and actual.project in self.config.projects:
+            published_targets = {
+                publication.target
+                for publication in actual.published_ports
+                if publication.protocol == "tcp"
+            }
+            for target in dict.fromkeys(self.config.project_tunnel_ports(actual.project)):
+                if target in published_targets:
+                    continue
+                try:
+                    port = self._forward_workspace_port(actual, target)
+                    tunnels.append(PortTunnel(target, None, port, None))
+                except Exception as exc:
+                    tunnels.append(PortTunnel(target, None, None, describe_error(exc)))
+        return tunnels
+
+    def _forward_workspace_port(self, actual: Workspace, port: int) -> int:
+        route = self.transport.ssh_route(actual.host)
+        return self.transport.forward_tcp(
+            actual.host,
+            actual.ssh_alias,
+            port=port,
+            options=ssh.connection_options(actual, route),
+            connection_id=actual.container_id,
+        )
+
+    def _forward_container(self, resource: Resource, created: Container) -> None:
+        for publication in container.published_ports(created):
+            if publication.protocol == "tcp":
+                self.transport.forward_published_port(
+                    resource.host, publication, connection_id=created.id
+                )
 
     def queue(self, resource: Resource) -> Operation:
         spec = self.config.resource_spec(resource)
@@ -236,22 +309,27 @@ class ControlPlane:
         host.prepare_directories(route, directories)
         if isinstance(spec, WorkspaceSpec):
             stage("creating container")
-            created = container.create_container(
-                client, name=resource.container_name, spec=runtime_spec, labels=spec.labels()
-            )
+            with self._connection_locks[resource.host]:
+                created = container.create_container(
+                    client, name=resource.container_name, spec=runtime_spec, labels=spec.labels()
+                )
+                self._forward_container(resource, created)
             workspace_runtime.bootstrap(spec, created, self.transport, path, credentials, stage)
         else:
             stage("replacing container")
-            if existing is not None:
-                container.remove_container(existing)
-            stage("creating container")
-            container.create_container(
-                client,
-                name=resource.container_name,
-                spec=runtime_spec,
-                labels=spec.labels(),
-                random_tcp_ports=spec.tunnel_ports,
-            )
+            with self._connection_locks[resource.host]:
+                if existing is not None:
+                    container.remove_container(existing)
+                    self.transport.close_tcp(resource.host, existing.id)
+                stage("creating container")
+                created = container.create_container(
+                    client,
+                    name=resource.container_name,
+                    spec=runtime_spec,
+                    labels=spec.labels(),
+                    random_tcp_ports=spec.tunnel_ports,
+                )
+                self._forward_container(resource, created)
 
     def rebuild(self, resource: Resource) -> None:
         spec = self.config.resource_spec(resource)
@@ -295,13 +373,15 @@ class ControlPlane:
         )
 
         stage("replacing container")
-        container.remove_container(running)
-        self.transport.close_tcp(resource.host, actual.ssh_alias)
-        ssh.remove_route(actual)
-        stage("creating container")
-        created = container.create_container(
-            client, name=resource.container_name, spec=runtime_spec, labels=spec.labels()
-        )
+        with self._connection_locks[resource.host]:
+            container.remove_container(running)
+            self.transport.close_tcp(resource.host, actual.container_id)
+            ssh.remove_route(actual)
+            stage("creating container")
+            created = container.create_container(
+                client, name=resource.container_name, spec=runtime_spec, labels=spec.labels()
+            )
+            self._forward_container(resource, created)
         workspace_runtime.bootstrap(spec, created, self.transport, path, credentials, stage)
 
     def inspect_deletion(self, resource: Resource) -> RepoGitState:
@@ -323,7 +403,9 @@ class ControlPlane:
         running = container.find_container(client, resource.container_name, labels=resource.labels)
         if resource.project is None:
             if running is not None:
-                container.remove_container(running)
+                with self._connection_locks[resource.host]:
+                    container.remove_container(running)
+                    self.transport.close_tcp(resource.host, running.id)
             if purge:
                 data = host.remote_data_paths(self.transport.ssh_route(resource.host))
                 container.remove_data_directory(
@@ -365,9 +447,10 @@ class ControlPlane:
                 data.workspace(resource.project, resource.name),
                 platform=None if actual.platform == "native" else actual.platform,
             )
-        container.remove_container(running)
-        self.transport.close_tcp(resource.host, actual.ssh_alias)
-        ssh.remove_route(actual)
+        with self._connection_locks[resource.host]:
+            container.remove_container(running)
+            self.transport.close_tcp(resource.host, actual.container_id)
+            ssh.remove_route(actual)
         return True
 
     def logs(self, resource: Resource) -> str:
@@ -377,7 +460,10 @@ class ControlPlane:
         if not isinstance(self.config.resource_spec(resource), WorkspaceSpec):
             raise ResourceNotFound("T3 pairing requires a Workspace")
         self._queue(resource)
-        with self.operations.run(resource.host, resource.id, reraise=True):
+        with (
+            self.operations.run(resource.host, resource.id, reraise=True),
+            self._connection_locks[resource.host],
+        ):
             self.operations.update(
                 resource.host, resource.id, status="running", stage="pairing T3 Code"
             )
@@ -391,7 +477,10 @@ class ControlPlane:
         if not isinstance(self.config.resource_spec(resource), WorkspaceSpec):
             raise ResourceNotFound("Paseo connection requires a Workspace")
         self._queue(resource)
-        with self.operations.run(resource.host, resource.id, reraise=True):
+        with (
+            self.operations.run(resource.host, resource.id, reraise=True),
+            self._connection_locks[resource.host],
+        ):
             self.operations.update(
                 resource.host, resource.id, status="running", stage="reading Paseo connection"
             )
@@ -403,15 +492,10 @@ class ControlPlane:
 
     def open_tunnel(self, resource: Resource, port: int) -> int:
         self.config.resource_spec(resource)
-        ports = (
-            self.config.project_tunnel_ports(resource.project)
-            if resource.project is not None
-            else self.config.service_tunnel_ports(resource.name)
-        )
-        if port not in ports:
-            raise ResourceNotFound(
-                f"tunnel port {port} is not configured for {resource.kind} {resource.id!r}"
-            )
+        with self._connection_locks[resource.host]:
+            return self._open_tunnel(resource, port)
+
+    def _open_tunnel(self, resource: Resource, port: int) -> int:
         running = self._container(resource)
         actual = (
             workspaces.read_workspace(running, resource.host)
@@ -422,41 +506,26 @@ class ControlPlane:
             raise ResourceConflict(
                 f"{resource.kind} {actual.id!r} is not running ({actual.status})"
             )
-        route = self.transport.ssh_route(resource.host)
-        if isinstance(actual, Workspace):
-            return self.transport.forward_tcp(
-                resource.host,
-                actual.ssh_alias,
-                port=port,
-                options=ssh.connection_options(actual, route),
-                connection_id=actual.container_id,
+        bindings = [
+            publication
+            for publication in actual.published_ports
+            if publication.target == port and publication.protocol == "tcp"
+        ]
+        if not bindings:
+            if isinstance(actual, Workspace) and port in self.config.project_tunnel_ports(
+                actual.project
+            ):
+                return self._forward_workspace_port(actual, port)
+            raise ResourceNotFound(
+                f"{resource.kind} {actual.id!r} does not publish TCP port {port}"
             )
-        endpoint = container.published_tcp_endpoint(running, port)
-        if endpoint is None:
+        if len(bindings) != 1:
             raise ResourceConflict(
-                f"service {actual.id!r} does not publish tunnel port {port}; reapply it"
+                f"TCP port {port} has multiple publications; use a dashboard tunnel address"
             )
-        remote_host, remote_port = endpoint
-        configured_publication = self.config.service_port_publication(
-            resource.name,
+        return self.transport.forward_published_port(
             resource.host,
-            port,
-        )
-        if configured_publication is not None and (
-            remote_host != configured_publication[0]
-            or (configured_publication[1] is not None and remote_port != configured_publication[1])
-        ):
-            raise ResourceConflict(
-                f"service {actual.id!r} tunnel port {port} has stale publication metadata; "
-                "reapply it"
-            )
-        return self.transport.forward_tcp(
-            resource.host,
-            route.host,
-            port=remote_port,
-            local_port=None if configured_publication is None else configured_publication[1],
-            remote_host=remote_host,
-            options=[],
+            bindings[0],
             connection_id=actual.container_id,
         )
 

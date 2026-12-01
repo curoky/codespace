@@ -11,14 +11,16 @@ from codespace.config import Config
 from codespace.control import ControlPlane
 from codespace.resources import Resource
 from codespace.runtime.host import HostDataPaths
-from codespace.runtime.transport import SSHRoute
+from codespace.runtime.transport import PodmanTransport, SSHRoute
 
 
 class FakeTransport:
+    forward_published_port = PodmanTransport.forward_published_port
     client_value = SimpleNamespace(secrets=SimpleNamespace(exists=lambda _name: True))
 
     def __init__(self) -> None:
         self.tcp_forwards: list[tuple[str, str, dict[str, object]]] = []
+        self.closed_tcp: list[tuple[str, str]] = []
 
     def client(self, _host: str) -> object:
         return self.client_value
@@ -29,6 +31,9 @@ class FakeTransport:
     def forward_tcp(self, host: str, destination: str, **kwargs: object) -> int:
         self.tcp_forwards.append((host, destination, kwargs))
         return 49123
+
+    def close_tcp(self, host: str, connection_id: str) -> None:
+        self.closed_tcp.append((host, connection_id))
 
 
 @pytest.fixture
@@ -41,14 +46,15 @@ def test_apply_replaces_container_and_resolves_data_placeholder(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     data = manager.config.model_dump()
-    data["services"]["vllm"]["tunnel_ports"] = [8008]
+    data["services"]["vllm"]["tunnel_ports"] = [8080]
+    data["services"]["vllm"]["container"]["ports"] = [{"target": 8008, "host_ip": "127.0.0.1"}]
     data["services"]["vllm"]["container"]["volumes"] = [
         "${RESOURCE_DATA}/models:/model-data",
         "${RESOURCE_DATA}/requests:/data/asr",
     ]
     manager.config = Config.model_validate(data)
     events: list[object] = []
-    running = SimpleNamespace()
+    running = SimpleNamespace(id="old-container")
     captured: dict[str, object] = {}
     manager.queue(Resource("office", "vllm"))
     monkeypatch.setattr(lifecycle.container, "pull_image", lambda *_args: events.append("pull"))
@@ -71,7 +77,17 @@ def test_apply_replaces_container_and_resolves_data_placeholder(
     monkeypatch.setattr(
         lifecycle.container,
         "create_container",
-        lambda *_args, **kwargs: captured.update(kwargs),
+        lambda *_args, **kwargs: (
+            captured.update(kwargs),
+            SimpleNamespace(
+                id="new-container",
+                attrs={
+                    "NetworkSettings": {
+                        "Ports": {"8008/tcp": [{"HostIp": "127.0.0.1", "HostPort": "42345"}]}
+                    }
+                },
+            ),
+        )[-1],
     )
 
     manager.deploy(Resource("office", "vllm"))
@@ -94,7 +110,10 @@ def test_apply_replaces_container_and_resolves_data_placeholder(
         "read_only": False,
     }
     assert runtime_spec.restart == "unless-stopped"  # type: ignore[union-attr]
-    assert captured["random_tcp_ports"] == [8008]
+    assert runtime_spec.ports[0].target == 8008  # type: ignore[union-attr]
+    assert captured["random_tcp_ports"] == [8080]
+    assert manager.transport.closed_tcp == [("office", "old-container")]
+    assert manager.transport.tcp_forwards[0][2]["connection_id"] == "new-container"
     assert manager.operations.list() == []
 
 
@@ -150,7 +169,9 @@ def test_remove_can_purge_service_data(
 ) -> None:
     events: list[str] = []
     monkeypatch.setattr(
-        lifecycle.container, "find_container", lambda *_args, **_kwargs: SimpleNamespace()
+        lifecycle.container,
+        "find_container",
+        lambda *_args, **_kwargs: SimpleNamespace(id="removed"),
     )
     monkeypatch.setattr(
         lifecycle.container,
@@ -170,6 +191,7 @@ def test_remove_can_purge_service_data(
 
     assert manager.remove(Resource("home", "support"), purge=True) is True
     assert events == ["container", "data"]
+    assert manager.transport.closed_tcp == [("home", "removed")]
 
 
 @pytest.mark.parametrize("published", ["implicit", None, 8110])
@@ -177,7 +199,6 @@ def test_tunnel_uses_deployed_publication(
     manager: ControlPlane, monkeypatch: pytest.MonkeyPatch, published: str | int | None
 ) -> None:
     data = manager.config.model_dump()
-    data["services"]["support"]["tunnel_ports"] = [8080]
     if published != "implicit":
         data["services"]["support"]["container"]["ports"] = [
             {"target": 8080, "published": published, "host_ip": "127.0.0.1"}
@@ -204,7 +225,6 @@ def test_tunnel_uses_deployed_publication(
             "home",
             {
                 "port": host_port,
-                "local_port": fixed_port,
                 "remote_host": "127.0.0.1",
                 "options": [],
                 "connection_id": "deployed-container",
@@ -213,11 +233,10 @@ def test_tunnel_uses_deployed_publication(
     ]
 
 
-def test_automatic_tunnel_publication_still_checks_bind_address(
+def test_tunnel_uses_actual_binding_without_desired_state_restrictions(
     manager: ControlPlane, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     data = manager.config.model_dump()
-    data["services"]["support"]["tunnel_ports"] = [8040]
     data["services"]["support"]["container"]["ports"] = [{"target": 8040, "host_ip": "127.0.0.1"}]
     manager.config = Config.model_validate(data)
     running = SimpleNamespace(
@@ -231,27 +250,16 @@ def test_automatic_tunnel_publication_still_checks_bind_address(
         },
     )
     monkeypatch.setattr(lifecycle.container, "find_container", lambda *_args, **_kwargs: running)
-    with pytest.raises(lifecycle.ResourceConflict, match="stale publication"):
-        manager.open_tunnel(Resource("home", "support"), 8040)
-    assert manager.transport.tcp_forwards == []  # type: ignore[attr-defined]
-
-
-def test_tunnel_rejects_unconfigured_service_port(
-    manager: ControlPlane,
-) -> None:
-    with pytest.raises(lifecycle.ResourceNotFound, match="not configured"):
-        manager.open_tunnel(Resource("home", "support"), 8110)
+    assert manager.open_tunnel(Resource("home", "support"), 8040) == 49123
+    assert manager.transport.tcp_forwards[0][2]["remote_host"] == "127.0.0.1"
 
 
 @pytest.mark.parametrize(
-    ("status", "error"), [("exited", "is not running"), ("running", "reapply")]
+    ("status", "error"), [("exited", "is not running"), ("running", "does not publish TCP")]
 )
 def test_tunnel_rejects_unavailable_service_publication(
     manager: ControlPlane, monkeypatch: pytest.MonkeyPatch, status: str, error: str
 ) -> None:
-    data = manager.config.model_dump()
-    data["services"]["support"]["tunnel_ports"] = [8008]
-    manager.config = Config.model_validate(data)
     running = SimpleNamespace(
         id="deployed-container",
         labels=manager.config.service_spec("support", "home").labels(),
@@ -259,6 +267,6 @@ def test_tunnel_rejects_unavailable_service_publication(
     )
     monkeypatch.setattr(lifecycle.container, "find_container", lambda *_args, **_kwargs: running)
 
-    with pytest.raises(lifecycle.ResourceConflict, match=error):
+    with pytest.raises((lifecycle.ResourceConflict, lifecycle.ResourceNotFound), match=error):
         manager.open_tunnel(Resource("home", "support"), 8008)
     assert manager.transport.tcp_forwards == []  # type: ignore[attr-defined]
