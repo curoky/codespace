@@ -1,7 +1,7 @@
 """Podman clients, SSH tunnels, and remote command primitives.
 
 One OpenSSH ControlMaster is kept per host: the master process holds the Podman
-API socket forward; per-Workspace agent sockets are added with ``ssh -O forward``.
+API socket forward; agent sockets and published ports use ``ssh -O forward``.
 Host commands and Workspace tunnel proxies reuse the same control socket.
 """
 
@@ -111,6 +111,8 @@ class _TCPForward:
     local_port: int
     options: tuple[str, ...]
     connection_id: str
+    # Shared masters cancel this listener instead of terminating the connection.
+    forward: str | None = None
 
 
 class PodmanTransport:
@@ -159,7 +161,12 @@ class PodmanTransport:
             digest = hashlib.sha256(f"{host}\0{remote_socket}".encode()).hexdigest()[:16]
             socket_path = self._runtime_dir / f"agent-{digest}.sock"
             socket_path.unlink(missing_ok=True)
-            self._control_forward(master, "forward", socket_path, remote_socket)
+            self._control_forward(
+                master.route,
+                "forward",
+                f"{socket_path}:{remote_socket}",
+                options=["-o", "StreamLocalBindUnlink=yes"],
+            )
             master.forwards[remote_socket] = socket_path
             return socket_path
 
@@ -187,10 +194,10 @@ class PodmanTransport:
                     and existing.connection_id == connection_id
                 ):
                     return existing.local_port
-                self._stop(existing.process)
-                existing.control_path.unlink(missing_ok=True)
+                self._close_forward(destination, existing)
                 del self._tcp_forwards[key]
 
+            master = self._live_master(host) if destination == host and not options else None
             digest = hashlib.sha256(
                 f"{host}\0{destination}\0{remote_host}\0{port}".encode()
             ).hexdigest()[:16]
@@ -203,8 +210,7 @@ class PodmanTransport:
                     for competing_key, competing in list(self._tcp_forwards.items()):
                         if competing.local_port != local_port:
                             continue
-                        self._stop(competing.process)
-                        competing.control_path.unlink(missing_ok=True)
+                        self._close_forward(competing_key[1], competing)
                         del self._tcp_forwards[competing_key]
                 else:
                     SystemRandom().shuffle(candidates)
@@ -213,27 +219,37 @@ class PodmanTransport:
                     if local_port is None:
                         if selected_local_port in used_ports:
                             continue
-                        # OpenSSH cannot inherit this socket or accept -L port 0.
-                        try:
-                            with socket.socket() as listener:
-                                listener.bind(("127.0.0.1", selected_local_port))
-                        except OSError as exc:
-                            if exc.errno != errno.EADDRINUSE:
-                                raise
+                        if not self._port_available(selected_local_port):
                             continue
+                    forward = f"127.0.0.1:{selected_local_port}:{remote_endpoint}:{port}"
                     try:
-                        process = self._start_tunnel(
-                            control_path,
-                            destination,
-                            f"127.0.0.1:{selected_local_port}:{remote_endpoint}:{port}",
-                            ["-o", "GatewayPorts=no", *options],
-                        )
+                        if master is None:
+                            process = self._start_tunnel(
+                                control_path,
+                                destination,
+                                forward,
+                                ["-o", "GatewayPorts=no", *options],
+                            )
+                        else:
+                            try:
+                                self._control_forward(master.route, "forward", forward)
+                            except TransportError as exc:
+                                # Mux errors omit bind details; verify collisions before retry.
+                                if not self._port_available(selected_local_port):
+                                    raise _LocalPortInUseError(str(exc)) from exc
+                                raise
+                            process = master.process
                     except _LocalPortInUseError:
                         if local_port is not None:
                             raise
                         continue
                     self._tcp_forwards[key] = _TCPForward(
-                        control_path, process, selected_local_port, tuple(options), connection_id
+                        control_path if master is None else master.control_path,
+                        process,
+                        selected_local_port,
+                        tuple(options),
+                        connection_id,
+                        forward if master is not None else None,
                     )
                     return selected_local_port
                 raise TransportError("No available local SSH tunnel port in 40000-40099")
@@ -270,9 +286,29 @@ class PodmanTransport:
     def _prune_tcp(self, host: str, connection_ids: set[str], *, retain: bool) -> None:
         for key, forward in list(self._tcp_forwards.items()):
             if key[0] == host and (forward.connection_id in connection_ids) != retain:
+                self._close_forward(key[1], forward)
                 del self._tcp_forwards[key]
-                self._stop(forward.process)
-                forward.control_path.unlink(missing_ok=True)
+
+    def _close_forward(self, destination: str, forward: _TCPForward) -> None:
+        if forward.forward is None:
+            self._stop(forward.process)
+            forward.control_path.unlink(missing_ok=True)
+        elif forward.process.poll() is None and forward.control_path.exists():
+            self._control_forward(
+                SSHRoute(destination, forward.control_path), "cancel", forward.forward
+            )
+
+    @staticmethod
+    def _port_available(port: int) -> bool:
+        # OpenSSH cannot inherit this socket or accept -L port 0.
+        try:
+            with socket.socket() as listener:
+                listener.bind(("127.0.0.1", port))
+        except OSError as exc:
+            if exc.errno != errno.EADDRINUSE:
+                raise
+            return False
+        return True
 
     def close(self) -> None:
         """Close Podman clients, SSH masters, and the runtime directory."""
@@ -282,7 +318,9 @@ class PodmanTransport:
         for host, lock in self._locks.items():
             with lock:
                 for key in [key for key in self._tcp_forwards if key[0] == host]:
-                    self._stop(self._tcp_forwards.pop(key).process)
+                    forward = self._tcp_forwards.pop(key)
+                    if forward.forward is None:
+                        self._stop(forward.process)
         masters = list(self._masters.values())
         self._masters.clear()
         for master in masters:
@@ -326,7 +364,7 @@ class PodmanTransport:
             control_path,
             host,
             f"{socket_path}:{_PODMAN_SOCKET}",
-            ["-o", "StreamLocalBindUnlink=yes"],
+            ["-o", "StreamLocalBindUnlink=yes", "-o", "GatewayPorts=no"],
         )
         client = PodmanClient(
             base_url=f"unix://{socket_path}",
@@ -410,32 +448,36 @@ class PodmanTransport:
 
     def _control_forward(
         self,
-        master: _Master,
+        route: SSHRoute,
         action: str,
-        socket_path: Path,
-        remote_socket: str,
+        forward: str,
+        *,
+        options: list[str] | None = None,
     ) -> None:
         command = [
             "ssh",
             "-O",
             action,
-            *ssh_base_options(master.control_path),
-            "-o",
-            "StreamLocalBindUnlink=yes",
+            *ssh_base_options(route.control_path),
+            *(options or []),
             "-L",
-            f"{socket_path}:{remote_socket}",
-            master.route.host,
+            forward,
+            route.host,
         ]
-        result = subprocess.run(  # noqa: S603
-            command,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-        )
+        try:
+            result = subprocess.run(  # noqa: S603
+                command,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                timeout=_START_TIMEOUT,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise TransportError(f"SSH -O {action} for {route.host!r} failed: {exc}") from exc
         if result.returncode != 0:
             stderr = (result.stderr or b"").decode("utf-8", "replace").strip()
             raise TransportError(
-                f"SSH -O {action} for {master.route.host!r} failed: {stderr or 'ssh exited'}"
+                f"SSH -O {action} for {route.host!r} failed: {stderr or 'ssh exited'}"
             )
 
     @staticmethod

@@ -27,7 +27,9 @@ single-process/single-worker，operation 不持久恢复或跨 worker 协调。
   配置不回写分配结果，Web 不以 desired port 或 SSH alias 推测可访问地址。
 - 所有受管容器运行中的 TCP publication（含 Workspace SSH）统一通过 Host SSH 转发到
   macOS loopback，不判断 Host 可直连性，已 publish 的端口无需额外 allowlist；ProxyJump 由
-  OpenSSH 配置拥有。tunnel_ports 继续补充未 publish 的 Workspace 端口，经容器 SSH 转发；
+  OpenSSH 配置拥有。Host publication 复用 Podman 所属 master，以 forward/cancel 单独管理
+  listener，不为每个端口重复认证，也不因单个容器释放转发而关闭 Host 连接。
+  tunnel_ports 继续补充未 publish 的 Workspace 端口，经容器 SSH 转发；
   Service 无容器 SSH，tunnel_ports 继续补 loopback 随机 publication。已 publish 的端口优先
   经 Host SSH，重叠声明不重复转发，配置不补齐或改写已部署 publication。
   启动后的后台 inventory、create/rebuild/apply 与 inventory 刷新自动建立转发；远端 discovery
