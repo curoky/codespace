@@ -77,6 +77,10 @@ project_defaults:
       - ${RESOURCE_DATA}/cache/.paseo/worktrees:/home/x/.paseo/worktrees
       - ${RESOURCE_DATA}/cache/.paseo/schedules:/home/x/.paseo/schedules
       - ${RESOURCE_DATA}/cache/.t3:/home/x/.t3
+      # 只持久化 T3/Paseo 共用的 Codex 会话与 SQLite 数据，不遮蔽 image 内的配置/rules/skills。
+      - ${RESOURCE_DATA}/cache/.codex-profile-llmbox/sessions:/home/x/.codex-profile-llmbox/sessions
+      - ${RESOURCE_DATA}/cache/.codex-profile-llmbox/archived_sessions:/home/x/.codex-profile-llmbox/archived_sessions
+      - ${RESOURCE_DATA}/cache/.codex-profile-llmbox/sqlite:/home/x/.codex-profile-llmbox/sqlite
       # - ${RESOURCE_DATA}/cache/.local/share/traex:/home/x/.local/share/traex
       - ${RESOURCE_DATA}/cache/.vscode-server/cli:/home/x/.vscode-server/cli
       - ${RESOURCE_DATA}/cache/.vscode-server/extensions:/home/x/.vscode-server/extensions
