@@ -103,14 +103,17 @@ RUN gzip -dc /tmp/cs.gz > /home/x/.local/opt/java/cs \
 ENV HOME=/home/x PATH=/home/x/.local/opt/java:${PATH} \
   COURSIER_CACHE=/home/x/.cache/coursier/v1
 COPY --from=stage_workspace_tools /out/java-tool /home/x/.local/opt/java/java-tool
+# IPv6-only local builds opt in; CI and installed Java tools keep their defaults.
+ARG PREFER_IPV6=false
 RUN --mount=type=cache,target=/home/x/.cache/coursier \
   java-tool \
     install maven@3.9.16 org.apache.maven:apache-maven:3.9.16 \
-    --extract --type zip --classifier bin \
+    --extract --type zip --classifier bin --prefer-ipv6="$PREFER_IPV6" \
     --executable mvn=bin/mvn --executable mvnDebug=bin/mvnDebug \
     --executable mvnyjp=bin/mvnyjp --inherit-java \
   && java-tool \
     install lemminx@0.31.2 org.eclipse.lemminx:org.eclipse.lemminx:0.31.2 \
+    --prefer-ipv6="$PREFER_IPV6" \
     --repository https://repo.eclipse.org/content/repositories/lemminx-releases/ \
     --main lemminx=org.eclipse.lemminx.XMLServerLauncher
 

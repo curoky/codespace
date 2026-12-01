@@ -22,7 +22,11 @@ func fetchArtifacts(ctx context.Context, requested, source string, options insta
 		name, version, _ := strings.Cut(requested, "@")
 		source = "codespace.distributions:" + name + ":" + version + ",url=" + url.QueryEscape(source)
 	}
-	args := []string{"fetch", "--no-default", "--classpath-order"}
+	var args []string
+	if options.preferIPv6 {
+		args = append(args, "-J-Djava.net.preferIPv6Addresses=true")
+	}
+	args = append(args, "fetch", "--no-default", "--classpath-order")
 	for _, repository := range options.repositories {
 		args = append(args, "--repository", repository)
 	}
