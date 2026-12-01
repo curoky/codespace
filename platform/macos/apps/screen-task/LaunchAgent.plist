@@ -16,6 +16,9 @@
     <string>Aqua</string>
     <key>RunAtLoad</key>
     <true/>
+    <!-- Allow the listener to reap its command after the five-second termination grace period. -->
+    <key>ExitTimeOut</key>
+    <integer>10</integer>
     <key>KeepAlive</key>
     <dict>
         <key>SuccessfulExit</key>
