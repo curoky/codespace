@@ -36,6 +36,12 @@ export_linux() {
   fi
 }
 
+export_darwin() {
+  if [ "$codespace_platform" = Darwin ]; then
+    export "${@?}"
+  fi
+}
+
 # user tools
 add_path "$HOME/.local/bin"
 
@@ -108,9 +114,14 @@ export_linux LD_LIBRARY_PATH=/usr/local/cuda/lib64
 # Host mounts can replace /etc/krb5.conf; this selects the Workspace secret cache.
 export_linux KRB5CCNAME=FILE:/opt/secret/krb5_ccache
 
+# t3 code (macOS)
+# Desktop reads shell opt-outs; Linux uses /etc/t3code/policy.json.
+export_darwin T3CODE_TELEMETRY_ENABLED=false
+export_darwin DO_NOT_TRACK=1
+
 export PATH="${codespace_paths:+$codespace_paths:}${PATH:-}"
 unset codespace_paths codespace_platform
-unset -f add_path add_path_linux add_path_darwin export_linux
+unset -f add_path add_path_linux add_path_darwin export_linux export_darwin
 
 # trae
 # These independent telemetry channels have no verified equivalent file settings.
