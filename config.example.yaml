@@ -1,12 +1,4 @@
 # Private Codespace control-plane configuration.
-# 本机配置位置为 ~/.config/codespace/config.yaml；只声明 desired state，不含已部署 metadata。
-# Host 拥有 SSH、forward_environment 与 container 基线；Project/Service 声明差异与 placement。
-# container 覆盖顺序：Project 为 project_defaults -> Host -> Project；Service 为 Host -> Service。
-# null 继承；除 environment/volumes 外，字段整项替换，空集合可清空继承项。
-# schema 与特殊合并规则见 src/codespace/config.py；示例不是实际部署状态的来源。
-# 所有受管容器实际 publish 的 TCP 端口自动通过 Host SSH（含 ProxyJump）转发到本机 loopback。
-# 本地端口在 40000–40099 内动态分配，耗尽报错；只读控制面返回的地址，UDP 不支持 SSH tunnel。
-# tunnel_ports 额外声明未 publish 的端口：Workspace 经容器 SSH；Service 自动补 loopback publication。
 hosts:
   cpu1:
     container:
@@ -52,11 +44,9 @@ project_defaults:
     network_mode: bridge
     privileged: true
     restart: unless-stopped
-    # 省略 published 由 Podman 分配 Host 端口；重建后可能变化。应用仍保留原生认证。
-    # ports 整项覆盖；ports: [] 关闭应用发布，Workspace SSH publication 仍由控制面拥有。
     ports:
-      - {target: 8030, host_ip: 127.0.0.1}
-      - {target: 8040, host_ip: 127.0.0.1}
+      - {target: 8030, host_ip: 0.0.0.0}
+      - {target: 8040, host_ip: 0.0.0.0}
     environment:
       PATH: /opt/bm/bin:/opt/bm/profile/s6/bin:/opt/bm/profile/s6/libexec:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
     secrets:
@@ -71,13 +61,11 @@ project_defaults:
       - ${RESOURCE_DATA}/workspace:/workspace.enc
       - ${RESOURCE_DATA}/podman:/opt/podman/data
       - ${RESOURCE_DATA}/control:/run/codespace-control
-      # 只持久化 Paseo 数据子目录，避免遮蔽 image 内的 ~/.paseo/config.json。
       - ${RESOURCE_DATA}/cache/.paseo/agents:/home/x/.paseo/agents
       - ${RESOURCE_DATA}/cache/.paseo/projects:/home/x/.paseo/projects
       - ${RESOURCE_DATA}/cache/.paseo/worktrees:/home/x/.paseo/worktrees
       - ${RESOURCE_DATA}/cache/.paseo/schedules:/home/x/.paseo/schedules
       - ${RESOURCE_DATA}/cache/.t3:/home/x/.t3
-      # 只持久化 T3/Paseo 共用的 Codex 会话与 SQLite 数据，不遮蔽 image 内的配置/rules/skills。
       - ${RESOURCE_DATA}/cache/.codex-profile-llmbox/sessions:/home/x/.codex-profile-llmbox/sessions
       - ${RESOURCE_DATA}/cache/.codex-profile-llmbox/archived_sessions:/home/x/.codex-profile-llmbox/archived_sessions
       - ${RESOURCE_DATA}/cache/.codex-profile-llmbox/sqlite:/home/x/.codex-profile-llmbox/sqlite

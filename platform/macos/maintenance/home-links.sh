@@ -112,9 +112,9 @@ link_home_path "$macos_home" ".warp/settings.toml"
 # Codex app-server cannot select a CLI profile with -p; its dedicated home links local
 # LLMBox config and depends on the installed helper. Its skills link must target installed
 # ~/.codex/skills, not the checkout: Codex writes bundled .system skills into that directory.
-# settings/keybindings follow symlink targets. Client settings also write device/onboarding
-# state, so use an independent copy to keep that state out of the repository.
-copy_home_path "$macos_home" ".t3/userdata/client-settings.json"
+# T3 settings, client settings and keybindings follow symlink targets.
+# Client settings intentionally persist device/onboarding state with UI preferences.
+link_home_path "$macos_home" ".t3/userdata/client-settings.json"
 link_home_path "$macos_home" ".t3/userdata/settings.json"
 link_home_path "$macos_home" ".t3/userdata/keybindings.json"
 
