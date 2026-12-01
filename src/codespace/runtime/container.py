@@ -260,10 +260,7 @@ class ContainerSpec(BaseModel):
         ]
 
     def to_podman_options(
-        self,
-        client: PodmanClient,
-        *,
-        random_tcp_ports: Collection[int] = (),
+        self, client: PodmanClient, *, random_tcp_ports: Collection[int] = ()
     ) -> dict[str, Any]:
         """Translate the resolved Compose service to podman-py create options."""
         bind_mounts = [volume.mount() for volume in self.volumes if volume.type == "bind"]
@@ -513,21 +510,6 @@ def published_ports(container: Container) -> list[PublishedPort]:
     return sorted(
         ports, key=lambda port: (port.target, port.protocol, port.host_ip, port.published)
     )
-
-
-def published_tcp_endpoint(container: Container, target_port: int) -> tuple[str, int] | None:
-    bindings = [
-        port
-        for port in published_ports(container)
-        if port.target == target_port and port.protocol == "tcp"
-    ]
-    if not bindings:
-        return None
-    if len(bindings) != 1:
-        raise RuntimeError(
-            f"container port {target_port}/tcp must have exactly one Host publication"
-        )
-    return bindings[0].host_ip, bindings[0].published
 
 
 class _ContainerNotRunning(Exception):

@@ -1,14 +1,22 @@
-"""Build the browser-facing Dashboard from live Host inventory."""
+"""Project the control plane's latest inventory into the browser-facing Dashboard."""
 
 from __future__ import annotations
 
-from codespace.control import ControlPlane, HostFailure, HostInventory, WorkspaceImageCheck
+from codespace.control import (
+    ControlPlane,
+    HostFailure,
+    HostInventory,
+    PortTunnel,
+    WorkspaceImageCheck,
+)
+from codespace.resources import Resource
 from codespace.workspaces import Workspace, editor_url
 
 
 def _workspace_view(
     workspace: Workspace,
     image_check: WorkspaceImageCheck | None,
+    tunnels: list[PortTunnel],
 ) -> dict[str, object]:
     latest_image_id = image_check.latest_image_id if image_check is not None else None
     return {
@@ -17,6 +25,7 @@ def _workspace_view(
         "trae_url": editor_url(workspace.ssh_alias, workspace.open_path),
         "trae_cn_url": editor_url(workspace.ssh_alias, workspace.open_path, scheme="trae-cn"),
         "vscode_url": editor_url(workspace.ssh_alias, workspace.open_path, scheme="vscode"),
+        "tunnels": _tunnel_views(tunnels),
         "image_update": {
             "image": workspace.image,
             "current_image_id": workspace.image_id,
@@ -32,9 +41,24 @@ def _workspace_view(
     }
 
 
+def _tunnel_views(tunnels: list[PortTunnel]) -> list[dict[str, object]]:
+    return [
+        {
+            "target": tunnel.target,
+            "protocol": "tcp",
+            "host_ip": tunnel.publication.host_ip if tunnel.publication is not None else None,
+            "published": tunnel.publication.published if tunnel.publication is not None else None,
+            "local_port": tunnel.local_port,
+            "error": tunnel.error,
+        }
+        for tunnel in tunnels
+    ]
+
+
 def build(control: ControlPlane) -> dict[str, object]:
     config = control.config
-    collected = control.inventory()
+    snapshot = control.inventory()
+    collected = snapshot.hosts
     inventories = [result for result in collected.values() if isinstance(result, HostInventory)]
     workspaces = [workspace for inventory in inventories for workspace in inventory.workspaces]
     services = {
@@ -45,20 +69,27 @@ def build(control: ControlPlane) -> dict[str, object]:
     image_checks = {
         check.key: check for inventory in inventories for check in inventory.image_checks
     }
+    tunnels = {
+        (inventory.host, resource_id): ports
+        for inventory in inventories
+        for resource_id, ports in inventory.tunnels.items()
+    }
     return {
+        "refreshing": snapshot.refreshing,
         "hosts": [
             {
                 "id": result.host,
-                "status": result.status,
-                "workspace_count": None,
-                "error": result.error,
-            }
-            if isinstance(result, HostFailure)
-            else {
-                "id": result.host,
-                "status": "online",
-                "workspace_count": len(result.workspaces),
-                "error": None,
+                "status": (
+                    "online"
+                    if isinstance(result, HostInventory)
+                    else result.status
+                    if isinstance(result, HostFailure)
+                    else "loading"
+                ),
+                "workspace_count": (
+                    len(result.workspaces) if isinstance(result, HostInventory) else None
+                ),
+                "error": result.error if isinstance(result, HostFailure) else None,
             }
             for result in collected.values()
         ],
@@ -86,6 +117,7 @@ def build(control: ControlPlane) -> dict[str, object]:
             _workspace_view(
                 workspace,
                 image_checks.get((workspace.host, workspace.image, workspace.platform)),
+                tunnels.get((workspace.host, workspace.id), []),
             )
             for workspace in sorted(
                 workspaces,
@@ -101,6 +133,9 @@ def build(control: ControlPlane) -> dict[str, object]:
                         "desired_image": config.resolved_service_container(
                             service_id, host_name
                         ).image,
+                        "tunnels": _tunnel_views(
+                            tunnels.get((host_name, Resource(host_name, service_id).id), [])
+                        ),
                         "tunnel_ports": config.service_tunnel_ports(service_id),
                         "container": services.get((host_name, service_id)),
                     }

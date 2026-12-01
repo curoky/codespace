@@ -9,12 +9,10 @@ from codespace.config import Config, load_config
 
 
 def test_tunnel_ports_default_and_project_override(config: Config) -> None:
-    assert config.project_tunnel_ports("codespace") == []
     data = config.model_dump()
     data["project_defaults"]["tunnel_ports"] = [8005, 8080]
     data["projects"]["scratch"]["tunnel_ports"] = []
     data["projects"]["personal"]["tunnel_ports"] = [3000]
-
     parsed = Config.model_validate(data)
 
     assert parsed.project_tunnel_ports("codespace") == [8005, 8080]
@@ -22,7 +20,7 @@ def test_tunnel_ports_default_and_project_override(config: Config) -> None:
     assert parsed.project_tunnel_ports("personal") == [3000]
 
 
-def test_service_tunnel_ports_are_explicit_container_ports(config: Config) -> None:
+def test_service_tunnel_ports_preserve_explicit_publications(config: Config) -> None:
     data = config.model_dump()
     data["services"]["support"]["tunnel_ports"] = [8080, 8008]
     data["services"]["support"]["container"]["ports"] = [
@@ -38,9 +36,13 @@ def test_service_tunnel_ports_are_explicit_container_ports(config: Config) -> No
 
     parsed = Config.model_validate(data)
 
+    ports = parsed.service_spec("support", "home").container.ports
     assert parsed.service_tunnel_ports("support") == [8080, 8008]
-    assert parsed.service_port_publication("support", "home", 8080) == ("127.0.0.1", 8110)
-    assert parsed.service_port_publication("support", "home", 8008) is None
+    assert [(port.target, port.published, port.protocol) for port in ports] == [
+        (8080, 8110, "tcp"),
+        (8081, 8111, "tcp"),
+        (5353, 5353, "udp"),
+    ]
 
 
 def test_load_config_rejects_non_mapping(tmp_path: Path) -> None:

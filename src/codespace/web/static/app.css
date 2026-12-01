@@ -329,7 +329,8 @@ main {
   background: var(--danger);
 }
 
-.inventory-error .status-dot {
+.error .status-dot,
+.loading .status-dot {
   background: var(--pending);
 }
 
@@ -344,7 +345,8 @@ main {
   color: var(--danger);
 }
 
-.inventory-error .host-state {
+.error .host-state,
+.loading .host-state {
   color: var(--pending);
 }
 

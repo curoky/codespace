@@ -1,21 +1,27 @@
 """Tests for reusable system-SSH Podman socket forwards over one ControlMaster."""
 
+# ruff: noqa: S104 - Podman publication fixtures; no sockets bind wildcard addresses.
+
 from __future__ import annotations
 
+import errno
 import hashlib
 import io
 import os
 import stat
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 from threading import Event
+from types import SimpleNamespace
 
 import pytest
 
 from codespace.runtime import transport as transport_module
-from codespace.runtime.transport import PodmanTransport, TransportError
+from codespace.runtime.container import PublishedPort
+from codespace.runtime.transport import PodmanTransport, SSHRoute, TransportError
 
 
 class FakeProcess:
@@ -72,8 +78,9 @@ def _master_factory(
 
 def _ok_run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
     # ``ssh -O forward`` creates the local socket; emulate that side effect.
-    socket_path = Path(command[command.index("-L") + 1].split(":", 1)[0])
-    socket_path.touch()
+    forward = command[command.index("-L") + 1]
+    if forward.startswith("/"):
+        Path(forward.split(":", 1)[0]).touch()
     return subprocess.CompletedProcess(command, 0, stdout=b"", stderr=b"")
 
 
@@ -305,6 +312,7 @@ def test_tcp_forward_reuses_serializes_and_rebuilds_connections(
         with ThreadPoolExecutor(max_workers=4) as executor:
             ports = list(executor.map(lambda _: connect(), range(4)))
         assert len(set(ports)) == 1
+        assert 40000 <= ports[0] <= 40099
         assert len(processes) == 1
         command = commands[0]
         assert command[-3:] == ["-L", f"127.0.0.1:{ports[0]}:127.0.0.1:8005", "workspace"]
@@ -324,9 +332,9 @@ def test_tcp_forward_reuses_serializes_and_rebuilds_connections(
         connect("container-2")
         assert len(processes) == 3
 
-        transport.close_tcp("home", "workspace")
+        transport.close_tcp("home", "container-2")
         assert processes[2].terminated
-        transport.close_tcp("home", "workspace")
+        transport.close_tcp("home", "container-2")
         connect("container-2")
     finally:
         transport.close()
@@ -334,6 +342,207 @@ def test_tcp_forward_reuses_serializes_and_rebuilds_connections(
     assert not transport.runtime_dir.exists()
     with pytest.raises(TransportError, match="closed"):
         connect()
+
+
+@pytest.mark.parametrize(
+    ("host_ip", "remote"),
+    [
+        ("0.0.0.0", "127.0.0.1"),
+        ("::", "[::1]"),
+        ("192.0.2.42", "192.0.2.42"),
+        ("fd00::42", "[fd00::42]"),
+    ],
+)
+def test_published_port_forwards_through_host_alias_and_reuses_listener(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, host_ip: str, remote: str
+) -> None:
+    commands: list[list[str]] = []
+    processes: list[FakeProcess] = []
+    monkeypatch.setattr(transport_module.subprocess, "Popen", _master_factory(processes))
+
+    def forward(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        commands.append(command)
+        return _ok_run(command, **kwargs)
+
+    monkeypatch.setattr(transport_module.subprocess, "run", forward)
+    transport = PodmanTransport({"h100"}, runtime_parent=tmp_path)
+    publication = PublishedPort(target=8040, published=43040, host_ip=host_ip)
+    try:
+        port = transport.forward_published_port("h100", publication, connection_id="container")
+        assert (
+            transport.forward_published_port("h100", publication, connection_id="container") == port
+        )
+        assert len(commands) == 1
+        assert len(processes) == 1
+        assert commands[0][:3] == ["ssh", "-O", "forward"]
+        assert commands[0][-3:] == ["-L", f"127.0.0.1:{port}:{remote}:43040", "h100"]
+        with pytest.raises(TransportError, match="only supports TCP"):
+            transport.forward_published_port(
+                "h100",
+                publication.model_copy(update={"protocol": "udp"}),
+                connection_id="container",
+            )
+    finally:
+        transport.close()
+
+
+def test_inventory_retention_only_closes_stale_container_listeners_on_its_host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    processes: list[FakeProcess] = []
+    monkeypatch.setattr(transport_module.subprocess, "Popen", _master_factory(processes))
+    transport = PodmanTransport({"home", "other"}, runtime_parent=tmp_path)
+    try:
+        for host, port, connection_id in [
+            ("home", 43001, "running"),
+            ("home", 43002, "removed"),
+            ("home", 43003, "removed"),
+            ("other", 43002, "removed"),
+        ]:
+            transport.forward_tcp(
+                host, f"workspace-{host}", port=port, options=[], connection_id=connection_id
+            )
+        transport.retain_tcp("home", ["running"])
+        assert [p.terminated for p in processes] == [False, True, True, False]
+        transport.close_tcp("home", "running")
+        assert [p.terminated for p in processes] == [True, True, True, False]
+    finally:
+        transport.close()
+
+
+def test_published_listeners_share_master_but_keep_container_ownership(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    processes: list[FakeProcess] = []
+    cancelled: list[str] = []
+
+    def control(route: SSHRoute, action: str, forward: str) -> None:
+        if action == "cancel":
+            cancelled.append(forward)
+
+    monkeypatch.setattr(transport_module.subprocess, "Popen", _master_factory(processes))
+    transport = PodmanTransport({"home", "other"}, runtime_parent=tmp_path)
+    monkeypatch.setattr(transport, "_control_forward", control)
+    try:
+        client = transport.client("home")
+        kept = PublishedPort(target=8040, published=43040, host_ip="127.0.0.1")
+        removed = PublishedPort(target=8030, published=43030, host_ip="127.0.0.1")
+        kept_port = transport.forward_published_port("home", kept, connection_id="kept")
+        removed_port = transport.forward_published_port("home", removed, connection_id="removed")
+        transport.forward_published_port("other", removed, connection_id="removed")
+        assert len(processes) == 2
+        transport.retain_tcp("home", ["kept"])
+        assert cancelled == [f"127.0.0.1:{removed_port}:127.0.0.1:43030"]
+        assert transport.client("home") is client
+        assert not any(process.terminated for process in processes)
+        assert transport.forward_published_port("home", kept, connection_id="kept") == kept_port
+        transport.close_tcp("home", "kept")
+        transport.close_tcp("home", "kept")
+        assert len(cancelled) == 2
+        assert not any(process.terminated for process in processes)
+    finally:
+        transport.close()
+    assert all(process.terminated for process in processes)
+
+
+def test_published_listener_replacement_and_dead_master_recovery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    processes: list[FakeProcess] = []
+    cancelled: list[str] = []
+
+    def control(route: SSHRoute, action: str, forward: str) -> None:
+        if action == "cancel":
+            cancelled.append(forward)
+
+    monkeypatch.setattr(transport_module.subprocess, "Popen", _master_factory(processes))
+    transport = PodmanTransport({"home"}, runtime_parent=tmp_path)
+    monkeypatch.setattr(transport, "_control_forward", control)
+    publication = PublishedPort(target=8040, published=43040, host_ip="127.0.0.1")
+    try:
+        transport.forward_published_port("home", publication, connection_id="old")
+        transport.forward_published_port("home", publication, connection_id="new")
+        assert len(cancelled) == 1
+        assert len(processes) == 1
+        assert not processes[0].terminated
+        processes[0].return_code = 255
+        port = transport.forward_published_port("home", publication, connection_id="new")
+        assert len(processes) == 2
+        # A dead master's listener must not be cancelled on the replacement socket.
+        assert len(cancelled) == 1
+        assert transport.forward_published_port("home", publication, connection_id="new") == port
+    finally:
+        transport.close()
+
+
+def test_published_listener_cancel_failure_preserves_tracking_and_master(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    processes: list[FakeProcess] = []
+    fail_cancel = True
+
+    def control(route: SSHRoute, action: str, forward: str) -> None:
+        if action == "cancel" and fail_cancel:
+            raise TransportError("cancel failed")
+
+    monkeypatch.setattr(transport_module.subprocess, "Popen", _master_factory(processes))
+    transport = PodmanTransport({"home"}, runtime_parent=tmp_path)
+    monkeypatch.setattr(transport, "_control_forward", control)
+    publication = PublishedPort(target=8040, published=43040, host_ip="127.0.0.1")
+    try:
+        port = transport.forward_published_port("home", publication, connection_id="container")
+        with pytest.raises(TransportError, match="cancel failed"):
+            transport.close_tcp("home", "container")
+        assert (
+            transport.forward_published_port("home", publication, connection_id="container") == port
+        )
+        assert not processes[0].terminated
+        fail_cancel = False
+        transport.close_tcp("home", "container")
+        assert not transport._tcp_forwards
+    finally:
+        transport.close()
+
+
+@pytest.mark.parametrize("collision", [False, True])
+def test_published_listener_only_retries_verified_bind_collisions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, collision: bool
+) -> None:
+    processes: list[FakeProcess] = []
+    attempts = 0
+    occupied_port: int | None = None
+
+    def control(route: SSHRoute, action: str, forward: str) -> None:
+        nonlocal attempts, occupied_port
+        attempts += 1
+        if not collision or attempts == 1:
+            if collision:
+                occupied_port = int(forward.split(":")[1])
+            raise TransportError("mux forward failed")
+
+    monkeypatch.setattr(transport_module.subprocess, "Popen", _master_factory(processes))
+    transport = PodmanTransport({"home"}, runtime_parent=tmp_path)
+    monkeypatch.setattr(transport, "_control_forward", control)
+    monkeypatch.setattr(transport, "_port_available", lambda port: port != occupied_port)
+    publication = PublishedPort(target=8040, published=43040, host_ip="127.0.0.1")
+    try:
+        if collision:
+            assert (
+                40000
+                <= transport.forward_published_port("home", publication, connection_id="c")
+                <= 40099
+            )
+            assert attempts == 2
+        else:
+            for _ in range(2):
+                with pytest.raises(TransportError, match="mux forward failed"):
+                    transport.forward_published_port("home", publication, connection_id="c")
+                assert not transport._tcp_forwards
+            assert attempts == 2
+        assert len(processes) == 1
+        assert not processes[0].terminated
+    finally:
+        transport.close()
 
 
 def test_tcp_forwards_isolate_ports_workspaces_and_hosts(
@@ -345,6 +554,7 @@ def test_tcp_forwards_isolate_ports_workspaces_and_hosts(
         {"home", "other"},
         runtime_parent=tmp_path,
     )
+    ports = []
     try:
         for host, destination, port in [
             ("home", "first", 8005),
@@ -352,8 +562,13 @@ def test_tcp_forwards_isolate_ports_workspaces_and_hosts(
             ("home", "second", 8005),
             ("other", "first", 8005),
         ]:
-            transport.forward_tcp(host, destination, port=port, options=[], connection_id="c")
+            ports.append(
+                transport.forward_tcp(
+                    host, destination, port=port, options=[], connection_id=destination
+                )
+            )
         assert len(processes) == 4
+        assert len(set(ports)) == 4
         assert not any(process.terminated for process in processes)
         transport.close_tcp("home", "first")
         assert all(process.terminated for process in processes[:2])
@@ -361,6 +576,93 @@ def test_tcp_forwards_isolate_ports_workspaces_and_hosts(
     finally:
         transport.close()
     assert all(process.terminated for process in processes)
+
+
+@pytest.mark.parametrize("available", [{40000, 40099}, {40099}, set()])
+def test_tcp_port_pool_skips_occupied_ports_and_reports_exhaustion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, available: set[int]
+) -> None:
+    attempts: list[int] = []
+    processes: list[FakeProcess] = []
+
+    def bind(address: tuple[str, int]) -> None:
+        host, port = address
+        assert host == "127.0.0.1"
+        attempts.append(port)
+        if port not in available:
+            raise OSError(errno.EADDRINUSE, "Address already in use")
+
+    @contextmanager
+    def probe() -> Iterator[SimpleNamespace]:
+        yield SimpleNamespace(bind=bind)
+
+    monkeypatch.setattr(transport_module.socket, "socket", probe)
+    monkeypatch.setattr(transport_module.SystemRandom, "shuffle", lambda self, ports: None)
+    monkeypatch.setattr(transport_module.subprocess, "Popen", _master_factory(processes))
+    transport = PodmanTransport({"home", "other"}, runtime_parent=tmp_path)
+    try:
+        for index, expected in enumerate(sorted(available)):
+            assert (
+                transport.forward_tcp(
+                    "home" if index == 0 else "other",
+                    f"workspace-{index}",
+                    port=8005,
+                    options=[],
+                    connection_id=f"container-{index}",
+                )
+                == expected
+            )
+        with pytest.raises(
+            TransportError, match="No available local SSH tunnel port in 40000-40099"
+        ):
+            transport.forward_tcp("other", "extra", port=8005, options=[], connection_id="extra")
+        assert len(processes) == len(available)
+        assert set(attempts) == set(range(40000, 40100))
+        assert not any(process.terminated for process in processes)
+    finally:
+        transport.close()
+
+
+@pytest.mark.parametrize("local_port", [None, 40000])
+def test_tcp_forward_only_retries_local_bind_conflicts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, local_port: int | None
+) -> None:
+    processes: list[FakeProcess] = []
+    factory = _master_factory(processes)
+
+    def start(command: list[str], **kwargs: object) -> FakeProcess:
+        process = factory(command, **kwargs)
+        if len(processes) == 1:
+            process.return_code = 255
+            process.stderr = io.BytesIO(
+                b"bind [127.0.0.1]:40000: Address already in use\n"
+                b"Could not request local forwarding."
+            )  # type: ignore[assignment]
+        return process
+
+    monkeypatch.setattr(transport_module.subprocess, "Popen", start)
+    transport = PodmanTransport({"home"}, runtime_parent=tmp_path)
+    try:
+        if local_port is None:
+            port = transport.forward_tcp(
+                "home", "workspace", port=8005, options=[], connection_id="c"
+            )
+            assert 40000 <= port <= 40099
+            assert len(processes) == 2
+        else:
+            with pytest.raises(TransportError, match="Address already in use"):
+                transport.forward_tcp(
+                    "home",
+                    "workspace",
+                    port=8005,
+                    local_port=local_port,
+                    options=[],
+                    connection_id="c",
+                )
+            assert len(processes) == 1
+            assert not list(transport.runtime_dir.glob("tcp-*.sock"))
+    finally:
+        transport.close()
 
 
 def test_tcp_forward_can_preserve_remote_port_locally(
@@ -377,7 +679,7 @@ def test_tcp_forward_can_preserve_remote_port_locally(
     try:
         local_port = transport.forward_tcp(
             "home",
-            "home",
+            "workspace",
             port=3210,
             remote_host="10.88.0.1",
             local_port=3210,
@@ -386,7 +688,7 @@ def test_tcp_forward_can_preserve_remote_port_locally(
         )
 
         assert local_port == 3210
-        assert commands[0][-3:] == ["-L", "127.0.0.1:3210:10.88.0.1:3210", "home"]
+        assert commands[0][-3:] == ["-L", "127.0.0.1:3210:10.88.0.1:3210", "workspace"]
     finally:
         transport.close()
 
@@ -405,7 +707,7 @@ def test_tcp_forward_replaces_conflicting_local_listener(
     try:
         transport.forward_tcp(
             "home",
-            "home",
+            "workspace-home",
             port=3210,
             remote_host="10.88.0.1",
             local_port=3210,
@@ -420,7 +722,7 @@ def test_tcp_forward_replaces_conflicting_local_listener(
 
         transport.forward_tcp(
             "other",
-            "other",
+            "workspace-other",
             port=3210,
             remote_host="192.0.2.2",
             local_port=3210,
@@ -432,7 +734,7 @@ def test_tcp_forward_replaces_conflicting_local_listener(
         assert processes[0].terminated is True
         assert processes[1].terminated is False
         assert not first_control.exists()
-        assert commands[1][-3:] == ["-L", "127.0.0.1:3210:192.0.2.2:3210", "other"]
+        assert commands[1][-3:] == ["-L", "127.0.0.1:3210:192.0.2.2:3210", "workspace-other"]
     finally:
         transport.close()
 
@@ -450,7 +752,7 @@ def test_tcp_forward_brackets_remote_ipv6_address(
     try:
         local_port = transport.forward_tcp(
             "home",
-            "home",
+            "workspace",
             port=8080,
             remote_host="fd00::1",
             options=[],
@@ -460,7 +762,7 @@ def test_tcp_forward_brackets_remote_ipv6_address(
         assert commands[0][-3:] == [
             "-L",
             f"127.0.0.1:{local_port}:[fd00::1]:8080",
-            "home",
+            "workspace",
         ]
     finally:
         transport.close()
@@ -474,14 +776,14 @@ def test_tcp_forward_start_failure_is_not_cached(
     def fail(command: list[str], **kwargs: object) -> FakeProcess:
         process = _master_factory(processes)(command, **kwargs)
         process.return_code = 255
-        process.stderr = io.BytesIO(b"bind: Address already in use")  # type: ignore[assignment]
+        process.stderr = io.BytesIO(b"Permission denied (publickey).")  # type: ignore[assignment]
         return process
 
     monkeypatch.setattr(transport_module.subprocess, "Popen", fail)
     transport = PodmanTransport({"home"}, runtime_parent=tmp_path)
     try:
         for _ in range(2):
-            with pytest.raises(TransportError, match="Address already in use"):
+            with pytest.raises(TransportError, match="Permission denied"):
                 transport.forward_tcp("home", "workspace", port=8005, options=[], connection_id="c")
         assert len(processes) == 2
         assert not list(transport.runtime_dir.glob("tcp-*.sock"))

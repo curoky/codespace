@@ -9,7 +9,13 @@ from podman.domain.containers import Container
 from pydantic import ValidationError
 
 from codespace.runtime import container
-from codespace.runtime.container import ContainerSpec, PortSpec, SecretSpec, VolumeSpec
+from codespace.runtime.container import (
+    ContainerSpec,
+    PortSpec,
+    PublishedPort,
+    SecretSpec,
+    VolumeSpec,
+)
 
 
 def test_find_container_checks_ownership_in_one_inspect() -> None:
@@ -136,7 +142,7 @@ def test_podman_mapping_separates_mounts_and_preserves_explicit_ports() -> None:
 
 
 @pytest.mark.parametrize("host_ip", ["127.0.0.1", "fd00::1"])
-def test_published_tcp_endpoint_reads_configured_binding(host_ip: str) -> None:
+def test_publication_reads_actual_binding(host_ip: str) -> None:
     running = Container(
         attrs={
             "NetworkSettings": {
@@ -147,8 +153,9 @@ def test_published_tcp_endpoint_reads_configured_binding(host_ip: str) -> None:
         }
     )
 
-    assert container.published_tcp_endpoint(running, 8008) == (host_ip, 42345)
-    assert container.published_tcp_endpoint(running, 8080) is None
+    assert container.published_ports(running) == [
+        PublishedPort(target=8008, published=42345, host_ip=host_ip)
+    ]
 
 
 def test_missing_secret_fails_before_container_creation() -> None:

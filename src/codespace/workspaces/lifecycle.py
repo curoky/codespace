@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
-from ipaddress import ip_address
 from typing import cast
 
 from podman import PodmanClient
@@ -13,7 +12,7 @@ from podman.domain.containers import Container
 from pydantic import SecretStr
 
 from codespace.resources import ResourceConflict
-from codespace.runtime import container, host
+from codespace.runtime import container
 from codespace.runtime.container import ContainerSpec, PortSpec
 from codespace.runtime.transport import PodmanTransport
 from codespace.workspaces import (
@@ -50,30 +49,15 @@ class PaseoConnection:
 def _app_endpoint(
     actual: Workspace, transport: PodmanTransport, target: int, application: str
 ) -> tuple[str, int]:
-    environment = host.read_environment(
-        transport.ssh_route(actual.host), ["MY_HOST_IP", "MY_HOST_IPV6"], required=False
-    )
-    ipv4 = environment.get("MY_HOST_IP", "").strip()
-    value = ipv4 or environment.get("MY_HOST_IPV6", "").strip()
-    if not value:
-        raise ResourceConflict(f"host {actual.host!r} exports neither MY_HOST_IP nor MY_HOST_IPV6")
-    address = ip_address(value)
-    if address.version != (4 if ipv4 else 6) or address.is_loopback or address.is_unspecified:
-        raise ResourceConflict(
-            "MY_HOST_IP must be a reachable IPv4 address; MY_HOST_IPV6 an IPv6 address"
-        )
     bindings = [
-        port
-        for port in actual.published_ports
-        if port.target == target
-        and port.protocol == "tcp"
-        and port.host_ip in {str(address), "0.0.0.0" if ipv4 else "::"}  # noqa: S104 - match Podman metadata
+        port for port in actual.published_ports if port.target == target and port.protocol == "tcp"
     ]
     if len(bindings) != 1:
-        raise ResourceConflict(
-            f"{application} requires one publication of port {target} reachable at {address}"
-        )
-    return str(address), bindings[0].published
+        raise ResourceConflict(f"{application} requires one TCP publication of port {target}")
+    port = transport.forward_published_port(
+        actual.host, bindings[0], connection_id=actual.container_id
+    )
+    return "127.0.0.1", port
 
 
 def pair_t3code(actual: Workspace, transport: PodmanTransport, running: Container) -> T3Pairing:
