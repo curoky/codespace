@@ -54,25 +54,30 @@
   "sideThreadOpenTarget": "panel",
   "proactivePanelsEnabled": false,
   "showSkillsInSlashMenu": true,
-  "boringSidebarEnabled": false,
-  "boringSidebarMultilineRows": false,
+  "boringSidebarEnabled": true,
+  "boringSidebarMultilineRows": true,
   "toolCallVisibility": "showAll",
   "screenReaderAnnouncements": "status",
   "screenReaderWindowTitle": false,
   "threadDetailsUsageEnabled": false,
   "threadDetailsItems": {},
-  "sidebarWorkingShelfEnabled": true,
-  "sidebarProjectGroupingMode": "repository",
+  "sidebarWorkingShelfEnabled": false,
+  "sidebarProjectGroupingMode": "separate",
   "sidebarProjectGroupingOverrides": {
     "68908552-ccec-42c1-8574-51e2d86773eb:/workspace/codespace": "separate"
   },
-  "sidebarProjectSortOrder": "updated_at",
+  "sidebarProjectSortOrder": "created_at",
   "sidebarThreadSortOrder": "updated_at",
   "timestampFormat": "locale",
   "voiceMicrophone": "",
   "voiceMicrophones": [
     {
       "kind": "default"
+    },
+    {
+      "kind": "device",
+      "deviceId": "a8e9b9820f544e803f099c7d764af491105b0455e506c90f2185127a7d9fb45d",
+      "label": "MacBook Pro Microphone (Built-in)"
     },
     {
       "kind": "device",
