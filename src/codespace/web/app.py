@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, cast
 
-from anyio import create_task_group
+from anyio import create_task_group, sleep
 from anyio.abc import TaskGroup
 from fastapi import APIRouter, BackgroundTasks, FastAPI, Query, Request
 from fastapi import Path as ApiPath
@@ -66,6 +66,15 @@ def _refresh_inventory(app: FastAPI) -> None:
     if control.request_inventory():
         tasks = cast("TaskGroup", app.state.inventory_tasks)
         tasks.start_soon(run_in_threadpool, control.refresh_inventory)
+
+
+async def _monitor_connections(app: FastAPI) -> None:
+    control = cast("ControlPlane", app.state.control)
+    tasks = cast("TaskGroup", app.state.inventory_tasks)
+    while True:
+        await sleep(5)
+        if await run_in_threadpool(control.request_connection_inventory):
+            tasks.start_soon(run_in_threadpool, control.refresh_inventory)
 
 
 @router.post("/api/dashboard/refresh", status_code=202)
@@ -311,6 +320,7 @@ def create_app(
                 # Remote discovery must not gate local HTTP readiness.
                 _app.state.inventory_tasks = tasks
                 _refresh_inventory(_app)
+                tasks.start_soon(_monitor_connections, _app)
                 try:
                     yield
                 finally:

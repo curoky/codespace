@@ -14,7 +14,9 @@ single-process/single-worker，operation 不持久恢复或跨 worker 协调。
 - identity 统一从 Resource 派生，变化联动 names/labels/inventory/operation/API。写入先
   占用 operation；后台请求先同步 queue/校验再注册，删除错误仍向 HTTP 抛出，失败记录可查询。
 - inventory 快照由控制面拥有，Web 只投影；读取 dashboard 不做远端查询，启动与显式刷新
-  在后台执行，生命周期操作结束（含失败）也请求刷新；同类请求合并为单个 worker 与至多一轮后续扫描。
+  在后台执行，生命周期操作结束（含失败）也请求刷新；后台只检查本机已建立的 SSH
+  进程，断线后请求刷新，不定时扫描健康 Host。同类请求合并为单个 worker 与至多一轮后续扫描；
+  断线检测不在忙碌 worker 后持续排队，恢复失败按检测周期继续尝试。
   按 Host 逐步发布 metadata，再补齐 image checks/转发；未完成的 Host 显式 loading，
   查询失败不伪装成空 inventory 或保留旧成功。
   image freshness 只比较 Host 本地 image，不查 registry 或另加 Web cache。Podman DNS 是
@@ -38,6 +40,9 @@ single-process/single-worker，operation 不持久恢复或跨 worker 协调。
   单个失败不隐藏 Host inventory。UDP 只显示 publication，不转发。
   转发以 container ID 归属，remove/replacement 和成功 inventory 清理不再运行的连接；
   inventory 与替换临界区互斥，inventory 失败不清理已有连接；关闭控制面释放全部转发。
+  同一控制面进程内，同一 container ID、远端 endpoint 与 SSH options 重连保留本地端口；
+  重连失败保留端口 reservation，占用冲突直接报错，不静默换端口。Host master 更换时
+  一并停止其旧 Workspace proxy，再按 inventory 重建；端口不跨控制面重启持久化。
 - T3 配对与 Paseo Connection URI 均使用控制面返回的 127.0.0.1 与本地 tunnel 端口，
   不读取 Host IP；使用期间须保持控制面运行，重启控制面或重建容器后须重新获取连接地址。
   T3 点击配对后由 Workspace Agent 调用原生 CLI 签发短期凭据，WebUI 组装 app link 配对已有 server；

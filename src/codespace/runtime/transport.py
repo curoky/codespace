@@ -149,6 +149,21 @@ class PodmanTransport:
         """Return the SSH route paired with one live Podman connection."""
         return self._master(host).route
 
+    def has_disconnected_connections(self) -> bool:
+        """Check established SSH processes locally, without opening connections."""
+        for host, lock in self._locks.items():
+            with lock:
+                master = self._masters.get(host)
+                if master is not None and not master.is_running():
+                    return True
+                if any(
+                    key[0] == host
+                    and (forward.process.poll() is not None or not forward.control_path.exists())
+                    for key, forward in list(self._tcp_forwards.items())
+                ):
+                    return True
+        return False
+
     def forward_socket(self, host: str, remote_socket: str) -> Path:
         """Return a local Unix socket forwarded to one absolute host socket."""
         if not remote_socket.startswith("/"):
@@ -186,16 +201,22 @@ class PodmanTransport:
             key = (host, destination, remote_host, port)
             existing = self._tcp_forwards.get(key)
             if existing is not None:
+                same_owner = (
+                    existing.options == tuple(options) and existing.connection_id == connection_id
+                )
+                if local_port is None and same_owner:
+                    local_port = existing.local_port
                 if (
                     existing.process.poll() is None
                     and existing.control_path.exists()
                     and (local_port is None or existing.local_port == local_port)
-                    and existing.options == tuple(options)
-                    and existing.connection_id == connection_id
+                    and same_owner
                 ):
                     return existing.local_port
                 self._close_forward(destination, existing)
-                del self._tcp_forwards[key]
+                # Keep the port reservation through failed reconnect attempts.
+                if not same_owner:
+                    del self._tcp_forwards[key]
 
             master = self._live_master(host) if destination == host and not options else None
             digest = hashlib.sha256(
@@ -208,7 +229,7 @@ class PodmanTransport:
                 candidates = [local_port] if local_port is not None else list(range(40000, 40100))
                 if local_port is not None:
                     for competing_key, competing in list(self._tcp_forwards.items()):
-                        if competing.local_port != local_port:
+                        if competing_key == key or competing.local_port != local_port:
                             continue
                         self._close_forward(competing_key[1], competing)
                         del self._tcp_forwards[competing_key]
@@ -347,6 +368,12 @@ class PodmanTransport:
             master.client.close()  # type: ignore[no-untyped-call]
             self._stop(master.process)
             master.podman_socket_path.unlink(missing_ok=True)
+            # Workspace proxies belong to the old SSH session even if they have
+            # not exited yet. Preserve their port reservations, not the processes.
+            for key, forward in list(self._tcp_forwards.items()):
+                if key[0] == host and forward.forward is None:
+                    self._stop(forward.process)
+                    forward.control_path.unlink(missing_ok=True)
         # Hosts may share a GSSAPI ProxyJump whose credential cache cannot authenticate
         # concurrent SSH processes reliably. Only serialize the initial handshakes.
         with self._master_start_lock:
@@ -400,12 +427,16 @@ class PodmanTransport:
             forward,
             destination,
         ]
-        process = subprocess.Popen(  # noqa: S603
-            command,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-        )
+        # An unread PIPE can fill and freeze the master, including all its forwards.
+        # Keep diagnostics in the private runtime directory without a reader thread.
+        with control_path.with_suffix(".stderr").open("wb") as stderr:
+            Path(stderr.name).chmod(0o600)
+            process = subprocess.Popen(  # noqa: S603
+                command,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=stderr,
+            )
         try:
             self._await_control_socket(process, control_path, destination)
         except BaseException:
@@ -423,8 +454,7 @@ class PodmanTransport:
         deadline = time.monotonic() + _START_TIMEOUT
         while time.monotonic() < deadline:
             if process.poll() is not None:
-                stderr = process.stderr.read() if process.stderr is not None else b""
-                message = stderr.decode("utf-8", "replace").strip()
+                message = self._tunnel_stderr(control_path)
                 if any(
                     line.startswith("bind [127.0.0.1]:")
                     and line.endswith(": Address already in use")
@@ -438,13 +468,19 @@ class PodmanTransport:
                 return
             time.sleep(_START_INTERVAL)
         self._stop(process)
-        stderr = process.stderr.read() if process.stderr is not None else b""
-        message = stderr.decode("utf-8", "replace").strip()
+        message = self._tunnel_stderr(control_path)
         detail = f": {message}" if message else ""
         raise TransportError(
             f"SSH master for {destination!r} did not create control socket "
             f"within {_START_TIMEOUT:g} seconds{detail}"
         )
+
+    @staticmethod
+    def _tunnel_stderr(control_path: Path) -> str:
+        with control_path.with_suffix(".stderr").open("rb") as stderr:
+            stderr.seek(0, 2)
+            stderr.seek(max(0, stderr.tell() - 65536))
+            return stderr.read().decode("utf-8", "replace").strip()
 
     def _control_forward(
         self,
