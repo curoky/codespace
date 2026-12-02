@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 
 import pytest
+from anyio import sleep
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
@@ -14,6 +15,7 @@ from codespace.config import Config
 from codespace.control import ControlPlane, HostPending, InventorySnapshot
 from codespace.operations import OperationStore
 from codespace.resources import Resource, ResourceConflict, ResourceNotFound
+from codespace.web import app as app_module
 from codespace.web.app import create_app
 from codespace.workspaces import RepoGitState
 from codespace.workspaces.lifecycle import PaseoConnection, T3Pairing
@@ -48,6 +50,9 @@ class FakeControl:
             return False
         self.refreshing = True
         return True
+
+    def request_connection_inventory(self) -> bool:
+        return False
 
     def refresh_inventory(self) -> None:
         self.inventoried = True
@@ -112,6 +117,49 @@ def test_operation_completion_requests_inventory_even_on_failure(
         )
 
     assert events == ["refresh", "deploy", "refresh"]
+
+
+def test_app_lifespan_closes_control(config: Config) -> None:
+    control = FakeControl(config)
+
+    with TestClient(create_app(config, control=control)):  # type: ignore[arg-type]
+        assert control.closed is False
+
+    assert control.closed is True
+
+
+def test_background_connection_monitor_refreshes_without_http_requests(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    initial_scan = Event()
+    disconnected = Event()
+    recovered = Event()
+
+    async def fast_poll(_delay: float) -> None:
+        await sleep(0.01)
+
+    class ReconnectingControl(FakeControl):
+        def request_connection_inventory(self) -> bool:
+            assert not self.closed
+            if not disconnected.is_set() or self.refreshing:
+                return False
+            disconnected.clear()
+            return self.request_inventory()
+
+        def refresh_inventory(self) -> None:
+            super().refresh_inventory()
+            if initial_scan.is_set():
+                recovered.set()
+            else:
+                initial_scan.set()
+
+    monkeypatch.setattr(app_module, "sleep", fast_poll)
+    control = ReconnectingControl(config)
+    with TestClient(create_app(config, control=control)):  # type: ignore[arg-type]
+        assert initial_scan.wait(2)
+        disconnected.set()
+        assert recovered.wait(2)
+    assert control.closed
 
 
 def test_app_serves_during_inventory_and_waits_before_close(config: Config) -> None:

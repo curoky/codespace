@@ -21,6 +21,10 @@ class FakeTransport:
     def __init__(self) -> None:
         self.retained: dict[str, list[str]] = {}
         self.forwarded: list[tuple[str, str, dict[str, object]]] = []
+        self.disconnected = False
+
+    def has_disconnected_connections(self) -> bool:
+        return self.disconnected
 
     def retain_tcp(self, host: str, connection_ids: list[str]) -> None:
         self.retained[host] = connection_ids
@@ -45,6 +49,32 @@ def collect_inventory(
     assert control.request_inventory()
     control.refresh_inventory()
     return control.inventory().hosts
+
+
+@pytest.mark.parametrize("disconnected", [False, True])
+def test_connection_detection_only_requests_one_idle_inventory_scan(
+    config: Config, monkeypatch: pytest.MonkeyPatch, disconnected: bool
+) -> None:
+    transport = FakeTransport()
+    transport.disconnected = disconnected
+    control = ControlPlane(config, transport=transport)  # type: ignore[arg-type]
+    reads: Counter[str] = Counter()
+
+    def read(host: str) -> HostInventory:
+        reads[host] += 1
+        return HostInventory(host, [], [])
+
+    monkeypatch.setattr(control, "_host_inventory", read)
+    assert control.request_connection_inventory() is disconnected
+    if disconnected:
+        for _ in range(5):
+            assert not control.request_connection_inventory()
+        control.refresh_inventory()
+        assert reads == dict.fromkeys(config.hosts, 1)
+    else:
+        assert reads == {}
+    control.stop_inventory()
+    assert not control.request_connection_inventory()
 
 
 @pytest.mark.parametrize("stopping", [False, True])

@@ -170,6 +170,12 @@ class ControlPlane:
             self._inventory_refreshing = True
             return True
 
+    def request_connection_inventory(self) -> bool:
+        """Reconcile disconnected tunnels without queuing scans behind a busy worker."""
+        if self.inventory().refreshing or not self.transport.has_disconnected_connections():
+            return False
+        return self.request_inventory()
+
     def stop_inventory(self) -> None:
         with self._inventory_lock:
             self._inventory_stopping = True

@@ -454,17 +454,115 @@ def test_published_listener_replacement_and_dead_master_recovery(
     monkeypatch.setattr(transport, "_control_forward", control)
     publication = PublishedPort(target=8040, published=43040, host_ip="127.0.0.1")
     try:
+        assert not transport.has_disconnected_connections()
         transport.forward_published_port("home", publication, connection_id="old")
-        transport.forward_published_port("home", publication, connection_id="new")
+        expected_port = transport.forward_published_port("home", publication, connection_id="new")
+        assert not transport.has_disconnected_connections()
         assert len(cancelled) == 1
         assert len(processes) == 1
         assert not processes[0].terminated
         processes[0].return_code = 255
+        assert transport.has_disconnected_connections()
         port = transport.forward_published_port("home", publication, connection_id="new")
+        assert port == expected_port
+        assert not transport.has_disconnected_connections()
         assert len(processes) == 2
         # A dead master's listener must not be cancelled on the replacement socket.
         assert len(cancelled) == 1
         assert transport.forward_published_port("home", publication, connection_id="new") == port
+    finally:
+        transport.close()
+
+
+@pytest.mark.parametrize("failure", ["startup", "forward", "collision"])
+def test_reconnect_keeps_port_reservation_across_failures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    processes: list[FakeProcess] = []
+    factory = _master_factory(processes)
+    failing = False
+    forwards: list[str] = []
+
+    def start(command: list[str], **kwargs: object) -> FakeProcess:
+        process = factory(command, **kwargs)
+        if failing and failure == "startup":
+            process.return_code = 255
+            cast(BinaryIO, kwargs["stderr"]).write(b"Connection refused")
+        return process
+
+    def control(_route: SSHRoute, _action: str, forward: str) -> None:
+        forwards.append(forward)
+        if failing and failure != "startup":
+            raise TransportError("forward failed")
+
+    monkeypatch.setattr(transport_module.subprocess, "Popen", start)
+    transport = PodmanTransport({"home"}, runtime_parent=tmp_path)
+    monkeypatch.setattr(transport, "_control_forward", control)
+    publication = PublishedPort(target=8040, published=43040, host_ip="127.0.0.1")
+    try:
+        port = transport.forward_published_port("home", publication, connection_id="container")
+        processes[0].return_code = 255
+        failing = True
+        if failure == "collision":
+            monkeypatch.setattr(transport, "_port_available", lambda candidate: candidate != port)
+        for _ in range(2):
+            with pytest.raises(TransportError):
+                transport.forward_published_port("home", publication, connection_id="container")
+            assert transport.has_disconnected_connections()
+            assert [entry.local_port for entry in transport._tcp_forwards.values()] == [port]
+        failing = False
+        assert (
+            transport.forward_published_port("home", publication, connection_id="container") == port
+        )
+        assert not transport.has_disconnected_connections()
+        assert all(item == f"127.0.0.1:{port}:127.0.0.1:43040" for item in forwards)
+    finally:
+        transport.close()
+
+
+def test_master_recovery_replaces_only_its_workspace_proxies_and_keeps_ports(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    processes: list[FakeProcess] = []
+    monkeypatch.setattr(transport_module.subprocess, "Popen", _master_factory(processes))
+    transport = PodmanTransport({"home", "other"}, runtime_parent=tmp_path)
+    try:
+        transport.client("home")
+        transport.client("other")
+        home_port = transport.forward_tcp(
+            "home", "workspace-home", port=8005, options=[], connection_id="home-container"
+        )
+        other_port = transport.forward_tcp(
+            "other", "workspace-other", port=8005, options=[], connection_id="other-container"
+        )
+        processes[0].return_code = 255
+        assert transport.has_disconnected_connections()
+        transport.client("home")
+        assert processes[2].terminated
+        assert not processes[1].terminated
+        assert not processes[3].terminated
+        assert (
+            transport.forward_tcp(
+                "home", "workspace-home", port=8005, options=[], connection_id="home-container"
+            )
+            == home_port
+        )
+        assert not transport.has_disconnected_connections()
+        processes[-1].return_code = 255
+        assert transport.has_disconnected_connections()
+        assert (
+            transport.forward_tcp(
+                "home", "workspace-home", port=8005, options=[], connection_id="home-container"
+            )
+            == home_port
+        )
+        assert (
+            transport.forward_tcp(
+                "other", "workspace-other", port=8005, options=[], connection_id="other-container"
+            )
+            == other_port
+        )
+        assert not processes[3].terminated
     finally:
         transport.close()
 
