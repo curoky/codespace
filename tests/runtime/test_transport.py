@@ -5,15 +5,19 @@
 from __future__ import annotations
 
 import errno
+import hashlib
 import io
 import os
 import subprocess
+import sys
+import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
+from typing import BinaryIO, cast
 
 import pytest
 
@@ -27,7 +31,6 @@ class FakeProcess:
         self.return_code: int | None = None
         self.terminated = False
         self.killed = False
-        self.stderr = None
 
     def poll(self) -> int | None:
         return self.return_code
@@ -109,6 +112,51 @@ def test_transport_default_socket_paths_fit_macos_limit(
         assert host not in control_path
         assert host not in podman_socket_path
     finally:
+        transport.close()
+
+
+def test_tunnel_diagnostics_do_not_block_startup_or_running_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    popen = subprocess.Popen
+    control_path = tmp_path / "control.sock"
+    completed_path = tmp_path / "completed"
+
+    def start(_command: list[str], **kwargs: object) -> subprocess.Popen[bytes]:
+        return popen(
+            [
+                sys.executable,
+                "-c",
+                "import os, pathlib, sys, time; "
+                "os.write(2, b'x' * 2097152); "
+                "pathlib.Path(sys.argv[1]).touch(); "
+                "os.write(2, b'y' * 2097152); "
+                "pathlib.Path(sys.argv[2]).touch(); "
+                "time.sleep(30)",
+                str(control_path),
+                str(completed_path),
+            ],
+            **kwargs,  # type: ignore[arg-type]
+        )
+
+    monkeypatch.setattr(transport_module.subprocess, "Popen", start)
+    monkeypatch.setattr(transport_module, "_START_TIMEOUT", 5)
+    transport = PodmanTransport({"home"}, runtime_parent=tmp_path)
+    process = None
+    try:
+        process = transport._start_tunnel(control_path, "home", "unused", [])
+        deadline = time.monotonic() + 5
+        while not completed_path.exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert completed_path.exists()
+        assert process.poll() is None
+        stderr_path = control_path.with_suffix(".stderr")
+        assert stderr_path.stat().st_size == 4194304
+        assert stat.S_IMODE(stderr_path.stat().st_mode) == 0o600
+        assert transport._tunnel_stderr(control_path) == "y" * 65536
+    finally:
+        if process is not None:
+            transport._stop(process)
         transport.close()
 
 
@@ -580,10 +628,10 @@ def test_tcp_forward_only_retries_local_bind_conflicts(
         process = factory(command, **kwargs)
         if len(processes) == 1:
             process.return_code = 255
-            process.stderr = io.BytesIO(
+            cast(BinaryIO, kwargs["stderr"]).write(
                 b"bind [127.0.0.1]:40000: Address already in use\n"
                 b"Could not request local forwarding."
-            )  # type: ignore[assignment]
+            )
         return process
 
     monkeypatch.setattr(transport_module.subprocess, "Popen", start)
@@ -665,7 +713,7 @@ def test_tcp_forward_start_failure_is_not_cached(
     def fail(command: list[str], **kwargs: object) -> FakeProcess:
         process = _master_factory(processes)(command, **kwargs)
         process.return_code = 255
-        process.stderr = io.BytesIO(b"Permission denied (publickey).")  # type: ignore[assignment]
+        cast(BinaryIO, kwargs["stderr"]).write(b"Permission denied (publickey).")
         return process
 
     monkeypatch.setattr(transport_module.subprocess, "Popen", fail)
@@ -684,9 +732,13 @@ def test_tcp_forward_timeout_terminates_process(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     process = FakeProcess()
-    process.stderr = io.BytesIO(b"authentication timed out")  # type: ignore[assignment]
+
+    def start(*_args: object, **kwargs: object) -> FakeProcess:
+        cast(BinaryIO, kwargs["stderr"]).write(b"authentication timed out")
+        return process
+
     monkeypatch.setattr(transport_module, "_START_TIMEOUT", 0)
-    monkeypatch.setattr(transport_module.subprocess, "Popen", lambda *_args, **_kwargs: process)
+    monkeypatch.setattr(transport_module.subprocess, "Popen", start)
     transport = PodmanTransport({"home"}, runtime_parent=tmp_path)
     try:
         with pytest.raises(

@@ -400,12 +400,16 @@ class PodmanTransport:
             forward,
             destination,
         ]
-        process = subprocess.Popen(  # noqa: S603
-            command,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-        )
+        # An unread PIPE can fill and freeze the master, including all its forwards.
+        # Keep diagnostics in the private runtime directory without a reader thread.
+        with control_path.with_suffix(".stderr").open("wb") as stderr:
+            Path(stderr.name).chmod(0o600)
+            process = subprocess.Popen(  # noqa: S603
+                command,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=stderr,
+            )
         try:
             self._await_control_socket(process, control_path, destination)
         except BaseException:
@@ -423,8 +427,7 @@ class PodmanTransport:
         deadline = time.monotonic() + _START_TIMEOUT
         while time.monotonic() < deadline:
             if process.poll() is not None:
-                stderr = process.stderr.read() if process.stderr is not None else b""
-                message = stderr.decode("utf-8", "replace").strip()
+                message = self._tunnel_stderr(control_path)
                 if any(
                     line.startswith("bind [127.0.0.1]:")
                     and line.endswith(": Address already in use")
@@ -438,13 +441,19 @@ class PodmanTransport:
                 return
             time.sleep(_START_INTERVAL)
         self._stop(process)
-        stderr = process.stderr.read() if process.stderr is not None else b""
-        message = stderr.decode("utf-8", "replace").strip()
+        message = self._tunnel_stderr(control_path)
         detail = f": {message}" if message else ""
         raise TransportError(
             f"SSH master for {destination!r} did not create control socket "
             f"within {_START_TIMEOUT:g} seconds{detail}"
         )
+
+    @staticmethod
+    def _tunnel_stderr(control_path: Path) -> str:
+        with control_path.with_suffix(".stderr").open("rb") as stderr:
+            stderr.seek(0, 2)
+            stderr.seek(max(0, stderr.tell() - 65536))
+            return stderr.read().decode("utf-8", "replace").strip()
 
     def _control_forward(
         self,
