@@ -25,20 +25,6 @@
       }
     ]
   },
-  "projectSettingsOverrides": {
-    "fe48a41b-6d94-4a39-a2db-249fd4fe32fd": {
-      "defaultModelSelection": {
-        "instanceId": "codex",
-        "model": "gpt-6.1-sol",
-        "options": [
-          {
-            "id": "reasoningEffort",
-            "value": "high"
-          }
-        ]
-      }
-    }
-  },
   "projectSettingsFolded": true,
   "idleCompaction": "onReturn",
   "defaultThreadEnvMode": "local",

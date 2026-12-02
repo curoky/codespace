@@ -7,7 +7,8 @@ description: 安装、升级、修复或检查本项目 macOS 工具、Home 配�
 
 先读 [macOS 约定](../../../platform/macos/AGENTS.md)。配置变化同时使用
 [maintain-tool-config](../maintain-tool-config/SKILL.md)。版本、软件归属、布局和依赖直接
-读 manifests 与 [maintenance](../../../platform/macos/maintenance/)，不另存清单。
+读 manifests、[maintenance](../../../platform/macos/maintenance/) 与 App 自有 Taskfile，
+不另存清单。
 
 ## 执行
 
@@ -15,20 +16,31 @@ description: 安装、升级、修复或检查本项目 macOS 工具、Home 配�
 2. 默认按 actual state 选择目标操作及缺失依赖。声明先改后应用，不为配置修改执行全量
    维护；已声明 Homebrew 单项可定向 `brew install/upgrade`，完整收敛才运行会清理未声明
    软件的 `homebrew.sh`。
-3. 其余安装使用所属 maintenance 操作，不用全局 npm/pnpm 或手工复制替代。脚本不互相
-   调用，执行前核对依赖与覆盖/清理范围；runtime binding 变化须重装相应 CLI。
+3. 其余安装使用所属 maintenance 操作或 App 自有 Taskfile，不用全局 npm/pnpm 或手工
+   复制替代。脚本不互相调用，执行前核对依赖与覆盖/清理范围；runtime binding 变化须
+   重装相应 CLI。
 4. 失败立即停止，修复后从失败操作继续。默认用 Apple compiler；LLVM 仅按明确请求
    安装，缺少所需官方 artifact 时保留锁定版本，不更换来源。登录和可选服务单独处理。
 
-明确请求首次/全量安装或完整收敛时，依次运行 `platform/macos/maintenance/` 下的默认操作：
+明确请求首次/全量安装或完整收敛时，依次执行以下默认操作；Shell 脚本位于
+`platform/macos/maintenance/`：
 
 1. `homebrew.sh` → `binman.sh`
 2. `uv.sh` → `python-tools.sh`
 3. `node-runtime.sh` → `node-tools.sh`
 4. `go.sh` → `rust.sh` → `java-runtime.sh` → `java-tools.sh`
-5. `home-links.sh` → `default-apps.sh` → `atuin-daemon.sh`
+5. `home-links.sh` → `app-preferences.sh` → `default-apps.sh` → `atuin-daemon.sh`
+6. Screen Task 安装并启动：`task screen-task:install` → `task screen-task:enable`
 
 增量只补前置依赖，不重跑整条链；Atuin daemon/login 均先确认共享配置已装配。
+[Screen Task](../../../platform/macos/apps/screen-task/AGENTS.md) 的默认维护目标是
+executable 已安装且用户 LaunchAgent 已启动。executable 缺失或源码变化时先执行
+`task screen-task:install`，随后 `task screen-task:enable` 装配并启动；仅服务未运行或
+配置变化时直接执行 enable。enable 会校验 ownership，停止并等待旧监听进程后重载，
+最后确认新进程存在；未达到运行状态不算维护成功。
+目标命令不属于安装/启动前置依赖，缺失或执行失败只跳过本次事件；不识别命令文件
+类型或判断业务结果，不为验证执行业务命令或模拟系统事件。后续真实事件可能产生
+配置命令自身的外部副作用。
 全量不包含 LLVM、首次认证或可选 Atuin Server。
 
 ## 认证与验证
