@@ -3,4 +3,6 @@
 !/.gitignore
 !/config.toml
 !/AGENTS.md
-!/skills
+!/skills/
+# Codex installs bundled skills here at runtime.
+/skills/.system

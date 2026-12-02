@@ -112,8 +112,7 @@ link_home_path "$macos_home" ".warp/settings.toml"
 
 # T3 has no separate config-file selector; moving its data home would put secrets in the repo.
 # Codex app-server cannot select a CLI profile with -p; its dedicated home links local
-# LLMBox config and depends on the installed helper. Its skills link must target installed
-# ~/.codex/skills, not the checkout: Codex writes bundled .system skills into that directory.
+# LLMBox config and depends on the installed helper.
 # T3 settings, client settings and keybindings follow symlink targets.
 # Client settings intentionally persist device/onboarding state with UI preferences.
 link_home_path "$macos_home" ".t3/userdata/client-settings.json"
