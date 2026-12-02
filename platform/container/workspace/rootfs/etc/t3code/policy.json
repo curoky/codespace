@@ -20,18 +20,18 @@
         "model": "gpt-6.2-sol",
         "options": [{ "id": "reasoningEffort", "value": "high" }]
       },
-      "locked": false
+      "locked": true
     },
     "textGenerationModelSelection": {
       "value": {
         "instanceId": "codex",
         "model": "gpt-6.2-sol"
       },
-      "locked": false
+      "locked": true
     },
     "enableAgentBrowserAccess": {
       "value": false,
-      "locked": false
+      "locked": true
     },
     "worktreeCleanup": {
       "value": { "mode": "off" },
