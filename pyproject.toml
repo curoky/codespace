@@ -30,8 +30,8 @@ build-backend = "uv_build"
 dev = [
     "ruff>=0.17.6",
     "pytest>=8.3.0",
-    "pytest-cov>=6.0.0",
-    "mypy>=1.13.0",
+    # Compiled Python 3.15 wheels keep CI's cache-independent type checks fast.
+    "mypy>=2.4.1",
     "types-PyYAML>=6.0.12",
     "httpx2>=2.13.1",
     "workspace-doctor",
@@ -44,7 +44,7 @@ workspace-doctor = { path = "platform/container/workspace/rootfs/home/x/.codex/s
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
-addopts = "--import-mode=importlib --cov=codespace --cov-report=term-missing"
+addopts = "--import-mode=importlib"
 
 [tool.ruff]
 line-length = 100

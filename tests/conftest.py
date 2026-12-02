@@ -5,11 +5,12 @@ from __future__ import annotations
 import os
 import subprocess
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
-from codespace import control as control_module
-from codespace.config import Config
+if TYPE_CHECKING:
+    from codespace.config import Config
 
 
 @pytest.fixture(scope="session")
@@ -30,6 +31,9 @@ def workspace_agent_binary(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @pytest.fixture
 def config(monkeypatch: pytest.MonkeyPatch) -> Config:
+    from codespace import control as control_module
+    from codespace.config import Config
+
     monkeypatch.setattr(
         control_module, "load_tokens", lambda: {"github": "test-token", "gitlab": "test-token"}
     )

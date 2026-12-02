@@ -1,6 +1,6 @@
 # macOS standalone 软件声明，安装到当前用户 ~/.local。
 # GnuPG 的 locale/libiconv 缺陷可能错误编码非 ASCII 文件名；不隐藏 stderr。
-# 更新 GnuPG 后运行 task csecret:test，以真实加解密验证。
+# 更新 GnuPG 后用一次性非敏感数据验证真实 csecret 加解密。
 installs:
   - packages:
     - 7zz

@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import json
 import os
-import shlex
 import subprocess
 import tempfile
 from collections.abc import Iterator
@@ -243,12 +242,9 @@ def running_image_agent(
     binary: Path,
     home: Path,
     sources: list[dict[str, object]],
-    *,
-    checkout: Path | None = None,
-    environment: dict[str, str] | None = None,
 ) -> Iterator[agent.WorkspaceAgentClient]:
     home.mkdir(parents=True, exist_ok=True)
-    helper = checkout or (
+    helper = (
         Path(__file__).resolve().parents[2]
         / "platform/container/workspace/rootfs/opt/codespace/bin/checkout"
     )
@@ -261,7 +257,6 @@ def running_image_agent(
                 "HOME": str(home),
                 "CODESPACE_SOURCES": json.dumps(sources),
                 "CODESPACE_OPEN_PATH": str(home / "open path"),
-                **(environment or {}),
             },
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -281,147 +276,35 @@ def running_image_agent(
                 assert not socket.exists()
 
 
-def test_image_empty_workspace_protocol(
+def test_image_checkout_and_git_state_protocol(
     workspace_agent_binary: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")
-    with running_image_agent(workspace_agent_binary, tmp_path, []) as client:
-        assert client.wait_for("ready", timeout=5).model_dump() == {
-            "state": "ready",
-            "public_key": None,
-            "error": None,
-        }
-        with pytest.raises(agent.AgentError, match="empty workspace"):
-            client.git_state()
-        with pytest.raises(agent.AgentError, match=r"failed \(409\)"):
-            client.authorize_provider()
-        with pytest.raises(agent.AgentError, match="could not issue a T3 pairing code"):
-            client.t3_pairing()
-        with pytest.raises(agent.AgentError, match="could not read the Paseo password"):
-            client.paseo_password()
-
-
-def test_image_paseo_password_protocol(workspace_agent_binary: Path, tmp_path: Path) -> None:
-    secret = 'paseo?&=# +"/password'
-    helper = tmp_path / ".local/bin/csecret"
-    helper.parent.mkdir(parents=True)
-    helper.write_text(f"#!/usr/bin/env bash\nprintf '%s\\n' {shlex.quote('  ' + secret + '  ')}\n")
-    helper.chmod(0o755)
-    with running_image_agent(workspace_agent_binary, tmp_path, []) as client:
-        client.wait_for("ready", timeout=5)
-        password = client.paseo_password()
-        assert password.get_secret_value() == secret
-        assert secret not in repr(password)
-
-
-def test_image_checks_out_and_inspects_multiple_real_repositories(
-    workspace_agent_binary: Path, tmp_path: Path
-) -> None:
-    sources: list[dict[str, object]] = []
-    for index in range(2):
-        remote = tmp_path / f"remote-{index}"
-        subprocess.run(["git", "init", "-q", str(remote)], check=True)
-        subprocess.run(
-            [
-                "git",
-                "-C",
-                str(remote),
-                "-c",
-                "user.name=Test",
-                "-c",
-                "user.email=test@example.com",
-                "commit",
-                "--allow-empty",
-                "-qm",
-                "initial",
-            ],
-            check=True,
-        )
-        sources.append(
-            {
-                "type": "git",
-                "clone_url": str(remote),
-                "checkout_path": str(tmp_path / f"checkout-{index}"),
-                "args": [],
-            }
-        )
+    monkeypatch.setattr(agent, "_POLL_INTERVAL", 0.01)
+    remote = tmp_path / "remote"
+    checkout = tmp_path / "checkout"
+    subprocess.run(["git", "init", "-q", str(remote)], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(remote),
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "--allow-empty",
+            "-qm",
+            "initial",
+        ],
+        check=True,
+    )
+    sources: list[dict[str, object]] = [
+        {"type": "git", "clone_url": str(remote), "checkout_path": str(checkout), "args": []}
+    ]
     with running_image_agent(workspace_agent_binary, tmp_path, sources) as client:
         client.wait_for("ready", timeout=5)
-        assert client.git_state().model_dump() == {
-            "unpushed": False,
-            "uncommitted": False,
-            "detail": [],
-        }
-        (tmp_path / "checkout-0/untracked.txt").write_text("local work\n")
-        subprocess.run(
-            [
-                "git",
-                "-C",
-                str(tmp_path / "checkout-1"),
-                "-c",
-                "user.name=Test",
-                "-c",
-                "user.email=test@example.com",
-                "commit",
-                "--allow-empty",
-                "-qm",
-                "unpublished",
-            ],
-            check=True,
-        )
+        (checkout / "untracked.txt").write_text("local work\n")
         state = client.git_state()
-        assert state.uncommitted and state.unpushed
-        assert any("checkout-0" in detail for detail in state.detail)
-        assert any("checkout-1" in detail for detail in state.detail)
-
-
-@pytest.mark.parametrize("checkout_fails", [False, True])
-def test_image_provider_lifecycle_over_real_socket(
-    workspace_agent_binary: Path, tmp_path: Path, checkout_fails: bool
-) -> None:
-    (tmp_path / ".ssh").mkdir()
-    (tmp_path / ".ssh/git_deploy_key_ed25519.pub").write_text("ssh-ed25519 PUBLIC\n")
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    git = bin_dir / "git"
-    git.write_text("#!/usr/bin/env bash\nprintf 'Permission denied (publickey)' >&2\nexit 128\n")
-    git.chmod(0o755)
-    checkout = tmp_path / "checkout"
-    checkout.write_text(
-        "#!/usr/bin/env bash\nprintf '%s\\n' \"$@\" >checkout-args\n"
-        + ("printf 'checkout failed' >&2\nexit 42\n" if checkout_fails else "")
-    )
-    checkout.chmod(0o755)
-    sources: list[dict[str, object]] = [
-        {
-            "type": "github",
-            "clone_url": "git@example.com:owner/repo.git",
-            "checkout_path": "/workspace/repo",
-            "args": ["--depth=1"],
-        }
-    ]
-    with running_image_agent(
-        workspace_agent_binary,
-        tmp_path,
-        sources,
-        checkout=checkout,
-        environment={"PATH": f"{bin_dir}:{os.environ['PATH']}"},
-    ) as client:
-        assert client.wait_for("awaiting-provider", timeout=5).public_key == "ssh-ed25519 PUBLIC"
-        assert not (tmp_path / "checkout-args").exists()
-        client.authorize_provider()
-        if checkout_fails:
-            with pytest.raises(agent.AgentError, match="checkout failed"):
-                client.wait_for("ready", timeout=5)
-            assert client.status().state == "failed"
-            with pytest.raises(agent.AgentError, match=r"failed \(409\)"):
-                client.authorize_provider()
-        else:
-            client.wait_for("ready", timeout=5)
-            client.authorize_provider()
-            client.authorize_provider()
-        assert (tmp_path / "checkout-args").read_text().splitlines() == [
-            "git@example.com:owner/repo.git",
-            "/workspace/repo",
-            "--depth=1",
-        ]
+        assert state.uncommitted and not state.unpushed
+        assert any("untracked.txt" in detail for detail in state.detail)

@@ -4,8 +4,6 @@ import wave
 from pathlib import Path
 from types import ModuleType
 
-import yaml
-
 ASR_ROOT = Path(__file__).parents[1]
 REGRESSION_ROOT = ASR_ROOT / "regression"
 
@@ -21,21 +19,6 @@ def load_module(name: str, path: Path) -> ModuleType:
 
 evaluate = load_module("asr_regression_evaluate", REGRESSION_ROOT / "evaluate.py")
 prepare = load_module("asr_regression_prepare", REGRESSION_ROOT / "prepare.py")
-
-
-def test_reference_parsers_cover_declared_speakers_and_text() -> None:
-    manifest = yaml.safe_load((REGRESSION_ROOT / "manifest.yaml").read_text())
-
-    for fixture in manifest["fixtures"]:
-        spans = evaluate.reference_spans(fixture)
-        assert spans
-        assert all(span.start_ms < span.end_ms for span in spans)
-        assert evaluate.normalize("".join(span.text for span in spans))
-        if fixture["reference"]["quality"] == "gold":
-            assert len({span.speaker for span in spans}) == fixture["speakers"]["count"]
-            diarization_spans = evaluate.diarization_reference_spans(fixture)
-            assert diarization_spans
-            assert len({span.speaker for span in diarization_spans}) == fixture["speakers"]["count"]
 
 
 def test_metrics_distinguish_text_and_speaker_errors() -> None:

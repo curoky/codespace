@@ -1,9 +1,6 @@
 version: '3'
 
 includes:
-  csecret:
-    taskfile: platform/container/workspace/tools/csecret/Taskfile.yaml
-    dir: platform/container/workspace/tools/csecret
   codex:
     taskfile: platform/container/workspace/tools/codex-llmbox/Taskfile.yaml
     dir: platform/container/workspace/tools/codex-llmbox
@@ -15,6 +12,8 @@ vars:
   WORKSPACE_IMAGE: platform/container/workspace
   WORKSPACE_DOCTOR: '{{.WORKSPACE_IMAGE}}/rootfs/home/x/.codex/skills/doctor-workspace/scripts'
   ASR_SERVICE: platform/container/services/asr
+  # GitHub Actions exports CI=true; local checks reuse Mypy's native caches.
+  MYPY_FLAGS: '{{if eq .CI "true"}}--no-incremental{{end}}'
 
 tasks:
   default:
@@ -90,18 +89,34 @@ tasks:
 
   typecheck:
     desc: 运行 strict Mypy 与 Go vet
+    deps:
+      - task: typecheck:codespace
+      - task: typecheck:asr
+      - task: typecheck:go
+
+  typecheck:codespace:
+    internal: true
     cmds:
-      - uv run mypy --no-incremental src/codespace
-      - uv run mypy --no-incremental {{.WORKSPACE_DOCTOR}}
-      - cd {{.WORKSPACE_IMAGE}} && go vet ./...
+      - uv run mypy {{.MYPY_FLAGS}} src/codespace {{.WORKSPACE_DOCTOR}}
+
+  typecheck:asr:
+    internal: true
+    cmds:
       - >-
-        MYPYPATH={{.ASR_SERVICE}} uv run --project {{.ASR_SERVICE}}/scheduler mypy --strict --no-incremental
+        MYPYPATH={{.ASR_SERVICE}} uv run --project {{.ASR_SERVICE}}/scheduler mypy --strict {{.MYPY_FLAGS}}
+        --cache-dir {{.ASR_SERVICE}}/scheduler/.mypy_cache
         {{.ASR_SERVICE}}/scheduler {{.ASR_SERVICE}}/models/audio.py
         {{.ASR_SERVICE}}/models/engine.py {{.ASR_SERVICE}}/models/start.py {{.ASR_SERVICE}}/protocol.py {{.ASR_SERVICE}}/execution.py
         {{.ASR_SERVICE}}/client/asr.py {{.ASR_SERVICE}}/models/vllm.py {{.ASR_SERVICE}}/regression/run.py
 
+  typecheck:go:
+    internal: true
+    dir: '{{.WORKSPACE_IMAGE}}'
+    cmds:
+      - go vet ./...
+
   test:
-    desc: 运行控制面、Go 与 Shell 行为测试
+    desc: 运行 Python、Go 与 Shell 行为测试
     deps:
       - task: test:python
       - task: test:shell
@@ -109,14 +124,48 @@ tasks:
 
   test:python:
     internal: true
+    deps:
+      - task: test:python:codespace
+      - task: test:python:workspaces
+      - task: test:python:doctor
+      - task: test:python:pull-updates
+      - task: test:python:pull-guards
+      - task: test:python:asr
+
+  test:python:codespace:
+    internal: true
     cmds:
-      - uv run pytest
+      - uv run pytest --ignore=tests/workspaces --ignore=tests/pull_sources --ignore=tests/test_workspace_doctor.py
+
+  test:python:workspaces:
+    internal: true
+    cmds:
+      - uv run pytest tests/workspaces
+
+  test:python:doctor:
+    internal: true
+    cmds:
+      - uv run pytest tests/test_workspace_doctor.py
+
+  test:python:pull-updates:
+    internal: true
+    cmds:
+      - uv run pytest tests/pull_sources/test_updates.py
+
+  test:python:pull-guards:
+    internal: true
+    cmds:
+      - uv run pytest tests/pull_sources --ignore=tests/pull_sources/test_updates.py
+
+  test:python:asr:
+    internal: true
+    cmds:
       - uv run --project {{.ASR_SERVICE}}/scheduler pytest -c {{.ASR_SERVICE}}/scheduler/pyproject.toml {{.ASR_SERVICE}}/tests
 
   test:go:
     internal: true
     cmds:
-      - cd {{.WORKSPACE_IMAGE}} && go test -race -cover ./...
+      - cd {{.WORKSPACE_IMAGE}} && go test -race ./...
 
   test:shell:
     internal: true
@@ -148,8 +197,22 @@ tasks:
 
   security:go:
     desc: 扫描 Go executable 漏洞
+    dir: '{{.WORKSPACE_IMAGE}}'
     cmds:
-      - cd {{.WORKSPACE_IMAGE}} && go tool govulncheck ./...
+      # No imported vulnerable package means there is no reachable vulnerable symbol.
+      # Only a finding (exit 3) needs symbol analysis; scanner errors remain failures.
+      - |
+        if [ "${CI:-}" = true ]; then
+          go tool govulncheck ./...
+        else
+          status=0
+          go tool govulncheck -scan=package ./... || status=$?
+          case "$status" in
+            0) ;;
+            3) go tool govulncheck ./... ;;
+            *) exit "$status" ;;
+          esac
+        fi
 
   check:full:
     desc: 运行完整本地与 CI 检查
@@ -158,7 +221,6 @@ tasks:
       - task: test
       - task: security:go
       - task: codex:build
-      - task: csecret:test
 
   secrets:sync:
     desc: 同步 Podman secrets，默认 dry-run

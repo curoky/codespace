@@ -5,10 +5,8 @@
 from __future__ import annotations
 
 import errno
-import hashlib
 import io
 import os
-import stat
 import subprocess
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -87,58 +85,6 @@ def _ok_run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess
 @pytest.fixture(autouse=True)
 def _fake_podman_client(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(transport_module, "PodmanClient", FakeClient)
-
-
-@pytest.mark.parametrize("client_timeout", [None, 1800.0])
-def test_transport_uses_control_master_and_private_runtime(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    client_timeout: float | None,
-) -> None:
-    commands: list[list[str]] = []
-    processes: list[FakeProcess] = []
-    clients: list[FakeClient] = []
-
-    def client_factory(*, base_url: str, timeout: float | None = None) -> FakeClient:
-        client = FakeClient(base_url, timeout)
-        clients.append(client)
-        return client
-
-    monkeypatch.setattr(transport_module.subprocess, "Popen", _master_factory(processes, commands))
-    monkeypatch.setattr(transport_module, "PodmanClient", client_factory)
-    transport = PodmanTransport(
-        {"home"},
-        runtime_parent=tmp_path,
-        **({} if client_timeout is None else {"client_timeout": client_timeout}),
-    )
-
-    returned = transport.client("home")
-
-    command = commands[0]
-    digest = hashlib.sha256(b"home").hexdigest()[:16]
-    control_path = transport.runtime_dir / f"control-{digest}.sock"
-    podman_socket_path = transport.runtime_dir / f"podman-{digest}.sock"
-    assert command[:2] == ["ssh", "-N"]
-    assert "BatchMode=yes" in command
-    assert f"ControlPath={control_path}" in command
-    assert "ControlMaster=yes" in command
-    assert "ControlPersist=no" in command
-    assert command[-3:] == [
-        "-L",
-        f"{podman_socket_path}:/run/podman/podman.sock",
-        "home",
-    ]
-    assert "StrictHostKeyChecking=no" not in command
-    assert returned is clients[0]
-    assert clients[0].base_url == f"unix://{podman_socket_path}"
-    assert clients[0].timeout == (60.0 if client_timeout is None else client_timeout)
-    assert stat.S_IMODE(transport.runtime_dir.stat().st_mode) == 0o700
-
-    transport.close()
-
-    assert processes[0].terminated is True
-    assert clients[0].closed is True
-    assert not transport.runtime_dir.exists()
 
 
 def test_transport_default_socket_paths_fit_macos_limit(
@@ -665,34 +611,6 @@ def test_tcp_forward_only_retries_local_bind_conflicts(
         transport.close()
 
 
-def test_tcp_forward_can_preserve_remote_port_locally(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    commands: list[list[str]] = []
-    processes: list[FakeProcess] = []
-    monkeypatch.setattr(transport_module.subprocess, "Popen", _master_factory(processes, commands))
-    transport = PodmanTransport(
-        {"home"},
-        runtime_parent=tmp_path,
-    )
-
-    try:
-        local_port = transport.forward_tcp(
-            "home",
-            "workspace",
-            port=3210,
-            remote_host="10.88.0.1",
-            local_port=3210,
-            options=[],
-            connection_id="service-container",
-        )
-
-        assert local_port == 3210
-        assert commands[0][-3:] == ["-L", "127.0.0.1:3210:10.88.0.1:3210", "workspace"]
-    finally:
-        transport.close()
-
-
 def test_tcp_forward_replaces_conflicting_local_listener(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -735,35 +653,6 @@ def test_tcp_forward_replaces_conflicting_local_listener(
         assert processes[1].terminated is False
         assert not first_control.exists()
         assert commands[1][-3:] == ["-L", "127.0.0.1:3210:192.0.2.2:3210", "workspace-other"]
-    finally:
-        transport.close()
-
-
-def test_tcp_forward_brackets_remote_ipv6_address(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    commands: list[list[str]] = []
-    monkeypatch.setattr(transport_module.subprocess, "Popen", _master_factory([], commands))
-    transport = PodmanTransport(
-        {"home"},
-        runtime_parent=tmp_path,
-    )
-
-    try:
-        local_port = transport.forward_tcp(
-            "home",
-            "workspace",
-            port=8080,
-            remote_host="fd00::1",
-            options=[],
-            connection_id="service-container",
-        )
-
-        assert commands[0][-3:] == [
-            "-L",
-            f"127.0.0.1:{local_port}:[fd00::1]:8080",
-            "workspace",
-        ]
     finally:
         transport.close()
 

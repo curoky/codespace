@@ -15,5 +15,6 @@
 - executable 自包含，不依赖外部模板、Python 或运行期 compiler；launcher 正确引用路径，
   不修改 profile/runtime。
 
-[install_test.go](install_test.go) 验证冲突、binding 与搬迁；行为变化覆盖受影响的
+[payload_test.go](payload_test.go) 验证发布冲突不覆盖已有数据；binding 和搬迁用原生 pnpm
+与真实 payload 验证，不伪造安装器。行为变化覆盖受影响的
 Workspace/macOS 预装与运行期入口。image 验证使用最终 target，不能用中间 stage 替代。

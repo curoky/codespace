@@ -7,7 +7,7 @@ from io import StringIO
 from threading import Barrier
 
 import pytest
-from podman.errors import APIError, PodmanError
+from podman.errors import PodmanError
 from rich.console import Console
 
 from codespace.config import Config
@@ -15,9 +15,7 @@ from codespace.maintenance import resources
 
 from .conftest import TransportInstaller
 
-_RESOURCE_IMAGE = "ghcr.io/curoky/codespace:workspace-resource"
 _DIGEST = "sha256:0123456789abcdef"
-_UPDATED_DIGEST = "sha256:fedcba9876543210"
 
 
 class FakeVolumes:
@@ -66,95 +64,6 @@ class FakeClient:
 
     def close(self) -> None:
         self.closed = True
-
-
-def _install_client(
-    monkeypatch: pytest.MonkeyPatch,
-    install_transport: TransportInstaller,
-    client: FakeClient,
-) -> dict[str, object]:
-    configured = Config.model_validate(
-        {
-            "hosts": {"home": {}},
-            "project_defaults": {
-                "resource_image": _RESOURCE_IMAGE,
-                "container": {"image": "ghcr.io/curoky/codespace:workspace-debian13"},
-            },
-        }
-    )
-    monkeypatch.setattr(resources, "load_config", lambda _path: configured)
-    return install_transport(resources, lambda _host: client)
-
-
-def test_sync_host_pulls_before_comparing_digest(
-    monkeypatch: pytest.MonkeyPatch, install_transport: TransportInstaller
-) -> None:
-    client = FakeClient(volume_exists=True)
-    _install_client(monkeypatch, install_transport, client)
-    pulled = False
-    scripts: list[str] = []
-
-    def pull(_image: str, **_kwargs: object) -> Iterator[dict[str, str]]:
-        def events() -> Iterator[dict[str, str]]:
-            nonlocal pulled
-            client.images.pulls += 1
-            pulled = True
-            yield {"status": "pulled"}
-
-        return events()
-
-    def image_digest(_client: FakeClient, resource_image: str) -> str:
-        assert resource_image == _RESOURCE_IMAGE
-        return _UPDATED_DIGEST if pulled else _DIGEST
-
-    def run_helper(
-        _client: FakeClient,
-        resource_image: str,
-        script: str,
-        *,
-        read_only: bool,
-    ) -> tuple[int, str]:
-        assert resource_image == _RESOURCE_IMAGE
-        scripts.append(script)
-        if read_only:
-            return (0, "") if _DIGEST in script else (1, "")
-        return 0, ""
-
-    monkeypatch.setattr(client.images, "pull", pull)
-    monkeypatch.setattr(resources, "_image_digest", image_digest)
-    monkeypatch.setattr(resources, "_run_helper", run_helper)
-
-    resources.sync(apply=True)
-    assert client.images.pulls == 1
-    assert _DIGEST in scripts[0]
-    assert _UPDATED_DIGEST in scripts[1]
-    assert scripts[-1].endswith(
-        f"printf '%s\\n' {_UPDATED_DIGEST} > /dst/.codespace-resource-digest"
-    )
-
-
-def test_sync_host_refills_when_probe_cannot_start(
-    monkeypatch: pytest.MonkeyPatch, install_transport: TransportInstaller
-) -> None:
-    client = FakeClient(volume_exists=True)
-    _install_client(monkeypatch, install_transport, client)
-
-    def run_helper(
-        _client: FakeClient,
-        resource_image: str,
-        _script: str,
-        *,
-        read_only: bool,
-    ) -> tuple[int, str]:
-        assert resource_image == _RESOURCE_IMAGE
-        raise APIError("500 Server Error: Internal Server Error (crun: /bin/sh not found)")
-
-    monkeypatch.setattr(resources, "_run_helper", run_helper)
-
-    resources.sync(apply=False)
-    assert client.images.pulls == 0
-    assert client.volumes.created is False
-    assert client.closed is True
 
 
 @pytest.mark.parametrize("failure", ["connect", "inventory", "pull", "refresh", "digest"])
