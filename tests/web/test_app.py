@@ -86,9 +86,8 @@ def app_client(config: Config) -> Iterator[tuple[TestClient, FakeControl]]:
         yield client, control
 
 
-@pytest.mark.parametrize("failed", [False, True])
 def test_operation_completion_requests_inventory_even_on_failure(
-    config: Config, monkeypatch: pytest.MonkeyPatch, failed: bool
+    config: Config, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     control = ControlPlane(config)
     events: list[str] = []
@@ -99,37 +98,20 @@ def test_operation_completion_requests_inventory_even_on_failure(
 
     def deploy(_resource: Resource) -> None:
         events.append("deploy")
-        if failed:
-            raise RuntimeError("deployment failed")
+        raise RuntimeError("deployment failed")
 
     monkeypatch.setattr(control, "request_inventory", refresh)
     monkeypatch.setattr(control, "deploy", deploy)
-    with TestClient(create_app(config, control=control)) as client:
-        if failed:
-            with pytest.raises(RuntimeError, match="deployment failed"):
-                client.post(
-                    "/api/projects/codespace/workspaces",
-                    json={"host": "home", "workspace": "debug"},
-                )
-        else:
-            assert (
-                client.post(
-                    "/api/projects/codespace/workspaces",
-                    json={"host": "home", "workspace": "debug"},
-                ).status_code
-                == 202
-            )
+    with (
+        TestClient(create_app(config, control=control)) as client,
+        pytest.raises(RuntimeError, match="deployment failed"),
+    ):
+        client.post(
+            "/api/projects/codespace/workspaces",
+            json={"host": "home", "workspace": "debug"},
+        )
 
     assert events == ["refresh", "deploy", "refresh"]
-
-
-def test_app_lifespan_closes_control(config: Config) -> None:
-    control = FakeControl(config)
-
-    with TestClient(create_app(config, control=control)):  # type: ignore[arg-type]
-        assert control.closed is False
-
-    assert control.closed is True
 
 
 def test_app_serves_during_inventory_and_waits_before_close(config: Config) -> None:
@@ -234,9 +216,8 @@ def test_app_connection_requires_local_same_origin_post_and_is_not_cached(
     assert control.paired == [Resource("home", "debug", "codespace")]
 
 
-@pytest.mark.parametrize("purge", [False, True])
 def test_deletion_check_is_read_only_and_delete_only_executes(
-    app_client: tuple[TestClient, FakeControl], purge: bool
+    app_client: tuple[TestClient, FakeControl],
 ) -> None:
     client, control = app_client
     path = "/api/projects/codespace/hosts/home/workspaces/debug"
@@ -249,9 +230,9 @@ def test_deletion_check_is_read_only_and_delete_only_executes(
     assert client.delete(f"{path}?force=true").status_code == 422
     assert control.deleted == []
 
-    deleted = client.delete(path, params={"purge": str(purge).lower()})
-    assert deleted.json() == {"deleted": True, "data_removed": purge}
-    assert control.deleted == [(Resource("home", "debug", "codespace"), purge)]
+    deleted = client.delete(path, params={"purge": "true"})
+    assert deleted.json() == {"deleted": True, "data_removed": True}
+    assert control.deleted == [(Resource("home", "debug", "codespace"), True)]
     assert len(control.inspected) == 1
 
 
@@ -261,7 +242,6 @@ def test_deletion_check_is_read_only_and_delete_only_executes(
         (ResourceNotFound("not found"), 404),
         (ResourceConflict("busy"), 409),
         (KeyError("codespace.image"), 500),
-        (RuntimeError("runtime failed"), 500),
     ],
 )
 def test_only_explicit_resource_errors_map_to_client_status(

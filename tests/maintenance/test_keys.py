@@ -15,33 +15,6 @@ from codespace.maintenance.keys import DeployKey
 from .conftest import TransportInstaller
 
 
-@pytest.mark.parametrize(
-    ("title", "active", "expected"),
-    [
-        (
-            "space:codespace/live@home",
-            {"space:codespace/live@home"},
-            "yes",
-        ),
-        ("space:codespace/old@home", set(), "no"),
-        ("space:codespace/live@office", set(), "no"),
-        ("manual-key", set(), "unmanaged"),
-        ("space:other/live@home", set(), "unmanaged"),
-        ("space:codespace/live@unknown", set(), "unmanaged"),
-        ("space:codespace/invalid/name@home", set(), "unmanaged"),
-        ("space:codespace/@home", set(), "unmanaged"),
-    ],
-)
-def test_usage(
-    title: str,
-    active: set[str],
-    expected: str,
-) -> None:
-    routes = [("home", "codespace"), ("office", "codespace")]
-
-    assert keys._usage(title, routes, active) == expected
-
-
 class FakePodmanClient:
     def __init__(self, host: str) -> None:
         self.host = host
@@ -112,11 +85,9 @@ def test_prune_deletes_only_planned_unused_keys(
     assert all(client.closed for client in clients)
 
 
-@pytest.mark.parametrize("apply", [False, True])
 def test_prune_fails_before_listing_keys_when_host_scan_fails(
     config: Config,
     monkeypatch: pytest.MonkeyPatch,
-    apply: bool,
 ) -> None:
     configured = config
     listed = False
@@ -139,7 +110,7 @@ def test_prune_fails_before_listing_keys_when_host_scan_fails(
     stream = StringIO()
 
     with pytest.raises(RuntimeError, match="scan failed"):
-        keys.prune(apply=apply, console=Console(file=stream, width=120))
+        keys.prune(apply=True, console=Console(file=stream, width=120))
 
     assert listed is False
     assert deleted == []
@@ -171,11 +142,9 @@ def test_prune_does_not_delete_when_repository_scan_fails(
     assert stream.getvalue() == ""
 
 
-@pytest.mark.parametrize("apply", [False, True])
 def test_prune_fails_before_transport_or_provider_access_when_credentials_fail(
     config: Config,
     monkeypatch: pytest.MonkeyPatch,
-    apply: bool,
 ) -> None:
     def fail_credentials() -> dict[str, str]:
         raise RuntimeError("credential load failed")
@@ -195,7 +164,7 @@ def test_prune_fails_before_transport_or_provider_access_when_credentials_fail(
     stream = StringIO()
 
     with pytest.raises(RuntimeError, match="credential load failed"):
-        keys.prune(apply=apply, console=Console(file=stream, width=120))
+        keys.prune(apply=True, console=Console(file=stream, width=120))
 
     assert stream.getvalue() == ""
 

@@ -15,5 +15,6 @@
   并发写入。准备失败保留旧安装，发布后 launcher 失败可能留下不完整安装。
 - 不注册系统 JDK 或修改 profile；已安装发行包的运行副作用不属于安装期保障。
 
-[install_test.go](install_test.go) 验证解包、冲突、binding 与搬迁；行为变化覆盖主 image、
+[payload_test.go](payload_test.go) 验证自有解包、checksum 和 classpath 数据保护；冲突、binding
+与搬迁用原生 Coursier 和真实 payload 验证，不伪造 resolver。行为变化覆盖主 image、
 Resource、macOS 的受影响路径，仅预装 artifact 变化验证所属 image。

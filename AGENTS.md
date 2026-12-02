@@ -41,6 +41,7 @@ Linux 是唯一受管 Host，通过 OpenSSH 管理其 rootful Podman。Project �
 - 测试只覆盖有回归价值的自有逻辑与失败/取消/数据保护边界；同一行为在合适层级测一次。
   不保留源码/AST 扫描、配置/文档快照、完整清单比对、mock 命令回放或第三方语义测试；不复制
   薄脚本、替换路径或伪造安装器搭建测试。已有低价值测试直接删除，不换写法补回。
+  不采集或要求覆盖率，不为指标补测试；Go 保留 race 检查。
 - 自有逻辑按影响做定向检查；跨模块静态检查用 `task check`，广泛行为变化用
   `task check:full`，范围以 [Taskfile](Taskfile.yaml) 为准，不运行包含用户排除模块的聚合任务。
   artifact 变化追加所属平台验证；原生 smoke 检查真实 payload，不重复版本/PATH 清单。

@@ -73,4 +73,5 @@ single-process/single-worker，operation 不持久恢复或跨 worker 协调。
 
 按影响选择 [tests](../../tests/)；schema/spec 联动示例与 runtime 映射，API 联动 client/
 dashboard，Agent 协议联动 [服务端](../../platform/container/workspace/agent/AGENTS.md) 与双方
-真实 socket/executable 验证。类型检查不依赖增量缓存，维护 Task 参数放在 `--` 后。
+真实 socket/executable 验证。本地类型检查使用原生增量缓存，CI 保持无缓存检查；
+维护 Task 参数放在 `--` 后。

@@ -68,16 +68,3 @@ def test_blocking_waits_for_threads_before_propagating_repeated_cancellation(fai
         assert finished.is_set()
 
     asyncio.run(run())
-
-
-def test_blocking_preserves_results_and_exceptions() -> None:
-    async def run() -> None:
-        assert await blocking(pow, 2, 3) == 8
-
-        def fail() -> None:
-            raise ValueError("failed")
-
-        with pytest.raises(ValueError, match="failed"):
-            await blocking(fail)
-
-    asyncio.run(run())

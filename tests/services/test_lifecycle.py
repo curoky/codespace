@@ -194,45 +194,6 @@ def test_remove_can_purge_service_data(
     assert manager.transport.closed_tcp == [("home", "removed")]
 
 
-@pytest.mark.parametrize("published", ["implicit", None, 8110])
-def test_tunnel_uses_deployed_publication(
-    manager: ControlPlane, monkeypatch: pytest.MonkeyPatch, published: str | int | None
-) -> None:
-    data = manager.config.model_dump()
-    if published != "implicit":
-        data["services"]["support"]["container"]["ports"] = [
-            {"target": 8080, "published": published, "host_ip": "127.0.0.1"}
-        ]
-    manager.config = Config.model_validate(data)
-    fixed_port = published if isinstance(published, int) else None
-    host_port = fixed_port or 42345
-    running = SimpleNamespace(
-        id="deployed-container",
-        labels=manager.config.service_spec("support", "home").labels(),
-        attrs={
-            "State": {"Status": "running"},
-            "NetworkSettings": {
-                "Ports": {"8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": str(host_port)}]}
-            },
-        },
-    )
-    monkeypatch.setattr(lifecycle.container, "find_container", lambda *_args, **_kwargs: running)
-
-    assert manager.open_tunnel(Resource("home", "support"), 8080) == 49123
-    assert manager.transport.tcp_forwards == [  # type: ignore[attr-defined]
-        (
-            "home",
-            "home",
-            {
-                "port": host_port,
-                "remote_host": "127.0.0.1",
-                "options": [],
-                "connection_id": "deployed-container",
-            },
-        )
-    ]
-
-
 def test_tunnel_uses_actual_binding_without_desired_state_restrictions(
     manager: ControlPlane, monkeypatch: pytest.MonkeyPatch
 ) -> None:

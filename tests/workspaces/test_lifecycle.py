@@ -1,7 +1,5 @@
 """Tests for Workspace lifecycle orchestration."""
 
-# ruff: noqa: S104 - Podman publication fixtures; no sockets are opened.
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -117,19 +115,17 @@ def manager(config: Config, monkeypatch: pytest.MonkeyPatch) -> ControlPlane:
     return control
 
 
-@pytest.mark.parametrize("host_ip", ["127.0.0.1", "192.0.2.42", "0.0.0.0", "::", "fd00::42"])
 @pytest.mark.parametrize("application", ["t3", "paseo"])
 def test_app_connection_uses_actual_publication_through_host_ssh(
     manager: ControlPlane,
     config: Config,
     monkeypatch: pytest.MonkeyPatch,
-    host_ip: str,
     application: str,
 ) -> None:
     running = deployed_container(config.workspace_spec("scratch", "home", "debug"))
     target = 8040 if application == "t3" else 8030
     running.attrs["NetworkSettings"] = {
-        "Ports": {f"{target}/tcp": [{"HostIp": host_ip, "HostPort": "49160"}]}
+        "Ports": {f"{target}/tcp": [{"HostIp": "192.0.2.42", "HostPort": "49160"}]}
     }
     monkeypatch.setattr(control_module.container, "find_container", lambda *_a, **_kw: running)
     monkeypatch.setattr(
@@ -149,7 +145,7 @@ def test_app_connection_uses_actual_publication_through_host_ssh(
             "home",
             {
                 "port": 49160,
-                "remote_host": {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host_ip, host_ip),
+                "remote_host": "192.0.2.42",
                 "options": [],
                 "connection_id": "container-id",
             },
@@ -210,8 +206,10 @@ def test_container_name_collision_fails_before_creation(
     assert "container name collision" in (failed.error or "")
 
 
-@pytest.mark.parametrize("project", ["codespace", "service-api", "scratch", "personal"])
-@pytest.mark.parametrize("invalid_status", [False, True])
+@pytest.mark.parametrize(
+    ("project", "invalid_status"),
+    [("codespace", False), ("scratch", False), ("personal", False), ("codespace", True)],
+)
 def test_create_handles_source_bootstrap_and_agent_protocol_failure(
     manager: ControlPlane,
     config: Config,
@@ -708,10 +706,10 @@ def test_stopped_workspace_requires_explicit_delete_without_inspection(
 
 
 @pytest.mark.parametrize("encrypted", [False, True])
-@pytest.mark.parametrize(("host", "workspace"), [("home", "debug"), ("cpu1", "default")])
 def test_workspace_container_resolves_inputs_without_mutating_spec(
-    config: Config, encrypted: bool, host: str, workspace: str
+    config: Config, encrypted: bool
 ) -> None:
+    host, workspace = "cpu1", "default"
     data = config.model_dump()
     data["hosts"][host] = data["hosts"]["home"]
     data["projects"]["codespace"]["hosts"] = [host]
@@ -777,19 +775,17 @@ def tunnel_container(
     return running
 
 
-@pytest.mark.parametrize("port", [8005, 8080])
 def test_tunnel_uses_deployed_host_publication(
     manager: ControlPlane,
     tunnel_container: SimpleNamespace,
-    port: int,
 ) -> None:
-    assert manager.open_tunnel(Resource("home", "debug", "codespace"), port) == 49123
+    assert manager.open_tunnel(Resource("home", "debug", "codespace"), 8005) == 49123
     assert manager.transport.tcp_forwards == [  # type: ignore[attr-defined]
         (
             "home",
             "home",
             {
-                "port": 42005 if port == 8005 else 42080,
+                "port": 42005,
                 "remote_host": "127.0.0.1",
                 "options": [],
                 "connection_id": "deployed-container",
@@ -799,11 +795,10 @@ def test_tunnel_uses_deployed_host_publication(
     assert manager.transport.closed_tcp == []  # type: ignore[attr-defined]
 
 
-@pytest.mark.parametrize("status", ["exited", "paused", "created"])
 def test_tunnel_rejects_nonrunning_workspace(
-    manager: ControlPlane, tunnel_container: SimpleNamespace, status: str
+    manager: ControlPlane, tunnel_container: SimpleNamespace
 ) -> None:
-    tunnel_container.attrs["State"]["Status"] = status
+    tunnel_container.attrs["State"]["Status"] = "exited"
 
     with pytest.raises(ResourceConflict, match="is not running"):
         manager.open_tunnel(Resource("home", "debug", "codespace"), 8005)

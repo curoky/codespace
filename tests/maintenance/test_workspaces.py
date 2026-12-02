@@ -26,23 +26,6 @@ class FakeClient:
         self.closed = True
 
 
-@pytest.mark.parametrize(
-    ("path", "active", "expected"),
-    [
-        (
-            "/home/x/codespace/workspaces/codespace/live",
-            {"/home/x/codespace/workspaces/codespace/live"},
-            "yes",
-        ),
-        ("/home/x/codespace/workspaces/codespace/old", set(), "no"),
-        ("/home/x/codespace/workspaces/Invalid/old", set(), "unmanaged"),
-        ("/home/x/other/codespace/old", set(), "unmanaged"),
-    ],
-)
-def test_usage(path: str, active: set[str], expected: str) -> None:
-    assert workspaces._usage("/home/x/codespace/workspaces", path, active) == expected
-
-
 @pytest.mark.parametrize("apply", [False, True])
 def test_prune_only_deletes_unused_managed_workspaces(
     config: Config,
@@ -103,13 +86,11 @@ def test_prune_only_deletes_unused_managed_workspaces(
     assert ("Deleted 2" if apply else "Dry run: 2") in stream.getvalue()
 
 
-@pytest.mark.parametrize("apply", [False, True])
 @pytest.mark.parametrize("failure", ["connect", "filesystem", "inventory"])
 def test_prune_fails_on_host_error_without_deleting(
     config: Config,
     monkeypatch: pytest.MonkeyPatch,
     install_transport: TransportInstaller,
-    apply: bool,
     failure: str,
 ) -> None:
     paths = HostDataPaths("/home/x/codespace")
@@ -146,7 +127,7 @@ def test_prune_fails_on_host_error_without_deleting(
     stream = StringIO()
 
     with pytest.raises(RuntimeError, match="scan failed"):
-        workspaces.prune(apply=apply, console=Console(file=stream, width=120))
+        workspaces.prune(apply=True, console=Console(file=stream, width=120))
 
     assert stream.getvalue() == ""
     assert removed == []

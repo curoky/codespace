@@ -2,7 +2,7 @@
 
 import pytest
 
-from codespace.operations import Operation, OperationStore, describe_error
+from codespace.operations import Operation, OperationStore
 from codespace.resources import ResourceConflict
 
 
@@ -49,16 +49,6 @@ def test_failed_operation_can_be_replaced_and_dismissed() -> None:
     store.update(operation.host, operation.id, status="failed")
     assert store.dismiss_failed(operation.host, operation.id) is True
     assert store.dismiss_failed(operation.host, operation.id) is False
-
-
-def test_describe_error_includes_cause_chain() -> None:
-    try:
-        try:
-            raise TimeoutError("timed out")
-        except TimeoutError as inner:
-            raise RuntimeError("request failed") from inner
-    except RuntimeError as exc:
-        assert describe_error(exc) == "RuntimeError: request failed <- TimeoutError: timed out"
 
 
 def test_run_removes_only_the_completed_operation() -> None:

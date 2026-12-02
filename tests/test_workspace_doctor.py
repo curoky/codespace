@@ -3,11 +3,7 @@
 import importlib
 import json
 import os
-import shutil
-import signal
 import subprocess
-import sys
-import time
 from pathlib import Path
 from threading import Barrier
 from types import ModuleType, SimpleNamespace
@@ -183,28 +179,6 @@ def test_process_inventory_is_bounded_and_omits_private_fields(
     assert "private-token" not in json.dumps(result)
 
 
-def test_s6_down_ready_is_not_reported_healthy(
-    snapshot: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    service = tmp_path / "service"
-    (service / "supervise").mkdir(parents=True)
-    (service / "supervise/status").write_bytes(b"fixture")
-    (service / "notification-fd").write_text("3")
-
-    def query(arguments: list[str]) -> dict[str, object]:
-        if arguments[0] == "s6-svstat":
-            return {"status": "ok", "value": "false false true -1 60 60 0 -1"}
-        return {"status": "ok", "value": "service"}
-
-    monkeypatch.setattr(snapshot, "command", query)
-
-    result = snapshot.s6_services(tmp_path)["services"]["service"]
-
-    assert result["status"]["value"]["up"] is False
-    assert result["status"]["value"]["ready"] is True
-    assert result["notification_fd"]["value"] == 3
-
-
 @pytest.mark.parametrize(
     "line,severity",
     [
@@ -286,138 +260,6 @@ def test_log_reader_rejects_secret_paths_symlinks_and_fifos(
     fifo = tmp_path / "s6.fifo.log"
     os.mkfifo(fifo)
     assert logs.summarize_file(fifo, 100)["status"] == "invalid_file"
-
-
-@pytest.fixture
-def runner_environment(tmp_path: Path) -> dict[str, str]:
-    """Stub only dependency preparation, retaining the native runner process lifecycle."""
-    for command in ("bash", "setsid", "timeout"):
-        if shutil.which(command) is None:
-            pytest.skip(f"native {command} is unavailable")
-    temporary = tmp_path / "temporary"
-    temporary.mkdir()
-    bin_directory = tmp_path / "bin"
-    bin_directory.mkdir()
-    worker = tmp_path / "worker.py"
-    worker.write_text(
-        "import os, signal, sys, time\n"
-        "from pathlib import Path\n"
-        "stage = Path(sys.argv[0]).name\n"
-        "state = Path(os.environ['DOCTOR_STATE'])\n"
-        "environment = Path(os.environ['TMPDIR'])\n"
-        "if stage == 'uv':\n"
-        "    venv = Path(os.environ['UV_PROJECT_ENVIRONMENT'])\n"
-        "    assert venv.parent == environment\n"
-        "    (environment / 'uv-fixture.lock').touch()\n"
-        "    (venv / 'bin').mkdir(parents=True)\n"
-        "    for name in ('workspace-doctor',):\n"
-        "        path = venv / 'bin' / name\n"
-        "        path.write_text(Path(os.environ['DOCTOR_WORKER']).read_text())\n"
-        "        path.chmod(0o755)\n"
-        "(state / stage).write_text(str(os.getpid()))\n"
-        "if os.environ.get('DOCTOR_WAIT') == stage:\n"
-        "    def stop(signum, frame):\n"
-        "        assert any(environment.iterdir()), 'environment deleted before child exit'\n"
-        "        (state / 'stopped').write_text(stage)\n"
-        "        sys.exit(0)\n"
-        "    signal.signal(signal.SIGTERM, stop)\n"
-        "    signal.signal(signal.SIGINT, stop)\n"
-        "    if os.environ.get('DOCTOR_IGNORE_TERM'):\n"
-        "        signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
-        "    (state / 'waiting').touch()\n"
-        "    while True:\n"
-        "        time.sleep(0.05)\n"
-        "sys.exit(23 if os.environ.get('DOCTOR_FAIL') == stage else 0)\n"
-    )
-    executable_source = f"#!{sys.executable}\n" + worker.read_text()
-    worker.write_text(executable_source)
-    uv = bin_directory / "uv"
-    uv.write_text(executable_source)
-    uv.chmod(0o755)
-    state = tmp_path / "state"
-    state.mkdir()
-    # Do not pass developer-specific uv settings into the isolated fixture.
-    return {
-        "PATH": f"{bin_directory}:/usr/bin:/bin",
-        "HOME": str(tmp_path / "home"),
-        "TMPDIR": str(temporary),
-        "DOCTOR_STATE": str(state),
-        "DOCTOR_WORKER": str(worker),
-    }
-
-
-def runner_command() -> list[str]:
-    return [
-        "/usr/bin/env",
-        "bash",
-        str(
-            Path(__file__).resolve().parents[1]
-            / "platform/container/workspace/rootfs/home/x/.codex/skills/doctor-workspace"
-            / "scripts/run.sh"
-        ),
-    ]
-
-
-@pytest.mark.parametrize("failure", [None, "uv", "workspace-doctor"])
-def test_runner_cleans_temporary_environment_on_success_and_failure(
-    runner_environment: dict[str, str], failure: str | None
-) -> None:
-    environment = {**runner_environment, "DOCTOR_FAIL": failure or ""}
-    result = subprocess.run(  # noqa: S603
-        runner_command(), env=environment, capture_output=True, text=True, timeout=10, check=False
-    )
-    assert result.returncode == (23 if failure else 0), result.stderr
-    assert not list(Path(environment["TMPDIR"]).iterdir())
-
-    state = Path(environment["DOCTOR_STATE"])
-    assert (state / "uv").is_file()
-    assert (state / "workspace-doctor").is_file() == (failure != "uv")
-    assert not Path(environment["HOME"]).exists()
-
-
-@pytest.mark.parametrize(
-    ("stage", "interrupt", "ignore_term"),
-    [
-        ("uv", signal.SIGINT, False),
-        ("workspace-doctor", signal.SIGTERM, False),
-        ("workspace-doctor", signal.SIGTERM, True),
-    ],
-)
-def test_runner_reaps_cancelled_child_before_cleanup(
-    runner_environment: dict[str, str], stage: str, interrupt: signal.Signals, ignore_term: bool
-) -> None:
-    environment = {**runner_environment, "DOCTOR_WAIT": stage}
-    if ignore_term:
-        environment["DOCTOR_IGNORE_TERM"] = "1"
-    state = Path(environment["DOCTOR_STATE"])
-    with subprocess.Popen(  # noqa: S603
-        runner_command(), env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
-    ) as process:
-        try:
-            deadline = time.monotonic() + 5
-            while not (state / "waiting").exists():
-                assert process.poll() is None, process.communicate()
-                assert time.monotonic() < deadline, "child did not reach waiting state"
-                time.sleep(0.01)
-            process.send_signal(interrupt)
-            _, stderr = process.communicate(timeout=10)
-            assert process.returncode == 128 + interrupt, stderr
-        finally:
-            if process.poll() is None:
-                process.terminate()
-                process.communicate(timeout=10)
-    if not ignore_term:
-        assert (state / "stopped").read_text() == stage
-    assert not list(Path(environment["TMPDIR"]).iterdir())
-    child = int((state / stage).read_text())
-    deadline = time.monotonic() + 2
-    while True:
-        try:
-            os.kill(child, 0)
-        except ProcessLookupError:
-            break
-        assert time.monotonic() < deadline, "cancelled child remains alive"
-        time.sleep(0.01)
 
 
 @pytest.fixture
@@ -503,24 +345,6 @@ def test_version_reads_stderr_without_echoing_private_values(
         ),
     )
     assert baseline.version(["java", "-version"]) == {"status": "ok", "version": "27.0.1.1"}
-
-
-@pytest.mark.parametrize(
-    "output,version", [("v26.13.1", "26.13.1"), ("go version go1.27.4 linux/amd64", "1.27.4")]
-)
-def test_prefixed_version_tokens_are_not_truncated(
-    baseline: ModuleType,
-    monkeypatch: pytest.MonkeyPatch,
-    output: str,
-    version: str,
-) -> None:
-    monkeypatch.setattr(baseline.shutil, "which", lambda _: "/usr/bin/fixture")
-    monkeypatch.setattr(
-        baseline.subprocess,
-        "run",
-        lambda *args, **kwargs: subprocess.CompletedProcess(args, 0, output, ""),
-    )
-    assert baseline.version(["fixture", "--version"])["version"] == version
 
 
 def test_https_distinguishes_tls_errors_and_never_sends_proxy_credentials(

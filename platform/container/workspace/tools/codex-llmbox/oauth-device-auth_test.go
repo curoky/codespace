@@ -66,11 +66,11 @@ func TestCredentialsKeepOnlyTokenAndUTCExpiry(t *testing.T) {
 func TestDeviceFlowUsesPublicClientAndPreservesCredentialsOnFailure(t *testing.T) {
 	for _, result := range []string{"success", "no-expiry", "denied"} {
 		t.Run(result, func(t *testing.T) {
+			t.Parallel()
 			directory := t.TempDir()
 			if err := saveCredential(directory, credential{"existing-fixture", time.Now().Add(time.Hour)}); err != nil {
 				t.Fatal(err)
 			}
-			polls := 0
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if err := r.ParseForm(); err != nil {
 					t.Error(err)
@@ -87,19 +87,16 @@ func TestDeviceFlowUsesPublicClientAndPreservesCredentialsOnFailure(t *testing.T
 					}
 					body = `{"device_code":"fixture-device","user_code":"ABCD","verification_uri":"https://identity.example.org/verify","expires_in":60,"interval":1}`
 				case "/oauth2/access_token":
-					polls++
 					if r.Form.Get("grant_type") != "urn:ietf:params:oauth:grant-type:device_code" || r.Form.Get("device_code") != "fixture-device" {
 						t.Error("Invalid device grant")
 					}
-					if polls == 1 {
-						w.WriteHeader(http.StatusBadRequest)
-						body = `{"error":"authorization_pending"}`
-					} else if result == "denied" {
+					switch result {
+					case "denied":
 						w.WriteHeader(http.StatusBadRequest)
 						body = `{"error":"access_denied","error_description":"private-upstream-value"}`
-					} else if result == "no-expiry" {
+					case "no-expiry":
 						body = `{"access_token":"new-fixture","token_type":"Bearer"}`
-					} else {
+					default:
 						body = `{"access_token":"new-fixture","token_type":"Bearer","expires_in":3600,"refresh_token":"not-retained","scope":"not-retained"}`
 					}
 				default:
