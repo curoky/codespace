@@ -17,6 +17,28 @@ teardown() {
   rm -rf "$TEST_ROOT"
 }
 
+@test "history helper rejects a signed commit with a large message" {
+  local source="$TEST_ROOT/source" rewritten="$TEST_ROOT/rewritten" tree commit
+  git init --quiet --initial-branch=main "$source"
+  tree="$(git -C "$source" mktree </dev/null)"
+  commit="$(
+    {
+      printf 'tree %s\n' "$tree"
+      printf '%s\n' 'author AI Test <ai-test@example.invalid> 1735689600 +0000' \
+        'committer AI Test <ai-test@example.invalid> 1735689600 +0000' \
+        'gpgsig fixture' ''
+      awk 'BEGIN { for (i = 0; i < 100000; i++) print "Long commit message" }'
+    } | git -C "$source" hash-object -w -t commit --stdin
+  )"
+  git -C "$source" update-ref HEAD "$commit"
+
+  run "$WORKSPACE_HOME/.codex/skills/rewrite-git-history/scripts/rewrite_dates_in_clone.sh" \
+    --repo "$source" --output "$rewritten"
+  [ "$status" -eq 1 ]
+  [[ "$output" == "signed commit is not supported: $commit" ]]
+  [ ! -e "$rewritten" ]
+}
+
 @test "history helper rewrites only its disposable clone" {
   run date -d '2026-01-01 + 1 day' +%F
   if [[ "$status" -ne 0 ]]; then

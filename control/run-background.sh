@@ -5,7 +5,7 @@ set -euo pipefail
 process_matches() {
   local pid="$1"
   kill -0 "$pid" 2>/dev/null &&
-    ps -p "$pid" -o command= 2>/dev/null | grep -q '[c]odespace serve'
+    ps -p "$pid" -o command= 2>/dev/null | grep '[c]odespace serve' >/dev/null
 }
 
 process_alive() {

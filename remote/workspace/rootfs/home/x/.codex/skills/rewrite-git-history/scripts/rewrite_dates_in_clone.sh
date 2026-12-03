@@ -114,7 +114,8 @@ git -C "$repo" rev-parse --verify "$branch^{commit}" >/dev/null
   exit 1
 }
 while read -r commit; do
-  if git -C "$repo" cat-file commit "$commit" | sed -n '/^$/q; /^gpgsig /p' | grep -q .; then
+  if git -C "$repo" cat-file commit "$commit" |
+    awk '/^$/ { body = 1 } !body && /^gpgsig / { signed = 1 } END { exit !signed }'; then
     echo "signed commit is not supported: $commit" >&2
     exit 1
   fi
