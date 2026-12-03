@@ -2,7 +2,8 @@
 
 ## Scope
 
-从 Workspace filesystem 派生本地 distribution；配方、导出与 Windows 操作分别见
+从 Workspace filesystem 派生本地开发 distribution。WSL 不是远端 Linux Host，
+不经过 macOS 控制面部署；配方、导出与 Windows 操作分别见
 [Dockerfile](Dockerfile)、[export.sh](export.sh)、[windows](windows/)。
 
 ## Key Contracts

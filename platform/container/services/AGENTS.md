@@ -2,8 +2,16 @@
 
 ## Scope
 
-提供 Host singleton daemon image；placement、挂载、凭据和 publication 归控制面，
-内部依赖与启动读各 leaf 的 Dockerfile/rootfs，发布读 [workflow](../../../.github/workflows/publish-services.yaml)。
+按 Host 独立部署的后台服务镜像。当前两种职责共用同一 Service 资源模型，按服务名在
+每台目标 Host 上至多部署一个实例，不为职责差异另设实例机制。
+
+- **协同支撑**：[support](support/) 执行 Host 镜像维护；[secret](secret/) 提供共享的
+  凭据挂载服务。它们不是 Workspace 的一部分，也不承担控制面职责。
+- **独立应用**：[ASR](asr/AGENTS.md)、模型推理、Chatbox 等各自封装运行环境、依赖和
+  启动方式。计算栈以各自配方为准，不因同名推断依赖 [Framework](../frameworks/AGENTS.md) 镜像。
+
+Placement、持久挂载、凭据和 publication 归 [Control Plane](../../../src/codespace/AGENTS.md)；
+进程和内部依赖归各 leaf 的 Dockerfile/rootfs。发布见 [workflow](../../../.github/workflows/publish-services.yaml)。
 
 ## Key Contracts
 
