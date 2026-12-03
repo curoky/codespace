@@ -24,15 +24,12 @@ pre-commit:
       run: shellcheck {staged_files}
 
 pre-push:
+  # CI runs task check:full; keep the push gate independent of project toolchains.
   jobs:
-    - name: full-check
-      run: |
-        # Tests create their own repositories, not the hook's worktree.
-        git_vars=$(git rev-parse --local-env-vars) || exit
-        for name in $git_vars; do
-          unset "$name"
-        done
-        exec task check:full
+    - name: push-diff
+      script: check-diff.sh
+      runner: sh
+      use_stdin: true
 
 commit-msg:
   commands:
