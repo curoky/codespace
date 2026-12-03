@@ -1,32 +1,23 @@
-name: Checks
+name: Validate Repository
 
 on:
   push:
-    paths:
-      - '.github/workflows/checks.yaml'
+    paths: &repository_check_paths
+      - '.github/workflows/validate-repository.yaml'
       - 'control/**'
       - 'remote/**'
       - 'tools/**'
       - 'macos/**'
       - 'Taskfile.yaml'
-      - 'lefthook.yml'
       - '.golangci.yml'
       - 'ruff.toml'
   pull_request:
-    paths:
-      - '.github/workflows/checks.yaml'
-      - 'control/**'
-      - 'remote/**'
-      - 'tools/**'
-      - 'macos/**'
-      - 'Taskfile.yaml'
-      - 'lefthook.yml'
-      - '.golangci.yml'
-      - 'ruff.toml'
+    paths: *repository_check_paths
   workflow_dispatch:
 
 jobs:
-  check:
+  run-repository-checks:
+    name: Run repository checks (Linux)
     runs-on: ubuntu-24.04
     env:
       UV_MANAGED_PYTHON: 'true'

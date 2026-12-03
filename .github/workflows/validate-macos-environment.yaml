@@ -1,83 +1,53 @@
-name: Check macOS environment
+name: Validate macOS Environment
 
 on:
   pull_request:
     paths:
-      - '.github/workflows/check-macos.yaml'
+      - '.github/workflows/validate-macos-environment.yaml'
       - '.agents/skills/manage-macos-environment/**'
-      - '.agents/skills/maintain-tool-config/**'
       - 'macos/**'
+      - '!macos/**/AGENTS.md'
       - 'remote/workspace/rootfs/home/x/**'
       - 'remote/workspace/rootfs/etc/profile.d/app.sh'
-      - 'tools/**'
-      - 'remote/workspace/Dockerfile'
+      - 'tools/*/**'
+      - 'tools/go.mod'
+      - 'tools/go.sum'
+      - 'Taskfile.yaml'
   schedule:
     - cron: '0 4 * * 0'
   workflow_run:
-    workflows: [Publish tools]
+    workflows: [Publish macOS CLI Artifacts]
     types: [completed]
     branches: [master]
   workflow_dispatch:
 
-concurrency:
-  group: check-macos-${{ github.ref }}
-  cancel-in-progress: true
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
-  check:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+  check-macos-sources:
+    name: Check macOS scripts, plists, and Swift build
+    if: github.event_name == 'pull_request'
+    concurrency:
+      group: check-macos-sources-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: macos-15
-    timeout-minutes: 45
-    permissions:
-      contents: read
-    env:
-      CODESPACE_HOME: /Users/x
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
-      - name: Install declared formulae
-        shell: bash
+      - name: Install validation tools
         run: |
-          set -euo pipefail
-          casks="$(brew bundle list --file macos/Brewfile --cask)"
-          HOMEBREW_BUNDLE_CASK_SKIP="$casks" \
-            brew bundle install --file macos/Brewfile
-
-      - name: Unlink runner-provided runtimes
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Homebrew shellenv must not select the runner's preinstalled runtimes.
-          formulae="$(brew list --formula)"
-          while IFS= read -r formula; do
-            case "$formula" in
-              node | node@* | python | python@*) brew unlink --formula "$formula" ;;
-            esac
-          done <<<"$formulae"
-          test ! -x /opt/homebrew/bin/node
-          test ! -x /opt/homebrew/bin/python3
-
-      - name: Prepare fixed client home
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo mkdir -p "$CODESPACE_HOME"
-          sudo chown "$(id -u):$(id -g)" "$CODESPACE_HOME"
-          install -d "$CODESPACE_HOME/.local/bin"
-          # The runner checkout lives elsewhere; expose the fixed client checkout for native readers.
-          install -d "$CODESPACE_HOME/workspace"
-          ln -s "$GITHUB_WORKSPACE" "$CODESPACE_HOME/workspace/codespace"
-          ln -sfn /opt/homebrew/opt/gcc/bin/gcc-16 "$CODESPACE_HOME/.local/bin/gcc"
-          ln -sfn /opt/homebrew/opt/gcc/bin/g++-16 "$CODESPACE_HOME/.local/bin/g++"
-
-      - name: Install standalone tools
-        shell: bash
-        run: |
-          HOME="$CODESPACE_HOME" macos/maintenance/binman.sh
-          printf '%s\n' "$CODESPACE_HOME/.local/bin" >>"$GITHUB_PATH"
+          brew bundle list --file macos/Brewfile >/dev/null
+          brew install bats-core go-task shellcheck shfmt
 
       - name: Check shell and plist syntax and run behavior tests
-        shell: bash
         run: |
           set -euo pipefail
           find macos/maintenance \
@@ -93,75 +63,98 @@ jobs:
       - name: Build Screen Task
         run: task screen-task:build
 
-      - name: Install Python
-        if: github.event_name != 'pull_request'
-        run: HOME="$CODESPACE_HOME" macos/maintenance/uv.sh
+  smoke-test-macos-maintenance:
+    name: Smoke-test macOS environment maintenance
+    if: >-
+      github.event_name != 'pull_request' &&
+      (github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository))
+    concurrency:
+      group: smoke-test-macos-maintenance-${{ github.event.workflow_run.head_sha || github.sha }}
+      cancel-in-progress: false
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
 
-      - name: Install Python tools
-        if: github.event_name != 'pull_request'
-        run: HOME="$CODESPACE_HOME" macos/maintenance/python-tools.sh
-
-      - name: Install Node.js
-        if: github.event_name != 'pull_request'
-        run: HOME="$CODESPACE_HOME" macos/maintenance/node-runtime.sh
-
-      - name: Install Node.js tools
-        if: github.event_name != 'pull_request'
-        run: HOME="$CODESPACE_HOME" macos/maintenance/node-tools.sh
-
-      - name: Install Go
-        if: github.event_name != 'pull_request'
-        run: HOME="$CODESPACE_HOME" macos/maintenance/go.sh
-
-      - name: Install Rust
-        if: github.event_name != 'pull_request'
-        run: HOME="$CODESPACE_HOME" macos/maintenance/rust.sh
-
-      - name: Install Java
-        if: github.event_name != 'pull_request'
-        run: HOME="$CODESPACE_HOME" macos/maintenance/java-runtime.sh
-
-      - name: Install Java tool installer
-        if: github.event_name != 'pull_request'
-        run: HOME="$CODESPACE_HOME" macos/maintenance/java-tools.sh
-
-      - name: Install AI CLIs
-        if: github.event_name != 'pull_request'
-        shell: bash
+      - name: Prepare the fixed client Home and checkout
         run: |
-          brew install --cask codex claude-code antigravity-cli
+          test "$(uname -m)" = arm64
+          # The checked-in LaunchAgents use absolute /Users/x paths.
+          client_home=/Users/x
+          sudo mkdir "$client_home"
+          sudo chown "$(id -u):$(id -g)" "$client_home"
+          mkdir "$client_home/workspace"
+          ln -s "$GITHUB_WORKSPACE" "$client_home/workspace/codespace"
+          printf 'HOME=%s\n' "$client_home" >>"$GITHUB_ENV"
+
+      # Run the unauthenticated manage-macos-environment convergence sequence.
+      - name: Converge Homebrew and install standalone tools
+        run: |
+          test "$PWD" -ef "$HOME/workspace/codespace"
+          # Personal GUI casks are out of scope on a hosted runner; exercise the declared AI CLIs.
+          casks="$(brew bundle list --file macos/Brewfile --cask)"
+          skip_casks="$(printf '%s\n' "$casks" | sed -E '/^(codex|claude-code|antigravity-cli)$/d')"
+          HOMEBREW_BUNDLE_CASK_SKIP="$skip_casks" macos/maintenance/homebrew.sh
+          macos/maintenance/binman.sh
+          printf '%s\n' "$HOME/.local/bin" >>"$GITHUB_PATH"
           for command in codex claude agy; do
             "/opt/homebrew/bin/$command" --version
           done
 
-      - name: Converge home configuration
-        if: github.event_name != 'pull_request'
-        run: HOME="$CODESPACE_HOME" macos/maintenance/home-links.sh
+      - name: Install managed runtimes and CLI tools
+        env:
+          # A post-publish check must not pull a tag moved by another publish.
+          PUBLISHED_REVISION: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          macos/maintenance/uv.sh
+          macos/maintenance/python-tools.sh
+          macos/maintenance/node-runtime.sh
+          macos/maintenance/node-tools.sh "$PUBLISHED_REVISION"
+          macos/maintenance/go.sh
+          macos/maintenance/rust.sh
+          macos/maintenance/java-runtime.sh
+          macos/maintenance/java-tools.sh "$PUBLISHED_REVISION"
 
-      - name: Start Atuin daemon
-        if: github.event_name != 'pull_request'
-        run: HOME="$CODESPACE_HOME" macos/maintenance/atuin-daemon.sh
+      - name: Apply Home configuration, app preferences, and default handlers
+        run: |
+          macos/maintenance/home-links.sh
+          macos/maintenance/app-preferences.sh
+          # Launch Services needs the editor targeted by default-apps.sh.
+          brew install --cask visual-studio-code
+          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
+            -f '/Applications/Visual Studio Code.app'
+          macos/maintenance/default-apps.sh
 
-      - name: Verify runtime execution and daemon readiness
-        if: github.event_name != 'pull_request'
-        shell: bash
+      - name: Install and start user LaunchAgents
+        run: |
+          macos/maintenance/atuin-daemon.sh
+          task screen-task:install
+          task screen-task:enable
+
+      - name: Verify interactive shell runtimes and running LaunchAgents
         run: |
           set -euo pipefail
-          HOME="$CODESPACE_HOME" zsh -ic '
+          PATH=/usr/bin:/bin:/usr/sbin:/sbin zsh -ic '
             set -e
+            [[ "$(command -v python)" == "$UV_PYTHON_BIN_DIR/python" ]]
+            [[ "$(command -v node)" == "$HOME"/.local/opt/node/*/bin/node ]]
+            [[ "$(command -v java)" == "$JAVA_HOME/bin/java" ]]
             python -c "import ssl, ctypes, sqlite3"
-            node -e "console.log(process.version)"
+            node --version
             java -version
             atuin daemon status
           '
           launchctl print "gui/$(id -u)/sh.atuin.daemon" >/dev/null
+          launchctl print "gui/$(id -u)/local.codespace.screen-task" >/dev/null
 
       - name: Compile and run with the installed Go SDK
-        if: github.event_name != 'pull_request'
-        shell: bash
         run: |
           set -euo pipefail
-          export HOME="$CODESPACE_HOME"
           export PATH="$HOME/.local/opt/go/go1.27/bin:$PATH"
           work_dir="$(mktemp -d)"
           trap 'rm -rf "$work_dir"' EXIT
@@ -171,11 +164,8 @@ jobs:
           GOPROXY=off go run .
 
       - name: Compile and run with the installed Rust SDK
-        if: github.event_name != 'pull_request'
-        shell: bash
         run: |
           set -euo pipefail
-          export HOME="$CODESPACE_HOME"
           export CARGO_HOME="$HOME/.cargo"
           export RUSTUP_HOME="$HOME/.local/opt/rust/rustup"
           export PATH="$HOME/.local/opt/rust/cargo/bin:$PATH"
@@ -186,11 +176,8 @@ jobs:
           cargo run --offline
 
       - name: Verify native Apple Clang and GNU GCC
-        if: github.event_name != 'pull_request'
-        shell: bash
         run: |
           set -euo pipefail
-          export HOME="$CODESPACE_HOME"
           export PATH="$HOME/.local/bin:/usr/bin:$PATH"
           work_dir="$(mktemp -d)"
           trap 'rm -rf "$work_dir"' EXIT
@@ -207,11 +194,8 @@ jobs:
           "$work_dir/main-clang++"
 
       - name: Verify native Node tool binding and relocation
-        if: github.event_name != 'pull_request'
-        shell: bash
         run: |
           set -euo pipefail
-          export HOME="$CODESPACE_HOME"
           export PATH="$HOME/.local/bin:$PATH"
           work_dir="$(mktemp -d)"
           trap 'rm -rf "$work_dir"' EXIT
@@ -229,11 +213,8 @@ jobs:
             "$work_dir/relocated/bin/node-tool-smoke")" = "$HOME/.local/opt/node/nodejs26/bin/node"
 
       - name: Verify native Java tool binding and relocation
-        if: github.event_name != 'pull_request'
-        shell: bash
         run: |
           set -euo pipefail
-          export HOME="$CODESPACE_HOME"
           export JAVA_HOME="$HOME/.local/opt/java/openjdk27"
           export PATH="$HOME/.local/opt/java:$HOME/.local/bin:$JAVA_HOME/bin:$PATH"
           work_dir="$(mktemp -d)"

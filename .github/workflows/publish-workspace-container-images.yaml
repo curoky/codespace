@@ -1,12 +1,24 @@
-name: Publish workspace images
+name: Publish Workspace Container Images
 
 on:
   push:
+    branches: [master]
     paths:
-      - '.github/workflows/publish-workspace-images.yaml'
-      - 'remote/workspace/**'
-      - 'remote/runtime/s6/**'
-      - 'tools/**'
+      - '.github/workflows/publish-workspace-container-images.yaml'
+      - 'remote/workspace/Dockerfile'
+      - 'remote/workspace/docker-bake.hcl'
+      - 'remote/workspace/agent/**'
+      - 'remote/workspace/config/**'
+      - 'remote/workspace/rootfs/**'
+      - 'remote/workspace/scripts/**'
+      - 'remote/runtime/s6/install-s6.sh'
+      - 'remote/runtime/s6/shared/**'
+      - 'tools/codex-llmbox/**'
+      - 'tools/csecret/**'
+      - 'tools/java-tool/**'
+      - 'tools/node-tool/**'
+      - 'tools/go.mod'
+      - 'tools/go.sum'
       - '.dockerignore'
   schedule:
     - cron: '0 2 1 * *'
@@ -19,12 +31,13 @@ on:
         type: boolean
 
 concurrency:
-  group: publish-workspace-images
+  group: publish-workspace-container-images
   cancel-in-progress: false
 
 jobs:
-  build:
-    name: build workspace images
+  publish-workspace-images:
+    name: Publish Workspace container images
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-24.04
     permissions:
       contents: read

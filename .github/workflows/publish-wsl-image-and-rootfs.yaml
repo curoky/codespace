@@ -1,10 +1,14 @@
-name: Publish WSL image
+name: Publish WSL Image and Rootfs
 
 on:
   push:
+    branches: [master]
     paths:
-      - '.github/workflows/publish-wsl.yaml'
-      - 'platform/wsl/**'
+      - '.github/workflows/publish-wsl-image-and-rootfs.yaml'
+      - 'platform/wsl/Dockerfile'
+      - 'platform/wsl/export.sh'
+      - 'platform/wsl/rootfs/**'
+      - '.dockerignore'
   schedule:
     - cron: '0 3 * * 0'
   workflow_dispatch:
@@ -16,7 +20,9 @@ on:
         type: boolean
 
 jobs:
-  build:
+  publish-wsl-image-and-rootfs:
+    name: Publish WSL container image and importable rootfs
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-24.04
     permissions:
       contents: read
