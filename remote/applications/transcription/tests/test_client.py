@@ -102,24 +102,29 @@ def test_cli_controls_file_concurrency(tmp_path: Path) -> None:
     source = tmp_path / "recordings"
     source.mkdir()
     for i in range(4):
-        write_wav(source / f"{i}.wav")
-    active = 0
-    peak = 0
+        (source / f"{i}.wav").touch()
+    ready = asyncio.Event()
+    release = asyncio.Event()
 
-    async def respond(request: httpx.Request) -> httpx.Response:
-        nonlocal active, peak
-        active += 1
-        peak = max(peak, active)
-        await asyncio.sleep(0.03)
-        active -= 1
-        return httpx.Response(200, json=payload())
+    async def transcribe(*_args: object, **_kwargs: object) -> bool:
+        if process_file.await_count == 2:
+            ready.set()
+        await release.wait()
+        return True
 
-    client = httpx.AsyncClient(base_url="http://asr", transport=httpx.MockTransport(respond))
-    with patch("client.asr.httpx.AsyncClient", return_value=client):
-        assert asyncio.run(
-            run(source, "http://asr", tmp_path / "output", 2, '{"scenario":"narration"}', False)
-        )
-    assert peak == 2
+    async def invoke() -> None:
+        async with asyncio.timeout(10), asyncio.TaskGroup() as tasks:
+            batch = tasks.create_task(
+                run(source, "http://asr", tmp_path / "output", 2, '{"scenario":"narration"}', False)
+            )
+            await ready.wait()
+            assert process_file.await_count == 2
+            release.set()
+            assert await batch
+
+    with patch("client.asr.process", side_effect=transcribe) as process_file:
+        asyncio.run(invoke())
+    assert process_file.await_count == 4
 
 
 def write_wav(path: Path, value: int = 1000, frames: int = 16000) -> None:
