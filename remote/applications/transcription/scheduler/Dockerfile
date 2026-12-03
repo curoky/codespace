@@ -1,5 +1,5 @@
 FROM ghcr.io/curoky/codespace:service-s6
-SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+SHELL ["bash", "-euo", "pipefail", "-c"]
 
 RUN /usr/local/bin/bm --prefix /usr/local install uv
 COPY remote/applications/transcription/scheduler/ /opt/asr/scheduler/

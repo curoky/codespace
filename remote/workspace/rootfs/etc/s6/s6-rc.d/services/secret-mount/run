@@ -5,7 +5,7 @@ fdmove -c 2 1
 
 # A WebDAV FUSE mount can exist before its server or user view is usable.
 s6-notifyoncheck -d -n 0 -w 1000 -t 7000 -T 60000
-  -c "/bin/bash /etc/s6/s6-rc.d/services/secret-mount/check.sh"
+  -c "bash /etc/s6/s6-rc.d/services/secret-mount/check.sh"
 s6-setuidgid x
 s6-env HOME=/home/x
 exec /usr/local/store/rclone/bin/rclone mount :webdav: /opt/secret

@@ -33,7 +33,7 @@ jobs:
           New-Item -ItemType Directory -Path $installDir | Out-Null
           wsl.exe --import $distro $installDir $rootfs --version 2
           try {
-            $user = wsl.exe --distribution $distro --cd / --exec /usr/bin/id -un
+            $user = wsl.exe --distribution $distro --cd / --exec id -un
             if ($user -cne 'x') {
               throw "Expected default WSL user 'x', got '$user'."
             }
@@ -41,12 +41,12 @@ jobs:
 
             # Wait for the unmodified WSL boot to start sshd. Probe inside the
             # distro so a Windows SSH listener cannot satisfy the check.
-            $checkSsh = 'until /usr/local/bin/ssh-keyscan -T 2 -t ed25519 127.0.0.1 2>/dev/null; do /usr/bin/sleep 2; done'
+            $checkSsh = 'until /usr/local/bin/ssh-keyscan -T 2 -t ed25519 127.0.0.1 2>/dev/null; do sleep 2; done'
             try {
-              wsl.exe --distribution $distro --cd / --exec /usr/bin/timeout 120 /bin/bash -c $checkSsh
+              wsl.exe --distribution $distro --cd / --exec timeout 120 bash -c $checkSsh
             } catch {
               $PSNativeCommandUseErrorActionPreference = $false
-              wsl.exe --distribution $distro --user root --cd / --exec /usr/bin/tail -n 30 /var/log/s6.sshd.log
+              wsl.exe --distribution $distro --user root --cd / --exec tail -n 30 /var/log/s6.sshd.log
               $PSNativeCommandUseErrorActionPreference = $true
               throw
             }

@@ -8,4 +8,4 @@ s6-notifyoncheck -d -n 0 -w 200 -t 2000 -T 60000
 s6-setuidgid x
 s6-env HOME=/home/x
 cd /workspace
-exec /bin/bash /etc/s6/s6-rc.d/services/paseo/run.sh
+exec bash /etc/s6/s6-rc.d/services/paseo/run.sh

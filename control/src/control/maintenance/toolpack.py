@@ -225,7 +225,7 @@ def _run_helper(
     helper = client.containers.run(
         toolpack_image,
         name=None,
-        entrypoint=["/bin/sh"],
+        entrypoint=["sh"],
         command=["-c", script],
         detach=True,
         user="0",

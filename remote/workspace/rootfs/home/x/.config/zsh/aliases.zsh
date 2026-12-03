@@ -25,6 +25,6 @@ alias mirror='rsync --partial --progress --archive --human-readable --rsh=ssh --
 alias prune_empty_dir='find . -type d -empty -delete'
 alias agf='rg --files --hidden --no-messages | rg --case-sensitive --word-regexp'
 alias ggpf='git push origin "$(git_current_branch)" --force'
-alias dctemp='docker run --rm --tty --network=host --interactive --entrypoint /bin/bash'
+alias dctemp='docker run --rm --tty --network=host --interactive --entrypoint bash'
 alias gccinfo='gcc -E -xc++ - -v'
 alias show_coredump_pattern='sysctl kernel.core_pattern'

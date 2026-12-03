@@ -7,7 +7,7 @@ if [[ ! -x /opt/homebrew/bin/brew ]]; then
   installer="/tmp/homebrew-install.sh"
   curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh \
     -o "$installer"
-  NONINTERACTIVE=1 /bin/bash "$installer"
+  NONINTERACTIVE=1 bash "$installer"
 fi
 
 export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:$PATH"
