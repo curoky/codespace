@@ -16,6 +16,7 @@ from control.config import Config
 from control.host import container
 from control.host import host as host_runtime
 from control.host.host import HostDataPaths
+from control.host.spec import PublishedPort
 from control.host.ssh import SSHRoute
 from control.host.transport import PodmanTransport
 from control.resources import Resource, ResourceConflict, ResourceNotFound
@@ -80,7 +81,8 @@ class FakeTransport:
     ) -> int:
         kwargs["options"] = workspace_options(self.ssh_route(host)) if workspace_options else []
         self.tcp_forwards.append((host, destination, kwargs))
-        return 49123
+        local_port = kwargs.get("local_port")
+        return local_port if isinstance(local_port, int) else 49123
 
     def close_forwards(self, host: str, destination: str) -> None:
         self.closed_tcp.append((host, destination))
@@ -141,12 +143,18 @@ def test_app_connection_uses_actual_publication_through_host_ssh(
     monkeypatch: pytest.MonkeyPatch,
     application: Literal["t3code", "paseo"],
 ) -> None:
+    data = config.model_dump()
+    data["projects"]["scratch"]["tunnel_local_ports"] = {"49160@home": 50030}
+    manager = Runtime(Config.model_validate(data), transport=manager.hosts.transport)
     running = deployed_container(config.workspace_spec("scratch", "home", "debug"))
     target = 8040 if application == "t3code" else 8030
     running.attrs["NetworkSettings"] = {
         "Ports": {f"{target}/tcp": [{"HostIp": "192.0.2.42", "HostPort": "49160"}]}
     }
     monkeypatch.setattr(container, "find_container", lambda *_a, **_kw: running)
+    monkeypatch.setattr(
+        inventory, "list_workspaces", lambda *_: [inventory.read_workspace(running, "home")]
+    )
     monkeypatch.setattr(
         host_runtime,
         "read_environment",
@@ -157,13 +165,14 @@ def test_app_connection_uses_actual_publication_through_host_ssh(
     with manager.operations.run(resource, reraise=True) as stage:
         connection = manager.access.desktop_connection(resource, application, stage)
 
-    assert (connection.address, connection.port) == ("127.0.0.1", 49123)
+    assert (connection.address, connection.port) == ("127.0.0.1", 50030)
     assert manager.hosts.transport.tcp_forwards == [
         (
             "home",
             "home",
             {
                 "port": 49160,
+                "local_port": 50030,
                 "remote_host": "192.0.2.42",
                 "options": [],
                 "connection_id": "container-id",
@@ -803,17 +812,40 @@ def tunnel_container(
     return running
 
 
-def test_tunnel_uses_deployed_host_publication(
+@pytest.mark.parametrize("ambiguous", [False, True])
+def test_tunnel_uses_only_an_unambiguous_deployed_host_publication(
     manager: Runtime,
     tunnel_container: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    ambiguous: bool,
 ) -> None:
-    assert manager.access.open_tunnel(Resource("home", "debug", "codespace"), 8005) == 49123
+    data = manager.config.model_dump()
+    data["projects"]["codespace"]["tunnel_local_ports"] = {"42005@home": 50010}
+    manager = Runtime(Config.model_validate(data), transport=manager.hosts.transport)
+    deployed = [inventory.read_workspace(tunnel_container, "home")]
+    if ambiguous:
+        other = manager.config.workspace_spec("codespace", "home", "other").to_workspace(
+            "other-id", "sha256:current", status="running"
+        )
+        other.published_ports.append(PublishedPort(target=8080, published=42005, host_ip="::1"))
+        deployed.append(other)
+    monkeypatch.setattr(inventory, "list_workspaces", lambda *_: deployed)
+    resource = Resource("home", "debug", "codespace")
+
+    if ambiguous:
+        with pytest.raises(ResourceConflict, match="42005@home matches multiple TCP publications"):
+            manager.access.open_tunnel(resource, 8005)
+        assert manager.hosts.transport.tcp_forwards == []  # type: ignore[attr-defined]
+        return
+
+    assert manager.access.open_tunnel(resource, 8005) == 50010
     assert manager.hosts.transport.tcp_forwards == [  # type: ignore[attr-defined]
         (
             "home",
             "home",
             {
                 "port": 42005,
+                "local_port": 50010,
                 "remote_host": "127.0.0.1",
                 "options": [],
                 "connection_id": "deployed-container",
@@ -851,11 +883,11 @@ def test_tunnel_rejects_missing_workspace(
     assert manager.hosts.transport.tcp_forwards == []  # type: ignore[attr-defined]
 
 
-def test_unpublished_port_still_uses_tunnel_ports_and_deployed_workspace_ssh(
+def test_unpublished_port_still_uses_tunnel_remote_ports_and_deployed_workspace_ssh(
     manager: Runtime, tunnel_container: SimpleNamespace
 ) -> None:
     data = manager.config.model_dump()
-    data["project_defaults"]["tunnel_ports"] = [8007, 8080]
+    data["project_defaults"]["tunnel_remote_ports"] = [8007, 8080]
     manager = Runtime(Config.model_validate(data), transport=manager.hosts.transport)
     actual = inventory.read_workspace(tunnel_container, "home")
 

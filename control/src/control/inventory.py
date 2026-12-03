@@ -174,5 +174,7 @@ class Inventory:
         return replace(
             state,
             image_checks=_check_images(client, state.workspaces),
-            tunnels={item.id: self._access.reconcile(item) for item in resources},
+            tunnels={
+                item.id: self._access.reconcile(item, actual_workspaces) for item in resources
+            },
         )

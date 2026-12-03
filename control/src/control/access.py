@@ -1,10 +1,12 @@
 """Access to actual container logs, TCP endpoints, and desktop credentials."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
 from pydantic import SecretStr
 
+from control import workspaces
 from control.config import Config
 from control.host import container, runtime
 from control.host.runtime import HostRuntime
@@ -42,12 +44,21 @@ class Access:
         return container.container_logs(found)
 
     def _forward(
-        self, actual: Workspace | Service, target: int, publication: PublishedPort | None
+        self,
+        actual: Workspace | Service,
+        target: int,
+        publication: PublishedPort | None,
+        host_workspaces: Sequence[Workspace] | None = None,
     ) -> int:
         transport = self._hosts.transport
         if publication is not None:
+            local_port = (
+                self._fixed_port(actual, publication, host_workspaces)
+                if isinstance(actual, Workspace)
+                else None
+            )
             return transport.forward_published_port(
-                actual.host, publication, connection_id=actual.container_id
+                actual.host, publication, connection_id=actual.container_id, local_port=local_port
             )
         if not isinstance(actual, Workspace):
             raise RuntimeError("Service tunnels require a Host publication")
@@ -59,6 +70,37 @@ class Access:
             connection_id=actual.container_id,
         )
 
+    def _fixed_port(
+        self,
+        actual: Workspace,
+        publication: PublishedPort,
+        host_workspaces: Sequence[Workspace] | None,
+    ) -> int | None:
+        project = self._config.projects.get(actual.project)
+        key = f"{publication.published}@{actual.host}"
+        if project is None or (local_port := project.tunnel_local_ports.get(key)) is None:
+            return None
+
+        if host_workspaces is None:
+            client = self._hosts.transport.client(actual.host)
+            host_workspaces = workspaces.list_workspaces(client, actual.host)
+        others = (
+            item
+            for item in host_workspaces
+            if item.container_id != actual.container_id
+            and item.project == actual.project
+            and item.status == "running"
+        )
+        if any(
+            binding.protocol == "tcp"
+            and binding.published == publication.published
+            and (item is not actual or binding != publication)
+            for item in (actual, *others)
+            for binding in item.published_ports
+        ):
+            raise ResourceConflict(f"{key} matches multiple TCP publications in {actual.project!r}")
+        return local_port
+
     def _endpoints(self, actual: Workspace | Service) -> list[tuple[int, PublishedPort | None]]:
         endpoints: list[tuple[int, PublishedPort | None]] = [
             (port.target, port) for port in actual.published_ports if port.protocol == "tcp"
@@ -67,18 +109,22 @@ class Access:
             published = {target for target, _ in endpoints}
             endpoints.extend(
                 (target, None)
-                for target in dict.fromkeys(self._config.project_tunnel_ports(actual.project))
+                for target in dict.fromkeys(
+                    self._config.project_tunnel_remote_ports(actual.project)
+                )
                 if target not in published
             )
         return endpoints
 
-    def reconcile(self, actual: Workspace | Service) -> list[PortTunnel]:
+    def reconcile(
+        self, actual: Workspace | Service, host_workspaces: Sequence[Workspace]
+    ) -> list[PortTunnel]:
         if actual.status != "running":
             return []
         tunnels = []
         for target, publication in self._endpoints(actual):
             try:
-                port = self._forward(actual, target, publication)
+                port = self._forward(actual, target, publication, host_workspaces)
             except Exception as exc:
                 tunnels.append(PortTunnel(target, publication, None, describe_error(exc)))
             else:

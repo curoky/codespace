@@ -28,10 +28,6 @@ type _Endpoint = tuple[str, str, int]
 type _Workspace = tuple[str, str, tuple[str, ...]]
 
 
-class _LocalPortInUseError(ssh.TransportError):
-    """OpenSSH lost the local TCP port between reservation and bind."""
-
-
 @dataclass(frozen=True, slots=True)
 class _AgentForward:
     path: Path
@@ -97,6 +93,7 @@ class PodmanTransport:
         *,
         runtime_parent: Path | None = None,
         client_timeout: float = _CLIENT_TIMEOUT,
+        fixed_ports: Collection[int] = (),
     ) -> None:
         self._client_timeout = client_timeout
         # OpenSSH adds a suffix to ControlPath; macOS Unix socket paths are short.
@@ -107,6 +104,7 @@ class PodmanTransport:
         self._hosts = {host: _Host() for host in hosts}
         self._authentication_lock = Lock()
         self._port_lock = Lock()
+        self._dynamic_ports = tuple(port for port in _PORTS if port not in fixed_ports)
         self._reserved_ports: set[int] = set()
         self._closed = False
 
@@ -157,7 +155,12 @@ class PodmanTransport:
             return path
 
     def forward_published_port(
-        self, host: str, publication: PublishedPort, *, connection_id: str
+        self,
+        host: str,
+        publication: PublishedPort,
+        *,
+        connection_id: str,
+        local_port: int | None = None,
     ) -> int:
         if publication.protocol != "tcp":
             raise ssh.TransportError("OpenSSH port forwarding only supports TCP")
@@ -166,7 +169,12 @@ class PodmanTransport:
             publication.host_ip, publication.host_ip
         )
         return self.forward_tcp(
-            host, host, port=publication.published, remote_host=address, connection_id=connection_id
+            host,
+            host,
+            port=publication.published,
+            remote_host=address,
+            connection_id=connection_id,
+            local_port=local_port,
         )
 
     def forward_tcp(
@@ -176,6 +184,7 @@ class PodmanTransport:
         *,
         port: int,
         connection_id: str,
+        local_port: int | None = None,
         remote_host: str = "127.0.0.1",
         workspace_options: Callable[[ssh.SSHRoute], list[str]] | None = None,
     ) -> int:
@@ -189,7 +198,11 @@ class PodmanTransport:
             )
             reserved = None
             if existing := state.tcp.get(endpoint):
-                if existing.container_id == connection_id and existing.workspace == workspace:
+                if (
+                    existing.container_id == connection_id
+                    and existing.workspace == workspace
+                    and (local_port is None or local_port == existing.port)
+                ):
                     if existing.session.is_running():
                         return existing.port
                     reserved = existing.port
@@ -201,7 +214,7 @@ class PodmanTransport:
             )
             address = f"[{remote_host}]" if ":" in remote_host else remote_host
             try:
-                local, binding = self._bind_tcp(session, f"{address}:{port}", reserved)
+                local, binding = self._bind_tcp(session, f"{address}:{port}", reserved, local_port)
             except BaseException:
                 if workspace is not None:
                     self._retire_workspace(state, workspace)
@@ -210,11 +223,14 @@ class PodmanTransport:
             return local
 
     def _bind_tcp(
-        self, session: ssh.SSHSession, remote: str, reserved: int | None
+        self, session: ssh.SSHSession, remote: str, reserved: int | None, local_port: int | None
     ) -> tuple[int, str]:
-        candidates = [reserved] if reserved is not None else list(_PORTS)
-        if reserved is None:
+        requested = reserved if reserved is not None else local_port
+        if requested is None:
+            candidates = list(self._dynamic_ports)
             SystemRandom().shuffle(candidates)
+        else:
+            candidates = [requested]
         for port in candidates:
             if reserved is None and not self._reserve_port(port):
                 continue
@@ -227,10 +243,14 @@ class PodmanTransport:
                 # Mux errors omit bind details; verify collisions before retrying.
                 if not isinstance(exc, ssh.TransportError) or self._port_available(port):
                     raise
-                if reserved is not None:
-                    raise _LocalPortInUseError(str(exc)) from exc
+                if requested is not None:
+                    raise ssh.TransportError(
+                        f"Local SSH tunnel port {port} is already in use"
+                    ) from exc
             else:
                 return port, binding
+        if requested is not None:
+            raise ssh.TransportError(f"Local SSH tunnel port {requested} is already in use")
         raise ssh.TransportError(
             f"No available local SSH tunnel port in {_PORTS.start}-{_PORTS.stop - 1}"
         )

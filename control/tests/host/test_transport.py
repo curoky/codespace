@@ -951,6 +951,51 @@ def test_tcp_port_pool_skips_occupied_ports_and_reports_exhaustion(
         transport.close()
 
 
+def test_fixed_publications_keep_their_ports_regardless_of_host_scan_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(openssh.subprocess, "Popen", _master_factory([]))
+    monkeypatch.setattr(PodmanTransport, "_port_available", staticmethod(lambda _port: True))
+    monkeypatch.setattr(transport_module.SystemRandom, "shuffle", lambda self, ports: None)
+    publication = PublishedPort(target=8040, published=48040, host_ip="127.0.0.1")
+    pins = {"home": 40000, "other": 50010}
+
+    for order in [("home", "other"), ("other", "home")]:
+        transport = PodmanTransport(pins.keys(), runtime_parent=tmp_path, fixed_ports=pins.values())
+        try:
+            assert (
+                transport.forward_tcp("home", "home", port=8000, connection_id="service") == 40001
+            )
+            for host in order:
+                assert (
+                    transport.forward_published_port(
+                        host, publication, connection_id=host, local_port=pins[host]
+                    )
+                    == pins[host]
+                )
+        finally:
+            transport.close()
+
+
+def test_occupied_fixed_port_does_not_fall_back_to_a_different_port(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(openssh.subprocess, "Popen", _master_factory([]))
+    attempts = []
+
+    def available(port: int) -> bool:
+        attempts.append(port)
+        return port != 50010
+
+    with _transport(tmp_path, {"home"}) as transport:
+        monkeypatch.setattr(transport, "_port_available", available)
+        with pytest.raises(TransportError, match="Local SSH tunnel port 50010 is already in use"):
+            transport.forward_tcp(
+                "home", "home", port=48040, connection_id="workspace", local_port=50010
+            )
+        assert attempts == [50010]
+
+
 def test_workspace_port_bind_failure_preserves_other_listeners(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

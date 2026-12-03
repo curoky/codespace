@@ -15,9 +15,14 @@ class Runtime:
     def __init__(self, config: Config, *, transport: PodmanTransport | None = None) -> None:
         tokens = credentials.load_tokens()
         self.config = config
-        self.hosts = HostRuntime(
-            transport if transport is not None else PodmanTransport(config.hosts), config.hosts
-        )
+        if transport is None:
+            fixed_ports = {
+                port
+                for project in config.projects.values()
+                for port in project.tunnel_local_ports.values()
+            }
+            transport = PodmanTransport(config.hosts, fixed_ports=fixed_ports)
+        self.hosts = HostRuntime(transport, config.hosts)
         self.operations = OperationStore()
         self.access = Access(self.hosts, config)
         self.inventory = Inventory(self.hosts, self.access)

@@ -36,7 +36,8 @@ class FakeTransport:
 
     def forward_tcp(self, host: str, destination: str, **kwargs: object) -> int:
         self.forwarded.append((host, destination, kwargs))
-        return 49000 + len(self.forwarded)
+        local_port = kwargs.get("local_port")
+        return local_port if isinstance(local_port, int) else 49000 + len(self.forwarded)
 
     def client(self, _host: str) -> object:
         return object()
@@ -180,8 +181,9 @@ def test_dashboard_isolates_host_failure(config: Config, monkeypatch: pytest.Mon
     assert {project["id"] for project in dashboard["projects"]} == set(config.projects)
 
 
-def test_inventory_forwards_all_publications_and_unpublished_workspace_tunnel_ports(
-    config: Config, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("mapping_host", ["home", "office"])
+def test_inventory_forwards_all_publications_and_unpublished_workspace_ports(
+    config: Config, monkeypatch: pytest.MonkeyPatch, mapping_host: str
 ) -> None:
     workspace = (
         config.workspace_spec("codespace", "home", "debug")
@@ -220,7 +222,9 @@ def test_inventory_forwards_all_publications_and_unpublished_workspace_tunnel_po
         ],
     )
     data = config.model_dump()
-    data["project_defaults"]["tunnel_ports"] = [8005, 8040, 8005]
+    data["project_defaults"]["tunnel_remote_ports"] = [8005, 8040, 8005]
+    data["projects"]["codespace"]["hosts"].append("office")
+    data["projects"]["codespace"]["tunnel_local_ports"] = {f"42040@{mapping_host}": 50010}
     data["services"]["support"]["container"]["ports"] = [
         {"target": 8080, "host_ip": "127.0.0.1", "published": 8110}
     ]
@@ -247,7 +251,8 @@ def test_inventory_forwards_all_publications_and_unpublished_workspace_tunnel_po
         (8040, 42040),
         (8005, None),
     ]
-    assert [t["local_port"] for t in tunnels] == [49001, 49002, 49003]
+    fixed = 50010 if mapping_host == "home" else None
+    assert [t["local_port"] for t in tunnels] == [49001, fixed or 49002, 49003]
     support = next(item for item in dashboard["services"] if item["id"] == "support")
     assert [(t["host_ip"], t["published"]) for t in support["hosts"][0]["tunnels"]] == [
         ("127.0.0.1", 43008),
@@ -255,9 +260,54 @@ def test_inventory_forwards_all_publications_and_unpublished_workspace_tunnel_po
     ]
     assert transport.retained["home"] == ["workspace-id", "service-id"]
     assert len(transport.forwarded) == 5
+    assert [item[2].get("local_port") for item in transport.forwarded] == [
+        None,
+        fixed,
+        None,
+        None,
+        None,
+    ]
     assert transport.forwarded[2][1] == workspace.ssh_alias
     assert transport.forwarded[2][2]["port"] == 8005
     assert all(item[1] == "home" for item in [*transport.forwarded[:2], *transport.forwarded[3:]])
+
+
+@pytest.mark.parametrize("second_workspace", [False, True])
+def test_inventory_reports_ambiguous_fixed_publications(
+    config: Config, monkeypatch: pytest.MonkeyPatch, second_workspace: bool
+) -> None:
+    data = config.model_dump()
+    data["projects"]["codespace"]["tunnel_local_ports"] = {"42040@home": 50010}
+    transport = FakeTransport()
+    control = Runtime(Config.model_validate(data), transport=transport)  # type: ignore[arg-type]
+    primary = config.workspace_spec("codespace", "home", "a").to_workspace(
+        "workspace-a", "sha256:current", status="running"
+    )
+    primary.published_ports.append(PublishedPort(target=8040, published=42040, host_ip="127.0.0.1"))
+    deployed = [primary]
+    secondary = primary
+    if second_workspace:
+        secondary = config.workspace_spec("codespace", "home", "b").to_workspace(
+            "workspace-b", "sha256:current", status="running"
+        )
+        deployed.append(secondary)
+    secondary.published_ports.append(PublishedPort(target=8080, published=42040, host_ip="::1"))
+    monkeypatch.setattr(
+        workspaces, "list_workspaces", lambda _, host: deployed if host == "home" else []
+    )
+    monkeypatch.setattr(services, "list_services", lambda *_: [])
+    monkeypatch.setattr(ssh, "write_route", lambda _: None)
+
+    collect_inventory(control.inventory)
+
+    assert not transport.forwarded
+    tunnels = [
+        tunnel for workspace in build(control)["workspaces"] for tunnel in workspace["tunnels"]
+    ]
+    assert len(tunnels) == 2
+    for tunnel in tunnels:
+        assert tunnel["local_port"] is None
+        assert "42040@home matches multiple TCP publications" in tunnel["error"]
 
 
 def test_tunnel_failure_is_reported_per_port_without_hiding_inventory(

@@ -40,7 +40,9 @@ from control.workspaces import (
 CONFIG_PATH = Path.home() / ".config/codespace/config.yaml"
 
 type TcpPort = Annotated[StrictInt, Field(ge=1, le=65535)]
-type TunnelPorts = list[TcpPort]
+type RemoteTunnelPorts = list[TcpPort]
+type PublishedTunnelKey = Annotated[str, Field(pattern=r"^[1-9][0-9]{0,4}@[^@]+$")]
+type LocalTunnelPort = Annotated[StrictInt, Field(ge=1024, le=65535)]
 
 
 class FrozenModel(BaseModel):
@@ -107,7 +109,7 @@ class HostConfig(FrozenModel):
 class ProjectDefaults(FrozenModel):
     toolpack_image: NonBlankString | None = None
     encrypted: bool = False
-    tunnel_ports: TunnelPorts = Field(default_factory=list)
+    tunnel_remote_ports: RemoteTunnelPorts = Field(default_factory=list)
     container: ContainerLayer = Field(default_factory=ContainerLayer)
 
 
@@ -117,7 +119,8 @@ class ProjectConfig(FrozenModel):
     hosts: list[HostId]
     open_path: WorkspacePath | None = None
     encrypted: bool | None = None
-    tunnel_ports: TunnelPorts | None = None
+    tunnel_remote_ports: RemoteTunnelPorts | None = None
+    tunnel_local_ports: dict[PublishedTunnelKey, LocalTunnelPort] = Field(default_factory=dict)
     container: ContainerLayer | None = None
 
     @model_validator(mode="after")
@@ -149,7 +152,7 @@ class ProjectConfig(FrozenModel):
 
 class ServiceConfig(FrozenModel):
     hosts: list[HostId]
-    tunnel_ports: TunnelPorts = Field(default_factory=list)
+    tunnel_remote_ports: RemoteTunnelPorts = Field(default_factory=list)
     container: ContainerLayer = Field(default_factory=ContainerLayer)
 
 
@@ -166,7 +169,17 @@ class Config(FrozenModel):
     def _validate_contracts(self) -> Config:
         if self.project_defaults.container.image is None:
             raise ValueError("project_defaults.container.image is required")
+        fixed_ports: set[int] = set()
         for project_id, project in self.projects.items():
+            for endpoint, port in project.tunnel_local_ports.items():
+                published, _, host = endpoint.partition("@")
+                if int(published) > 65535 or host not in project.hosts:
+                    raise ValueError(
+                        f"invalid tunnel_local_ports endpoint {endpoint!r} for {project_id!r}"
+                    )
+                if port in fixed_ports:
+                    raise ValueError(f"duplicate local tunnel port {port}")
+                fixed_ports.add(port)
             for host in project.hosts:
                 if host not in self.hosts:
                     raise ValueError(f"project {project_id!r} references unknown host {host!r}")
@@ -204,12 +217,9 @@ class Config(FrozenModel):
             configured.container,
         )
 
-    def project_tunnel_ports(self, project: str) -> list[int]:
-        ports = self.projects[project].tunnel_ports
-        return self.project_defaults.tunnel_ports if ports is None else ports
-
-    def service_tunnel_ports(self, service: str) -> list[int]:
-        return self.services[service].tunnel_ports
+    def project_tunnel_remote_ports(self, project: str) -> list[int]:
+        ports = self.projects[project].tunnel_remote_ports
+        return self.project_defaults.tunnel_remote_ports if ports is None else ports
 
     def project_encrypted(self, project: str) -> bool:
         encrypted = self.projects[project].encrypted
@@ -242,7 +252,7 @@ class Config(FrozenModel):
             service=service,
             host=host,
             container=container,
-            tunnel_ports=self.service_tunnel_ports(service),
+            tunnel_remote_ports=self.services[service].tunnel_remote_ports,
         )
 
     def require_placement(self, resource: Resource) -> None:

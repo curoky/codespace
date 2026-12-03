@@ -36,7 +36,7 @@ hosts:
 
 project_defaults:
   encrypted: true
-  tunnel_ports: [8007, 8008]
+  tunnel_remote_ports: [8007, 8008]
   toolpack_image: ghcr.io/curoky/codespace:workspace-toolpack
   container:
     image: ghcr.io/curoky/codespace:workspace-debian13
@@ -82,11 +82,20 @@ project_defaults:
 
 projects:
   codespace:
+    # Optional: pin Mac ports for actual Host TCP publications (<published>@<host>).
+    # Set matching published ports under container.ports to keep them across rebuilds.
+    # tunnel_local_ports:
+    #   "48040@cpu1": 50010
+    #   "48040@h100": 50020
     source:
       - {type: github, repository: curoky/codespace}
     hosts: [cpu1, h100, cpu2]
     encrypted: false
     container:
+      # Fixed publications allow one Workspace using these ports per Host.
+      # ports:
+      #   - {target: 8030, host_ip: 0.0.0.0}
+      #   - {target: 8040, published: 48040, host_ip: 127.0.0.1}
       volumes:
         - ${RESOURCE_DATA}/workspace:/workspace
 
@@ -126,7 +135,7 @@ projects:
 services:
   image-maintenance:
     hosts: [cpu1, cpu2, h100]
-    tunnel_ports: [8008]
+    tunnel_remote_ports: [8008]
     container:
       image: ghcr.io/curoky/codespace:service-image-maintenance
       platform: linux/amd64
@@ -139,7 +148,7 @@ services:
   credential-share:
     hosts: [cpu1, cpu2, h100]
     # Only include 8081 here if this deployment also supplies the external LLM gateway.
-    tunnel_ports: [8008]
+    tunnel_remote_ports: [8008]
     container:
       image: ghcr.io/curoky/codespace:service-credential-share
       platform: linux/amd64
@@ -153,7 +162,7 @@ services:
 
   transcription-scheduler:
     hosts: [h100]
-    tunnel_ports: [8080]
+    tunnel_remote_ports: [8080]
     container:
       image: ghcr.io/curoky/codespace:service-transcription-scheduler
       platform: linux/amd64
@@ -187,7 +196,7 @@ services:
 
   vllm:
     hosts: [h100]
-    tunnel_ports: [8080, 8008]
+    tunnel_remote_ports: [8080, 8008]
     container:
       image: ghcr.io/curoky/codespace:service-vllm
       platform: linux/amd64
@@ -204,7 +213,7 @@ services:
 
   sglang:
     hosts: [h100]
-    tunnel_ports: [8080, 8008]
+    tunnel_remote_ports: [8080, 8008]
     container:
       image: ghcr.io/curoky/codespace:service-sglang
       platform: linux/amd64
@@ -221,7 +230,7 @@ services:
 
   chatbox:
     hosts: [h100]
-    tunnel_ports: [8080, 8008]
+    tunnel_remote_ports: [8080, 8008]
     container:
       image: ghcr.io/curoky/codespace:service-chatbox
       platform: linux/amd64

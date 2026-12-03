@@ -53,7 +53,7 @@ def test_apply_replaces_container_and_resolves_data_placeholder(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     data = manager.config.model_dump()
-    data["services"]["vllm"]["tunnel_ports"] = [8080]
+    data["services"]["vllm"]["tunnel_remote_ports"] = [8080]
     data["services"]["vllm"]["container"]["ports"] = [{"target": 8008, "host_ip": "127.0.0.1"}]
     data["services"]["vllm"]["container"]["volumes"] = [
         "${RESOURCE_DATA}/models:/model-data",
