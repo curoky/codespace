@@ -41,7 +41,7 @@ Workspace 的 Home 配置是开发基线，随镜像发布，macOS 从本机 che
 | macOS | [开发环境](macos/AGENTS.md) | 装配本机工具、Home、SSH client 和用户服务。 |
 | macOS | [Gemini Quota](macos/apps/gemini-quota/AGENTS.md) | 显示剩余额度的原生浮窗。 |
 | macOS | [Screen Task](macos/apps/screen-task/AGENTS.md) | 在亮屏或解锁时执行配置的任务。 |
-| Control | [Control Plane](control/AGENTS.md) | 管理远端实例与访问入口；依赖方向为 `web -> plane -> workspaces/services -> host`。 |
+| Control | [Control Plane](control/AGENTS.md) | 管理远端实例与访问入口；Web 编排独立的生命周期、库存与访问模块，底层共用 Host 适配器。 |
 | Remote / Workspace | [Workspace](remote/workspace/AGENTS.md) | 主力开发镜像、工具链和共享 Home 基线。 |
 | Remote / Workspace | [Workspace Agent](remote/workspace/agent/AGENTS.md) | 容器内的仓库初始化、Git 状态和应用连接凭据接口。 |
 | Remote / Workspace | [Toolpack](remote/workspace/toolpack/AGENTS.md) | 独立构建、按需挂载的只读开发工具。 |

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from control.host.transport import SSHRoute
+from control.host.ssh import SSHRoute
 from control.workspaces import (
     ProviderSource,
     Workspace,

@@ -1,42 +1,27 @@
-"""Shared lifecycle behavior for Service and Workspace resources."""
+"""HTTP contract shared by Workspace and Service operations."""
 
 from types import SimpleNamespace
 
 import pytest
+from fastapi.testclient import TestClient
 
-from control import plane as control_module
+from control import credentials
 from control.config import Config
 from control.host import container
-from control.plane import ControlPlane
-from control.resources import Resource, ResourceConflict, ResourceNotFound
+from control.resources import Resource
+from control.runtime import Runtime
+from control.web.app import create_app
 
 
 @pytest.fixture
-def manager(config: Config, monkeypatch: pytest.MonkeyPatch) -> ControlPlane:
-    monkeypatch.setattr(
-        control_module, "load_tokens", lambda: {"github": "token", "gitlab": "token"}
-    )
-    control = ControlPlane(config, transport=SimpleNamespace())  # type: ignore[arg-type]
-    return control
+def runtime(config: Config) -> Runtime:
+    return Runtime(config, transport=SimpleNamespace())  # type: ignore[arg-type]
 
 
-def test_operations_are_isolated_by_kind_and_host(manager: ControlPlane) -> None:
-    data = manager.config.model_dump()
-    data["services"]["support"]["hosts"].append("office")
-    manager.config = Config.model_validate(data)
-    resources = [
-        Resource("home", "support"),
-        Resource("office", "support"),
-        Resource("home", "support", "scratch"),
-    ]
-    for resource in resources:
-        manager.queue(resource)
-    assert len(manager.operations.list()) == 3
-    manager.operations.update("home", resources[0].id, status="failed")
-    manager.dismiss_failed(resources[0])
-    assert {(item.host, item.id) for item in manager.operations.list()} == {
-        (item.host, item.id) for item in resources[1:]
-    }
+def _path(resource: Resource) -> str:
+    if resource.project is None:
+        return f"/api/services/{resource.name}/hosts/{resource.host}"
+    return f"/api/projects/{resource.project}/hosts/{resource.host}/workspaces/{resource.name}"
 
 
 @pytest.mark.parametrize(
@@ -48,74 +33,99 @@ def test_operations_are_isolated_by_kind_and_host(manager: ControlPlane) -> None
         Resource("office", "debug", "scratch"),
     ],
 )
-def test_unknown_placement_fails_before_transport(
-    manager: ControlPlane, resource: Resource
-) -> None:
-    for action in (manager.queue, manager.logs, manager.remove, manager.dismiss_failed):
-        with pytest.raises(ResourceNotFound):
-            action(resource)
-    assert manager.operations.list() == []
+def test_unknown_placement_fails_before_transport(runtime: Runtime, resource: Resource) -> None:
+    client = TestClient(create_app(runtime=runtime))
+    path = _path(resource)
+    if resource.project is None:
+        queue_path = f"{path}/apply"
+        operation_path = f"{path}/operation"
+    else:
+        queue_path = f"{path}/rebuild"
+        operation_path = (
+            f"/api/projects/{resource.project}/hosts/{resource.host}/operations/{resource.name}"
+        )
+    assert client.post(queue_path).status_code == 404
+    assert client.get(f"{path}/logs").status_code == 404
+    assert client.delete(path).status_code == 404
+    assert client.delete(operation_path).status_code == 404
+    assert runtime.operations.list() == []
 
 
 def test_only_provider_workspace_resolves_credentials(
-    manager: ControlPlane, monkeypatch: pytest.MonkeyPatch
+    config: Config, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     resolved: list[str] = []
 
-    def resolve(provider: str) -> str:
-        resolved.append(provider)
-        return "token"
+    class RecordingTokens(dict[str, str]):
+        def __getitem__(self, provider: str) -> str:
+            resolved.append(provider)
+            return super().__getitem__(provider)
 
-    monkeypatch.setattr(manager, "_token", resolve)
-    manager.queue(Resource("home", "support"))
-    manager.queue(Resource("home", "debug", "scratch"))
-    manager.queue(Resource("home", "debug", "personal"))
+    monkeypatch.setattr(
+        credentials, "load_tokens", lambda: RecordingTokens(github="token", gitlab="token")
+    )
+    runtime = Runtime(config, transport=SimpleNamespace())  # type: ignore[arg-type]
+    monkeypatch.setattr(runtime.workspaces, "deploy", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(runtime.services, "apply", lambda *_args, **_kwargs: None)
+    client = TestClient(create_app(runtime=runtime))
+    assert client.post("/api/services/support/hosts/home/apply").status_code == 202
+    payload = {"host": "home", "workspace": "debug"}
+    for project in ("scratch", "personal"):
+        response = client.post(f"/api/projects/{project}/workspaces", json=payload)
+        assert response.status_code == 202
     assert resolved == []
 
-    manager.queue(Resource("home", "debug", "codespace"))
+    response = client.post("/api/projects/codespace/workspaces", json=payload)
+    assert response.status_code == 202
     assert resolved == ["github"]
-    assert len(manager.operations.list()) == 4
 
 
 @pytest.mark.parametrize("project", [None, "scratch"])
 def test_missing_container_removal_keeps_domain_semantics(
-    manager: ControlPlane, monkeypatch: pytest.MonkeyPatch, project: str | None
+    runtime: Runtime, monkeypatch: pytest.MonkeyPatch, project: str | None
 ) -> None:
-    manager.transport = SimpleNamespace(client=lambda _host: object())  # type: ignore[assignment]
+    runtime.hosts.transport = SimpleNamespace(client=lambda _host: object())  # type: ignore[assignment]
     monkeypatch.setattr(container, "find_container", lambda *_args, **_kwargs: None)
     resource = Resource("home", "support", project)
+    response = TestClient(create_app(runtime=runtime)).delete(_path(resource))
     if project is None:
-        assert manager.remove(resource) is False
+        assert response.json() == {"removed": False, "data_removed": False}
     else:
-        with pytest.raises(ResourceNotFound, match="not found"):
-            manager.remove(resource)
+        assert response.status_code == 404
+        assert "not found" in response.json()["error"]
 
 
 @pytest.mark.parametrize("project", [None, "scratch"])
 @pytest.mark.parametrize("status", ["queued", "running"])
 def test_remove_rejects_an_in_flight_write_before_transport(
-    manager: ControlPlane, project: str | None, status: str
+    runtime: Runtime, project: str | None, status: str
 ) -> None:
     resource = Resource("home", "support", project)
-    manager.queue(resource)
-    manager.operations.update(resource.host, resource.id, status=status)  # type: ignore[arg-type]
+    runtime.operations.reserve(resource)
+    client = TestClient(create_app(runtime=runtime))
 
-    with pytest.raises(ResourceConflict, match="already running"):
-        manager.remove(resource, purge=True)
+    with runtime.operations.run(resource) as stage:
+        if status == "running":
+            stage("pulling image")
+        response = client.delete(_path(resource), params={"purge": "true"})
+        assert response.status_code == 409
+        assert "already running" in response.json()["error"]
+        assert runtime.operations.list()[0].status == status
 
-    assert manager.operations.list()[0].status == status
 
+def test_remove_retains_and_reraises_failure(runtime: Runtime) -> None:
+    def fail(_host: str) -> None:
+        raise RuntimeError("connection failed")
 
-def test_remove_retains_and_reraises_failure(manager: ControlPlane) -> None:
-    manager.transport = SimpleNamespace(  # type: ignore[assignment]
-        client=lambda _host: (_ for _ in ()).throw(RuntimeError("connection failed"))
-    )
+    runtime.hosts.transport = SimpleNamespace(client=fail)  # type: ignore[assignment]
     resource = Resource("home", "support")
+    client = TestClient(create_app(runtime=runtime), raise_server_exceptions=False)
 
-    with pytest.raises(RuntimeError, match="connection failed"):
-        manager.remove(resource)
+    response = client.delete(_path(resource))
+    assert response.status_code == 500
+    assert response.json() == {"error": "RuntimeError: connection failed"}
 
-    failed = manager.operations.list()[0]
+    failed = runtime.operations.list()[0]
     assert failed.id == resource.id
     assert failed.status == "failed"
     assert failed.error == "RuntimeError: connection failed"

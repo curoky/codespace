@@ -10,7 +10,7 @@ import pytest
 
 from control import credentials
 from control.config import Config
-from control.plane import ControlPlane
+from control.runtime import Runtime
 
 
 @pytest.fixture
@@ -91,15 +91,14 @@ def test_control_loads_before_opening_transport_and_keeps_values_out_of_config(
             "project_defaults": {"toolpack_image": "resource", "container": {"image": "workspace"}},
         }
     )
-    control = ControlPlane(config, transport=SimpleNamespace())  # type: ignore[arg-type]
-    assert control._token("github") == "fixture-github-token"
-    assert control.token_status() == {"github": True, "gitlab": True}
+    control = Runtime(config, transport=SimpleNamespace())  # type: ignore[arg-type]
+    assert control.workspaces.token_status() == {"github": True, "gitlab": True}
     assert "fixture-github-token" not in str(config.model_dump())
 
     def unexpected_transport(*_args: object, **_kwargs: object) -> None:
         pytest.fail("transport must not open when credential resolution fails")
 
-    monkeypatch.setattr("control.plane.PodmanTransport", unexpected_transport)
+    monkeypatch.setattr("control.runtime.PodmanTransport", unexpected_transport)
     csecret.unlink()
     with pytest.raises(RuntimeError, match="cannot load github token"):
-        ControlPlane(config)
+        Runtime(config)

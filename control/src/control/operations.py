@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from threading import Lock
+from traceback import format_exc
 from typing import Literal
 
 from loguru import logger
 from pydantic import BaseModel, ConfigDict
 
-from control.resources import ResourceConflict, ResourceKind
+from control.resources import Resource, ResourceConflict, ResourceKind
 
 type OperationStatus = Literal["queued", "running", "failed"]
+type Progress = Callable[[str], None]
 
 
 def describe_error(exc: BaseException) -> str:
@@ -33,7 +35,7 @@ def describe_error(exc: BaseException) -> str:
 class Operation(BaseModel):
     """One in-flight or failed lifecycle operation."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
     id: str
     kind: ResourceKind
@@ -52,8 +54,17 @@ class OperationStore:
         self._operations: dict[tuple[str, str], Operation] = {}
         self._lock = Lock()
 
-    def create(self, operation: Operation) -> Operation:
-        key = (operation.host, operation.id)
+    def reserve(self, resource: Resource) -> Operation:
+        key = (resource.host, resource.id)
+        operation = Operation(
+            id=resource.id,
+            kind=resource.kind,
+            host=resource.host,
+            resource=resource.name,
+            project=resource.project,
+            status="queued",
+            stage="queued",
+        )
         with self._lock:
             existing = self._operations.get(key)
             if existing is not None and existing.status in {"queued", "running"}:
@@ -63,56 +74,50 @@ class OperationStore:
             self._operations[key] = operation
         return operation
 
-    def update(
+    def _record(
         self,
-        host: str,
-        resource_id: str,
-        *,
-        status: OperationStatus | None = None,
-        stage: str | None = None,
+        key: tuple[str, str],
+        status: OperationStatus,
+        stage: str,
         error: str | None = None,
     ) -> None:
         with self._lock:
-            operation = self._operations[(host, resource_id)]
-            updates = {
-                key: value
-                for key, value in {"status": status, "stage": stage, "error": error}.items()
-                if value is not None
-            }
-            self._operations[(host, resource_id)] = operation.model_copy(update=updates)
-
-    def remove(self, host: str, resource_id: str) -> None:
-        with self._lock:
-            self._operations.pop((host, resource_id), None)
+            self._operations[key] = self._operations[key].model_copy(
+                update={"status": status, "stage": stage, "error": error}
+            )
 
     @contextmanager
-    def run(self, host: str, resource_id: str, *, reraise: bool = False) -> Generator[None]:
+    def run(self, resource: Resource, *, reraise: bool = False) -> Generator[Progress]:
         """Complete a queued operation or retain its failure without rollback."""
+        key = (resource.host, resource.id)
+
+        def stage(message: str) -> None:
+            self._record(key, "running", message)
+
         try:
-            yield
+            yield stage
         except Exception as exc:
-            logger.exception("failed operation {} on Host {}", resource_id, host)
-            self.update(
-                host,
-                resource_id,
-                status="failed",
-                stage="failed",
-                error=describe_error(exc),
+            # Loguru's diagnostic tracebacks can include provider credentials in locals.
+            logger.error(
+                "failed operation {} on Host {}:\n{}", resource.id, resource.host, format_exc()
             )
+            self._record(key, "failed", "failed", describe_error(exc))
             if reraise:
                 raise
         else:
-            self.remove(host, resource_id)
+            with self._lock:
+                del self._operations[key]
 
-    def dismiss_failed(self, host: str, resource_id: str) -> bool:
+    def dismiss_failed(self, resource: Resource) -> bool:
         with self._lock:
-            key = (host, resource_id)
+            key = (resource.host, resource.id)
             operation = self._operations.get(key)
             if operation is None:
                 return False
             if operation.status != "failed":
                 raise ResourceConflict(
-                    f"operation for {resource_id!r} on host {host!r} is still {operation.status}"
+                    f"operation for {resource.id!r} on host {resource.host!r} "
+                    f"is still {operation.status}"
                 )
             del self._operations[key]
             return True

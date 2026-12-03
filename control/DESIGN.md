@@ -5,11 +5,12 @@
 
 ## Inventory
 
-[Web](src/control/web/app.py) 在启动、显式刷新和生命周期操作结束（含失败）时向
-[ControlPlane](src/control/plane.py) 请求扫描；本机 HTTP readiness 不等待远端 discovery。
-扫描请求共享一个 worker，繁忙期间合并为至多一轮待处理扫描。断线检测只检查本机已建立的 SSH
-进程，不定时扫描健康 Host；不在忙碌 worker 后排队，重连失败按检测周期继续尝试。
-关闭时先阻止新扫描并等待已在执行的线程结束，再关闭传输。
+[Web](src/control/web/app.py) 在启动、显式刷新和部署或删除结束（含失败）时向
+[Inventory](src/control/inventory.py) 请求扫描；本机 HTTP readiness 不等待远端 discovery。
+扫描请求共享一个 AnyIO 调度任务，繁忙期间合并为至多一轮待处理扫描。Host I/O 直接在带独立
+并发限额的 worker 线程运行，不占普通 HTTP 工作的容量。断线检测不执行远端 I/O，跳过忙碌的 Host，
+只重扫连接已断开或首次连接失败的 Host，不定时扫描健康 Host，也不在忙碌扫描后排队。
+关闭时先拒绝新扫描、清除待处理请求并等待正在执行的 Host 调用，再关闭传输。
 
 每个 Host 先发布容器 metadata，再追加 image checks 和转发；初次扫描尚未返回的 Host
 显示 loading，查询失败发布错误而非空 inventory 或旧成功。Image freshness 只比较
@@ -18,22 +19,29 @@ Host 本地镜像，不查 registry 或另加 Web cache。Inventory 可按实际
 
 ## SSH & Port Forwarding
 
-- [Transport](src/control/host/transport.py) 使用系统 OpenSSH，ProxyJump 由 OpenSSH 配置拥有。
+- [Transport](src/control/host/transport.py) 通过 [OpenSSH](src/control/host/ssh.py) 管理 Podman
+  会话和转发归属，ProxyJump 由系统 SSH 配置拥有。[Access](src/control/access.py) 选择实际转发端点。
   运行中容器的所有 TCP publication（含 Workspace SSH）均经 Host SSH 转发到 Mac
   loopback，不判断 Host 是否可直连、不维护额外 allowlist。UDP 只显示，不转发。
 - 对 application port 省略 published 时由 Podman 分配，实际映射只读 metadata，不回写
   配置。Workspace 的 `tunnel_ports` 经容器 SSH 补充未 publish 的端口；Service 无容器
   SSH，部署时为缺少 publication 的 tunnel port 建立 loopback 随机 publication。
   已 publish 的端口优先，不重复转发，也不靠新配置补齐已部署的 publication。
-- 初始 inventory、create/rebuild/apply 与后续 inventory 刷新自动建立转发。Host
-  publication 复用 Podman 所属 SSH master，通过 forward/cancel 管理各 listener，
-  不为每个端口重复认证或随单个容器回收关闭 Host master。
+- 初始 inventory、create/rebuild/apply 后的 inventory 刷新与按需访问建立 TCP 转发；
+  本地 TCP 转发失败不阻断容器部署或 Agent bootstrap。Podman、Host
+  命令、Agent socket 和 Host publication 复用一个 Host master。未 publish 的端口按
+  Workspace 容器和 SSH 路由复用一个 Workspace master，经 Host master 代理，不同 Workspace
+  不共用会话。每个 listener 独立 forward/cancel；最后一个 listener 回收后关闭 Workspace
+  master，不关闭 Host master。终端与编辑器使用独立的持久 SSH route，不依赖控制面进程。
 - 本地端口池以 transport 声明为准。首次分配跳过占用，绑定冲突可换端口重试，耗尽报错。
   同一进程内，同一 container ID、远端 endpoint 和 SSH options 重连保留本地端口；
   重连失败不释放 reservation，端口冲突报错而非静默换端口。端口不跨控制面重启持久化。
-- 转发以 container ID 归属；remove/replacement 和成功 inventory 清理不再运行的连接。
-  Inventory 与 replacement 临界区互斥，inventory 失败不清理已有连接。Host master 更换
-  时停止其旧 Workspace proxy，再按实际 inventory 重建。关闭控制面释放全部转发。
+  Host 各自持有会话和转发表；进程级端口锁不跨 SSH I/O，只有新会话认证因 GSSAPI 跳板而串行。
+- TCP 和 Agent Unix socket listener 均以 container ID 归属；remove/replacement 和成功 inventory
+  清理不再运行的容器转发。
+  Inventory、删除前的 Git 检查与 replacement 临界区互斥，inventory 失败不清理已有连接。
+  Host master 更换时停止其旧 Workspace proxy，再按实际 inventory 重建；Agent 每次请求重新
+  获取当前 master 的 socket 转发。关闭控制面释放全部转发。
   Web 显示实际地址与逐端口错误，单端口失败不隐藏 Host inventory。
 
 ## Desktop Connections

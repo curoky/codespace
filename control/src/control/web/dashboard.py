@@ -2,14 +2,11 @@
 
 from __future__ import annotations
 
-from control.plane import (
-    ControlPlane,
-    HostFailure,
-    HostInventory,
-    PortTunnel,
-    WorkspaceImageCheck,
-)
+from control.access import PortTunnel
+from control.config import Config
+from control.inventory import HostFailure, HostInventory, WorkspaceImageCheck
 from control.resources import Resource
+from control.runtime import Runtime
 from control.workspaces import Workspace, editor_url
 
 
@@ -55,9 +52,14 @@ def _tunnel_views(tunnels: list[PortTunnel]) -> list[dict[str, object]]:
     ]
 
 
-def build(control: ControlPlane) -> dict[str, object]:
-    config = control.config
-    snapshot = control.inventory()
+def _project_host(config: Config, project: str, host: str) -> dict[str, str | None]:
+    container = config.resolved_project_container(project, host)
+    return {"name": host, "platform": container.platform, "image": container.image}
+
+
+def build(runtime: Runtime) -> dict[str, object]:
+    config = runtime.config
+    snapshot = runtime.inventory.snapshot()
     collected = snapshot.hosts
     inventories = [result for result in collected.values() if isinstance(result, HostInventory)]
     workspaces = [workspace for inventory in inventories for workspace in inventory.workspaces]
@@ -67,7 +69,9 @@ def build(control: ControlPlane) -> dict[str, object]:
         for service in inventory.services
     }
     image_checks = {
-        check.key: check for inventory in inventories for check in inventory.image_checks
+        (inventory.host, *key): check
+        for inventory in inventories
+        for key, check in inventory.image_checks.items()
     }
     tunnels = {
         (inventory.host, resource_id): ports
@@ -96,16 +100,7 @@ def build(control: ControlPlane) -> dict[str, object]:
         "projects": [
             {
                 "id": project_id,
-                "hosts": [
-                    {
-                        "name": host_name,
-                        "platform": config.resolved_project_container(
-                            project_id, host_name
-                        ).platform,
-                        "image": config.resolved_project_container(project_id, host_name).image,
-                    }
-                    for host_name in project.hosts
-                ],
+                "hosts": [_project_host(config, project_id, host) for host in project.hosts],
                 "source": project.source,
                 "description": project.description,
                 "open_path": project.resolved_open_path(),
@@ -144,6 +139,6 @@ def build(control: ControlPlane) -> dict[str, object]:
             }
             for service_id, service in config.services.items()
         ],
-        "operations": sorted(control.operations.list(), key=lambda item: item.kind == "service"),
-        "tokens": control.token_status(),
+        "operations": sorted(runtime.operations.list(), key=lambda item: item.kind == "service"),
+        "tokens": runtime.workspaces.token_status(),
     }

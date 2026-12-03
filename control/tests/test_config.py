@@ -252,7 +252,7 @@ def test_service_resolves_data_without_mutating_config(config: Config) -> None:
 
     resolved = spec.container.resolve_data_path("/home/x/codespace/services/vllm")
 
-    assert [volume.mount() for volume in resolved.volumes] == [
+    assert [volume.model_dump() for volume in resolved.volumes] == [
         {
             "type": "bind",
             "source": "/home/x/codespace/services/vllm",

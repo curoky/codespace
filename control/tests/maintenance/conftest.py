@@ -9,7 +9,7 @@ from typing import Protocol
 
 import pytest
 
-from control.host.transport import SSHRoute
+from control.host.ssh import SSHRoute
 
 
 class Client(Protocol):

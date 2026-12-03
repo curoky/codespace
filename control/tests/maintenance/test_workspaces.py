@@ -11,7 +11,7 @@ from rich.console import Console
 
 from control.config import Config
 from control.host.host import HostDataPaths
-from control.host.transport import SSHRoute
+from control.host.ssh import SSHRoute
 from control.maintenance import workspaces
 
 from .conftest import TransportInstaller

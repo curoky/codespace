@@ -31,11 +31,11 @@ def workspace_agent_binary(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @pytest.fixture
 def config(monkeypatch: pytest.MonkeyPatch) -> Config:
-    from control import plane as control_module
+    from control import credentials
     from control.config import Config
 
     monkeypatch.setattr(
-        control_module, "load_tokens", lambda: {"github": "test-token", "gitlab": "test-token"}
+        credentials, "load_tokens", lambda: {"github": "test-token", "gitlab": "test-token"}
     )
     return Config.model_validate(
         {

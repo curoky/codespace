@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path, PurePosixPath
-from typing import Annotated, cast
+from typing import Annotated
 
 import yaml
 from pydantic import (
@@ -14,7 +14,7 @@ from pydantic import (
     model_validator,
 )
 
-from control.host.container import (
+from control.host.spec import (
     ContainerPorts,
     ContainerSpec,
     ContainerVolumes,
@@ -24,6 +24,7 @@ from control.host.container import (
     RestartPolicy,
     SecretSpec,
     UlimitSpec,
+    VolumeSpec,
 )
 from control.resources import HostId, Resource, ResourceId, ResourceNotFound
 from control.services import ServiceSpec
@@ -73,41 +74,27 @@ class ContainerLayer(FrozenModel):
     shm_size: NonBlankString | None = None
 
 
-def _merge_container_layers(*layers: ContainerLayer | None) -> dict[str, object]:
+def _resolve_container(*layers: ContainerLayer | None) -> ContainerSpec:
     merged: dict[str, object] = {}
+    environment: dict[str, str] = {}
+    volumes: list[VolumeSpec] = []
     for layer in layers:
-        if layer is not None:
-            merged.update(
-                layer.model_dump(
-                    exclude_none=True,
-                    exclude={"environment", "volumes"},
-                )
-            )
-            if layer.environment is not None:
-                environment = dict(cast("dict[str, str]", merged.get("environment", {})))
-                environment.update(layer.environment)
-                merged["environment"] = environment
-            if layer.volumes is not None:
-                if not layer.volumes:
-                    merged["volumes"] = []
-                    continue
-                volumes = list(cast("list[dict[str, object]]", merged.get("volumes", [])))
-                for volume in (item.model_dump() for item in layer.volumes):
-                    position = next(
-                        (
-                            index
-                            for index, current in enumerate(volumes)
-                            if current["source"] == volume["source"]
-                            or current["target"] == volume["target"]
-                        ),
-                        None,
-                    )
-                    if position is not None:
-                        volumes[position] = volume
-                    else:
-                        volumes.append(volume)
-                merged["volumes"] = volumes
-    return merged
+        if layer is None:
+            continue
+        merged.update(layer.model_dump(exclude_none=True, exclude={"environment", "volumes"}))
+        environment.update(layer.environment or {})
+        if layer.volumes is None:
+            continue
+        if not layer.volumes:
+            volumes.clear()
+        for volume in layer.volumes:
+            for index, current in enumerate(volumes):
+                if current.source == volume.source or current.target == volume.target:
+                    volumes[index] = volume
+                    break
+            else:
+                volumes.append(volume)
+    return ContainerSpec.model_validate({**merged, "environment": environment, "volumes": volumes})
 
 
 class HostConfig(FrozenModel):
@@ -204,20 +191,18 @@ class Config(FrozenModel):
 
     def resolved_project_container(self, project: str, host: str) -> ContainerSpec:
         configured = self.projects[project]
-        merged = _merge_container_layers(
+        return _resolve_container(
             self.project_defaults.container,
             self.hosts[host].container,
             configured.container,
         )
-        return ContainerSpec.model_validate(merged)
 
     def resolved_service_container(self, service: str, host: str) -> ContainerSpec:
         configured = self.services[service]
-        merged = _merge_container_layers(
+        return _resolve_container(
             self.hosts[host].container,
             configured.container,
         )
-        return ContainerSpec.model_validate(merged)
 
     def project_tunnel_ports(self, project: str) -> list[int]:
         ports = self.projects[project].tunnel_ports
@@ -231,13 +216,13 @@ class Config(FrozenModel):
         return self.project_defaults.encrypted if encrypted is None else encrypted
 
     def workspace_helper_image(self, host: str) -> str:
-        merged = _merge_container_layers(
+        return _resolve_container(
             self.project_defaults.container,
             self.hosts[host].container,
-        )
-        return ContainerSpec.model_validate(merged).image
+        ).image
 
     def workspace_spec(self, project: str, host: str, workspace: str) -> WorkspaceSpec:
+        self.require_placement(Resource(host, workspace, project))
         configured = self.projects[project]
         container = self.resolved_project_container(project, host)
         return WorkspaceSpec(
@@ -251,6 +236,7 @@ class Config(FrozenModel):
         )
 
     def service_spec(self, service: str, host: str) -> ServiceSpec:
+        self.require_placement(Resource(host, service))
         container = self.resolved_service_container(service, host)
         return ServiceSpec(
             service=service,
@@ -259,13 +245,13 @@ class Config(FrozenModel):
             tunnel_ports=self.service_tunnel_ports(service),
         )
 
-    def resource_spec(self, resource: Resource) -> WorkspaceSpec | ServiceSpec:
-        """Validate desired placement for every resource operation."""
-        kind = "project" if resource.project is not None else "service"
-        name = resource.project if resource.project is not None else resource.name
-        configured = (
-            self.projects.get(name) if resource.project is not None else self.services.get(name)
-        )
+    def require_placement(self, resource: Resource) -> None:
+        if resource.project is None:
+            kind, name = "service", resource.name
+            configured: ProjectConfig | ServiceConfig | None = self.services.get(name)
+        else:
+            kind, name = "project", resource.project
+            configured = self.projects.get(name)
         if configured is None:
             raise ResourceNotFound(f"unknown {kind}: {name}")
         if resource.host not in configured.hosts:
@@ -273,9 +259,6 @@ class Config(FrozenModel):
                 f"host {resource.host!r} is not configured for {kind} {name!r}; "
                 f"allowed: {sorted(configured.hosts)}"
             )
-        if resource.project is not None:
-            return self.workspace_spec(resource.project, resource.host, resource.name)
-        return self.service_spec(resource.name, resource.host)
 
 
 def load_config(path: Path = CONFIG_PATH) -> Config:

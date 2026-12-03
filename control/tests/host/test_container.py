@@ -9,13 +9,7 @@ from podman.domain.containers import Container
 from pydantic import ValidationError
 
 from control.host import container
-from control.host.container import (
-    ContainerSpec,
-    PortSpec,
-    PublishedPort,
-    SecretSpec,
-    VolumeSpec,
-)
+from control.host.spec import ContainerSpec, PortSpec, PublishedPort, SecretSpec, VolumeSpec
 
 
 def test_find_container_checks_ownership_in_one_inspect() -> None:
@@ -127,7 +121,7 @@ def test_podman_mapping_separates_mounts_and_preserves_explicit_ports() -> None:
         }
     )
     client = SimpleNamespace(secrets=SimpleNamespace(exists=lambda _name: True))
-    options = spec.to_podman_options(client, random_tcp_ports=[8080, 8008, 8040])  # type: ignore[arg-type]
+    options = container.podman_options(client, spec, random_tcp_ports=[8080, 8008, 8040])  # type: ignore[arg-type]
 
     assert options["ports"] == {
         "8080/tcp": ("::1", 8110),
@@ -143,7 +137,7 @@ def test_podman_mapping_separates_mounts_and_preserves_explicit_ports() -> None:
 
 def test_named_networks_map_to_podman_attachments() -> None:
     spec = ContainerSpec(image="image", networks=["development", "support"])
-    options = spec.to_podman_options(SimpleNamespace())  # type: ignore[arg-type]
+    options = container.podman_options(SimpleNamespace(), spec)  # type: ignore[arg-type]
 
     assert options["network_mode"] == "bridge"
     assert options["networks"] == {"development": {}, "support": {}}

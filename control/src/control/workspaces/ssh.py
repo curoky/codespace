@@ -7,7 +7,7 @@ import shlex
 import tempfile
 from pathlib import Path
 
-from control.host.transport import SSHRoute, ssh_base_options
+from control.host.ssh import SSHRoute, ssh_base_options
 from control.workspaces import Workspace
 
 # Read the macOS main config directly; routes remain mutable Home state.

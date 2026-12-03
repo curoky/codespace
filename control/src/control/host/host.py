@@ -6,8 +6,8 @@ import shlex
 from dataclasses import dataclass
 from functools import cache
 
-from control.host import transport
-from control.host.transport import SSHRoute
+from control.host import ssh
+from control.host.ssh import SSHRoute
 
 HOST_DATA_DIR_NAME = "codespace"
 WORKSPACES_DATA_DIR_NAME = "workspaces"
@@ -47,7 +47,7 @@ def remote_data_paths(route: SSHRoute) -> HostDataPaths:
         f'"$HOME/{HOST_DATA_DIR_NAME}/{SERVICES_DATA_DIR_NAME}" '
         f'&& printf %s "$HOME/{HOST_DATA_DIR_NAME}"'
     )
-    result = transport.run_host(
+    result = ssh.run_host(
         route,
         command,
         timeout=_DATA_ROOT_TIMEOUT,
@@ -67,7 +67,7 @@ def prepare_directories(route: SSHRoute, targets: list[str]) -> None:
     for target in targets:
         if not target.startswith("/"):
             raise RuntimeError(f"refusing to prepare non-absolute path: {target!r}")
-    transport.run_host(
+    ssh.run_host(
         route,
         "mkdir -p -- " + " ".join(shlex.quote(target) for target in targets),
         timeout=_PREPARE_TIMEOUT,
@@ -79,7 +79,7 @@ def list_workspaces(route: SSHRoute, root: str) -> list[str]:
     """List ``<project>/<workspace>`` directories below the managed root."""
     if not root.startswith("/"):
         raise RuntimeError(f"refusing to list non-absolute workspace root: {root!r}")
-    result = transport.run_host(
+    result = ssh.run_host(
         route,
         f"find {shlex.quote(root)} -mindepth 2 -maxdepth 2 -type d -print0",
         timeout=_WORKSPACE_LIST_TIMEOUT,
@@ -95,7 +95,7 @@ def list_workspaces(route: SSHRoute, root: str) -> list[str]:
 def read_environment(route: SSHRoute, names: list[str], *, required: bool = True) -> dict[str, str]:
     if not names:
         return {}
-    result = transport.run_host(
+    result = ssh.run_host(
         route,
         "env -0",
         timeout=_HOST_ENVIRONMENT_TIMEOUT,

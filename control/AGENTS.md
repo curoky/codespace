@@ -8,11 +8,10 @@ HTTP 只监听 loopback；operation、inventory 和转发属于单进程，不�
 
 ## Key Contracts
 
-- [Config](src/control/config.py) 将声明解析并合并成部署 spec，不修改已加载数据；Host 输入只进入最终 spec，
-  [host/container.py](src/control/host/container.py) 独占 Podman 参数映射。
+- [Config](src/control/config.py) 将声明合并为部署 spec，不修改已加载数据；Host 输入只进入最终 spec。
   [Resource](src/control/resources.py) 统一派生容器名、标签与 operation/API identity。
-- [ControlPlane](src/control/plane.py) 拥有 operation 和 inventory。后台工作先校验、占位；
-  删除错误传回 HTTP，失败记录可查。Web 只投影实际 inventory，不实时查 Host 或把故障显示为空。
+- [Operations](src/control/operations.py) 按资源互斥。后台工作先校验、占位；删除错误传回 HTTP，
+  失败记录可查。Web 只投影最新 inventory，不实时查 Host 或把故障显示为空。
 - 启动从 `~/.local/bin/csecret` 读取 provider token，仅存本机内存，不进 Web 或日志；
   缺失即失败，更新后须重启。Workspace deploy private key 不离开容器。
 - Workspace SSH 只发布到 Host loopback；其他非 loopback publication 须明确认证和网络边界。
@@ -35,9 +34,18 @@ HTTP 只监听 loopback；operation、inventory 和转发属于单进程，不�
   Toolpack sync 按实际 pull digest 更新 payload 与 marker；secret sync 替换同名 Host secret 时先删再建。
   跨 Host 操作不构成事务。
 
-## Change Entry Points
+## Architecture
 
-改 inventory、SSH 转发或 T3/Paseo 连接先读 [DESIGN.md](DESIGN.md)；改 wire protocol
-联动 [Workspace Agent](../remote/workspace/agent/AGENTS.md)，用真实 socket
-和 executable 验证。部署 schema 变化同步示例与 Podman 映射，API 变化联动 [Web](src/control/web/)；
-按边界选择 [tests](tests/)。
+- [Runtime](src/control/runtime.py) 只装配组件；[HTTP API](src/control/web/api.py) 负责输入、后台调度和输出。
+  [Workspace](src/control/workspaces/lifecycle.py) 与 [Service](src/control/services.py) 各自编排部署和删除，
+  通过进度回调报告步骤，不写 operation store。
+- [Inventory](src/control/inventory.py) 拥有扫描与快照；[Access](src/control/access.py) 负责从实际容器获取
+  转发端点与桌面凭据。两者与生命周期共用 Host 临界区，修改这些链路先读 [DESIGN.md](DESIGN.md)。
+- [Host](src/control/host/) 封装 OpenSSH、Podman 和远端文件操作；[容器规格](src/control/host/spec.py)
+  不依赖 Podman SDK，只有 [容器适配器](src/control/host/container.py) 将规格映射为 Podman 参数。
+
+## Validation
+
+运行 `uv run --project control --locked pytest control/tests`。改 wire protocol 联动
+[Workspace Agent](../remote/workspace/agent/AGENTS.md)，用真实 socket 和 executable 验证。
+部署 schema 变化同步示例与 Podman 映射，API 变化联动 [Web](src/control/web/)。
