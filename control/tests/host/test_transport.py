@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import errno
 import os
+import socket
 import stat
 import subprocess
 import sys
@@ -921,9 +922,12 @@ def test_tcp_port_pool_skips_occupied_ports_and_reports_exhaustion(
         if port not in available:
             raise OSError(errno.EADDRINUSE, "Address already in use")
 
+    def setsockopt(level: int, option: int, value: int) -> None:
+        assert (level, option, value) == (socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+
     @contextmanager
     def probe() -> Iterator[SimpleNamespace]:
-        yield SimpleNamespace(bind=bind)
+        yield SimpleNamespace(bind=bind, setsockopt=setsockopt)
 
     monkeypatch.setattr(transport_module.socket, "socket", probe)
     monkeypatch.setattr(transport_module.SystemRandom, "shuffle", lambda self, ports: None)
@@ -994,6 +998,36 @@ def test_occupied_fixed_port_does_not_fall_back_to_a_different_port(
                 "home", "home", port=48040, connection_id="workspace", local_port=50010
             )
         assert attempts == [50010]
+
+
+def test_fixed_forward_can_rebind_after_previous_listener_closes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(openssh.subprocess, "Popen", _master_factory([]))
+    publication = PublishedPort(target=8040, published=48040, host_ip="127.0.0.1")
+    with _transport(tmp_path, {"home"}) as transport:
+        with socket.socket() as listener, socket.socket() as client:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+            listener.listen()
+
+            def forward() -> int:
+                return transport.forward_published_port(
+                    "home", publication, connection_id="workspace", local_port=port
+                )
+
+            with pytest.raises(
+                TransportError, match=f"Local SSH tunnel port {port} is already in use"
+            ):
+                forward()
+            client.connect(("127.0.0.1", port))
+            connection, _ = listener.accept()
+            # The server closes first, leaving its local port in TIME_WAIT.
+            connection.close()
+            assert client.recv(1) == b""
+
+        assert forward() == port
 
 
 def test_workspace_port_bind_failure_preserves_other_listeners(

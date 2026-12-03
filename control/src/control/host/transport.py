@@ -304,6 +304,8 @@ class PodmanTransport:
         # OpenSSH cannot inherit this socket or accept -L port 0.
         try:
             with socket.socket() as listener:
+                # Match OpenSSH: a previous connection in TIME_WAIT is not a listener.
+                listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 listener.bind(("127.0.0.1", port))
         except OSError as exc:
             if exc.errno != errno.EADDRINUSE:
