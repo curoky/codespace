@@ -159,6 +159,70 @@ def test_inventory_publishes_metadata_before_slow_hosts_and_tunnels(
     assert build(control)["services"][0]["hosts"][0]["tunnels"]
 
 
+@pytest.mark.parametrize("slow_stage", ["workspace_ssh", "image_check"])
+def test_published_t3_port_is_ready_before_slow_inventory_work(
+    config: Config, monkeypatch: pytest.MonkeyPatch, slow_stage: str
+) -> None:
+    data = config.model_dump()
+    data["projects"]["scratch"]["tunnel_remote_ports"] = [8007]
+    data["projects"]["codespace"]["tunnel_local_ports"] = {"42040@home": 50010}
+    transport = FakeTransport()
+    control = Runtime(Config.model_validate(data), transport=transport)  # type: ignore[arg-type]
+    first = config.workspace_spec("scratch", "home", "a").to_workspace(
+        "workspace-a", "sha256:current", status="running"
+    )
+    t3 = config.workspace_spec("codespace", "home", "b").to_workspace(
+        "workspace-b", "sha256:current", status="running"
+    )
+    t3.published_ports.append(PublishedPort(target=8040, published=42040, host_ip="127.0.0.1"))
+    started, released = Event(), Event()
+    forward = transport.forward_tcp
+
+    def wait_for_release() -> None:
+        started.set()
+        assert released.wait(5)
+
+    def forward_tcp(host: str, destination: str, **kwargs: object) -> int:
+        if slow_stage == "workspace_ssh" and destination == first.ssh_alias:
+            wait_for_release()
+        return forward(host, destination, **kwargs)
+
+    def check_image(_client: object, _image: str) -> str:
+        if slow_stage == "image_check":
+            wait_for_release()
+        return "sha256:current"
+
+    monkeypatch.setattr(transport, "forward_tcp", forward_tcp)
+    monkeypatch.setattr(container, "local_image_id", check_image)
+    monkeypatch.setattr(
+        workspaces, "list_workspaces", lambda _, host: [first, t3] if host == "home" else []
+    )
+    monkeypatch.setattr(services, "list_services", lambda *_: [])
+    monkeypatch.setattr(ssh, "write_route", lambda _: None)
+
+    assert control.inventory.request()
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        running = executor.submit(run, control.inventory.refresh)
+        try:
+            assert started.wait(2)
+            snapshot = control.inventory.snapshot()
+            assert snapshot.refreshing
+            home = snapshot.hosts["home"]
+            assert isinstance(home, HostInventory)
+            (tunnel,) = home.tunnels[t3.id]
+            assert tunnel.target == 8040
+            assert tunnel.local_port == 50010
+        finally:
+            released.set()
+        running.result(timeout=5)
+
+    home = control.inventory.snapshot().hosts["home"]
+    assert isinstance(home, HostInventory)
+    assert home.tunnels[first.id][0].target == 8007
+    assert home.tunnels[t3.id][0].local_port == 50010
+    assert home.image_checks
+
+
 def test_dashboard_isolates_host_failure(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
     control = Runtime(config, transport=FakeTransport())  # type: ignore[arg-type]
     monkeypatch.setattr(
@@ -252,7 +316,7 @@ def test_inventory_forwards_all_publications_and_unpublished_workspace_ports(
         (8005, None),
     ]
     fixed = 50010 if mapping_host == "home" else None
-    assert [t["local_port"] for t in tunnels] == [49001, fixed or 49002, 49003]
+    assert [t["local_port"] for t in tunnels] == [49001, fixed or 49002, 49005]
     support = next(item for item in dashboard["services"] if item["id"] == "support")
     assert [(t["host_ip"], t["published"]) for t in support["hosts"][0]["tunnels"]] == [
         ("127.0.0.1", 43008),
@@ -267,9 +331,9 @@ def test_inventory_forwards_all_publications_and_unpublished_workspace_ports(
         None,
         None,
     ]
-    assert transport.forwarded[2][1] == workspace.ssh_alias
-    assert transport.forwarded[2][2]["port"] == 8005
-    assert all(item[1] == "home" for item in [*transport.forwarded[:2], *transport.forwarded[3:]])
+    assert all(item[1] == "home" for item in transport.forwarded[:4])
+    assert transport.forwarded[4][1] == workspace.ssh_alias
+    assert transport.forwarded[4][2]["port"] == 8005
 
 
 @pytest.mark.parametrize("second_workspace", [False, True])

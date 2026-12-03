@@ -171,10 +171,15 @@ class Inventory:
         transport.retain_forwards(
             name, [item.container_id for item in resources if item.status == "running"]
         )
-        return replace(
-            state,
-            image_checks=_check_images(client, state.workspaces),
-            tunnels={
-                item.id: self._access.reconcile(item, actual_workspaces) for item in resources
-            },
-        )
+        # Restore Host forwards before starting any Workspace SSH sessions on this Host.
+        for published in (True, False):
+            state = replace(
+                state,
+                tunnels={
+                    item.id: state.tunnels.get(item.id, [])
+                    + self._access.reconcile(item, actual_workspaces, published=published)
+                    for item in resources
+                },
+            )
+            self._publish(state)
+        return replace(state, image_checks=_check_images(client, state.workspaces))

@@ -117,12 +117,18 @@ class Access:
         return endpoints
 
     def reconcile(
-        self, actual: Workspace | Service, host_workspaces: Sequence[Workspace]
+        self,
+        actual: Workspace | Service,
+        host_workspaces: Sequence[Workspace],
+        *,
+        published: bool,
     ) -> list[PortTunnel]:
         if actual.status != "running":
             return []
         tunnels = []
         for target, publication in self._endpoints(actual):
+            if (publication is not None) != published:
+                continue
             try:
                 port = self._forward(actual, target, publication, host_workspaces)
             except Exception as exc:

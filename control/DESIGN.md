@@ -12,7 +12,8 @@
 只重扫连接已断开或首次连接失败的 Host，不定时扫描健康 Host，也不在忙碌扫描后排队。
 关闭时先拒绝新扫描、清除待处理请求并等待正在执行的 Host 调用，再关闭传输。
 
-每个 Host 先发布容器 metadata，再追加 image checks 和转发；初次扫描尚未返回的 Host
+每个 Host 先发布容器 metadata，再依次发布 Host publication 转发、未 publish 的 Workspace SSH
+转发和 image checks。已发布的应用端口不等待 Workspace SSH 或镜像检查。初次扫描尚未返回的 Host
 显示 loading，查询失败发布错误而非空 inventory 或旧成功。Image freshness 只比较
 Host 本地镜像，不查 registry 或另加 Web cache。Inventory 可按实际 metadata 刷新
 [Workspace SSH route](src/control/workspaces/ssh.py)；route 存在不证明 bootstrap 已 ready。
