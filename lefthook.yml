@@ -26,7 +26,13 @@ pre-commit:
 pre-push:
   jobs:
     - name: full-check
-      run: task check:full
+      run: |
+        # Tests create their own repositories, not the hook's worktree.
+        git_vars=$(git rev-parse --local-env-vars) || exit
+        for name in $git_vars; do
+          unset "$name"
+        done
+        exec task check:full
 
 commit-msg:
   commands:
