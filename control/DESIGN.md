@@ -1,7 +1,7 @@
 # Control Plane Design
 
 修改 inventory、SSH 转发或应用连接凭据时读本设计。部署、删除和维护边界见
-[控制面指南](AGENTS.md)；容器内协议见 [Workspace Agent](../remote/workspace/agent/AGENTS.md)。
+[控制面指南](AGENTS.md)；容器内协议见 [Workspace Agent](../remote/workspace/AGENTS.md#workspace-agent)。
 
 ## Inventory
 

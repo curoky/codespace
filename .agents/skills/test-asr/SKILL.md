@@ -5,8 +5,7 @@ description: 构建并验证本地 ASR Scheduler 与 Models 镜像、s6 模型�
 
 # Local ASR Validation
 
-从仓库根目录执行。先读 [Transcription](../../../remote/applications/transcription/AGENTS.md)
-与 [Regression](../../../remote/applications/transcription/regression/AGENTS.md)。
+从仓库根目录执行。先读 [Transcription](../../../remote/applications/transcription/AGENTS.md)。
 
 ## Build
 
@@ -26,8 +25,8 @@ Models 目录整体复制后安装依赖环境；权重不入镜像。确认实�
 本机权重持久目录为 `/workspace/asr-model-data`，编译 cache 为 `/workspace/asr-cache`。
 逐场景部署的模型集合与 placement 以
 `remote/applications/transcription/deployment/<scenario>/models.env` 为准，Scheduler 使用同目录
-`scheduler.yaml`。部署合同见 [Deployment](../../../remote/applications/transcription/deployment/AGENTS.md)；每次只部署一个场景，不在
-这里复制模型清单。[控制面示例](../../../control/config.example.yaml) 展示完整模型集合，
+`scheduler.yaml`。按 [部署合同](../../../remote/applications/transcription/AGENTS.md#deployment)
+一次只部署一个场景。[控制面示例](../../../control/config.example.yaml) 展示完整模型集合，
 不能直接当作单场景部署输入。
 Hugging Face secret 来自 `/run/secrets/huggingface_token`，不打印 token。
 

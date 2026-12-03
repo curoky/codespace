@@ -2,42 +2,35 @@
 
 ## Scope
 
-让各台 Mac 能独立恢复日常开发所需的工具、Home 配置、LaunchAgent 与 SSH client。
-这部分只维护本机环境；运行于 Mac 的远端管理服务属于
-[Control Plane](../control/AGENTS.md)，不在本模块编排 Host 容器。
-安装、升级和应用配置按 [manage-macos-environment](../.agents/skills/manage-macos-environment/SKILL.md)。
-
-## Configuration Sources
-
-[Workspace home](../remote/workspace/rootfs/home/x/) 保存跨平台默认值；
-[macOS Home](home/) 只保存本机平台专属默认值。每台 Mac 从自己的 checkout
-装配 Home，无需连接 Workspace，不同步整套 Home 或凭据。[home-links.sh](maintenance/home-links.sh)
-拥有需要显式装配的路径，其他工具使用原生发现、selector、include 或 source。
+从本机 checkout 维护开发工具、Home、SSH client 与用户服务，不编排远端容器。
+安装与应用按 [manage-macos-environment](../.agents/skills/manage-macos-environment/SKILL.md)。
 
 ## Key Contracts
 
-- [maintenance](maintenance/) 每个脚本是独立操作，不互相调用/source，不扫描未声明路径；
-  缺依赖直接失败，顺序由 Skill 编排。安装与配置、登录、服务启用和默认应用是独立操作。
-- 仓库固定在 `~/workspace/codespace`。原生 selector/include/source 直读最终来源；必要
-  Home 发现入口直接 link，混写凭据/本机状态才 copy，例外原因见分发声明。装配会覆盖
-  对应目标，不清理工具父目录。
-- 分发默认逐项目单行声明；同类 rules/skills/editor 可用循环。撤销条目不自动迁移旧目标；
-  可写链接会回写仓库，copy 隔离回写但重新装配仍覆盖副本。
-- Home 装配提供 `~/.ssh/config`、Workspace 登录 key、known hosts 和 `~/.local/bin/csecret`；
-  SSH 动态 route 归控制面，private key 保持 0600。GUI/LaunchAgent 不假设继承 Shell 环境，
-  plist 不作 Shell 路径展开。
-- Workspace Nixpkgs 软件在本机由 Homebrew 对应包维护；Node tools 只安装 Node CLI。
-  runtime binding 变化须重装 CLI，PATH 切换不能替代。默认用 Apple compiler，LLVM 仅按明确请求安装。
-- Homebrew 完整收敛会清理未声明软件；应用操作无整套事务或自动 rollback，失败保留现场。
+- checkout 固定为 `~/workspace/codespace`。[Workspace Home](../remote/workspace/rootfs/home/x/)
+  是共享基线，[Home](home/) 只放 macOS 专属声明。优先原生读取；仅需要发现入口时由
+  [home-links.sh](maintenance/home-links.sh) 链接，会混写凭据或状态的文件才复制。
+  装配覆盖声明目标，不清理父目录，也不迁移撤销的目标。
+- Home 装配提供 SSH client 配置、登录 key 和 csecret，private key 保持 0600；
+  动态 SSH route 归 [Control Plane](../control/AGENTS.md)。GUI/LaunchAgent 不继承交互
+  Shell 的工具环境，plist 不展开 Shell 路径。
+- [Maintenance](maintenance/) 单项脚本不互调，安装、装配、登录和启用各自显式执行。
+  完整 Homebrew 收敛会清理未声明软件；失败保留现场，不做整套回滚。CLI binding 变化
+  须重装，不能用 PATH 切换替代；安装器合同见 [Tools](../tools/AGENTS.md)。
 
-## Entry Points & Validation
+## Apps
 
-[Brewfile](Brewfile)、[binman.yaml](binman.yaml) 与 [maintenance](maintenance/) 拥有软件
-声明和应用入口；共享开发环境读 [Workspace](../remote/workspace/AGENTS.md)。
-Binding 变化联动 [node-tool](../tools/node-tool/AGENTS.md)/[java-tool](../tools/java-tool/AGENTS.md)，
-凭据读 [Csecret](../tools/csecret/AGENTS.md)，浮窗读 [Gemini Quota](apps/gemini-quota/AGENTS.md)。
-亮屏/解锁任务与用户后台启动入口见 [Screen Task](apps/screen-task/AGENTS.md)。
+- [Gemini Quota](apps/gemini-quota/) 使用 Antigravity CLI 认证；缺数据不当作零。
+  隐藏仍刷新，失败保留上次成功值并标记；退出取消并等待查询，不发布取消结果。
+  用 `task gemini-quota:build` 验证原生构建，发布前验证签名。
+- [Screen Task](apps/screen-task/) 只响应用户会话的亮屏/解锁，不在启动时运行任务。
+  直接执行绝对路径和参数，不经 Shell；忽略执行中的事件，停止时终止并等待直接子进程。
+  LaunchAgent 只管理自有链接和进程；目标命令的副作用不由监听器回滚。
+  解锁依赖未文档化通知，系统升级后原生验证，不模拟解锁或执行用户任务。
 
-普通声明按根指南 review diff；[tests](tests/) 只验证自有写入、解析与数据保护，不伪造安装器。
-原生验证以 [check-macos](../.github/workflows/check-macos.yaml) 为入口，受影响 payload
-实际执行/编译；GUI、plist、Swift 与 CLI binding 在 macOS 验证，fixture 不证明已生效。
+## Validation
+
+[Tests](tests/) 检查装配与数据保护，不伪造安装器。
+原生验证以 [Validate macOS Environment](../.github/workflows/validate-macos-environment.yaml)
+为入口：PR 检查脚本、plist、行为和 Swift 构建；发布 macOS helper 后、定时或手动运行无凭据
+安装与 LaunchAgent smoke test。个人 GUI cask、登录和真实亮屏/解锁事件仍需在本机验证。

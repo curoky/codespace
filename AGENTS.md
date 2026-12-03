@@ -22,6 +22,8 @@ Workspace 的 Home 配置是开发基线，随镜像发布，macOS 从本机 che
 - **配置优先**：工具的持久默认值优先写入原生配置文件，不用环境变量重复声明。
   无等价配置入口、必要的进程输入及平台例外按
   [maintain-tool-config](.agents/skills/maintain-tool-config/SKILL.md) 处理。
+- **GitHub Actions**：workflow 文件名按动作和对象命名。`_` 前缀只用于可单文件复制到其他
+  仓库的通用维护流程，不依赖项目文件或自定义 secret；启用条件见文件头注释。
 
 ## Main Flows
 
@@ -39,5 +41,5 @@ Workspace 的 Home 配置是开发基线，随镜像发布，macOS 从本机 che
 | [macOS](macos/AGENTS.md) | 本地开发工具、Home、SSH client 与本机应用；不承担远端容器编排。 |
 | [Control Plane](control/AGENTS.md) | CLI、Web、Host 配置、部署、inventory、SSH 与维护。依赖方向为 `web -> plane -> workspaces/services -> host`。 |
 | [Remote](remote/AGENTS.md) | 主力 Workspace、协同支撑、独立应用、计算镜像和共享容器 runtime。 |
-| [Tools](tools/) | 多平台共同消费的 CLI 源码，不放平台安装脚本。 |
+| [Tools](tools/AGENTS.md) | 多平台共同消费的 CLI 源码，不放平台安装脚本。 |
 | [Skills](.agents/skills/) / [Workflows](.github/workflows/) | 维护流程与 CI/发布入口。 |
