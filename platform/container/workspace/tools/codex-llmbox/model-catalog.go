@@ -31,11 +31,11 @@ func fetchModels(ctx context.Context, config connection, token string) ([]model,
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		return nil, errors.New("cannot fetch model catalog")
+		return nil, fmt.Errorf("cannot fetch model catalog from %s. Check DNS, network/proxy and TLS", request.URL.Hostname())
 	}
 	defer response.Body.Close() //nolint:errcheck // Closing a read-only response cannot invalidate its decoded result.
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("model catalog request failed: HTTP %d", response.StatusCode)
+		return nil, fmt.Errorf("model catalog request to %s failed: HTTP %d", request.URL.Hostname(), response.StatusCode)
 	}
 	var catalog struct {
 		Models []model `json:"models"`
