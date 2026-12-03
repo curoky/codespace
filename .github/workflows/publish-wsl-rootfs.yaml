@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-      packages: read
+      packages: write
     steps:
       - uses: actions/checkout@v5
         with:
@@ -40,11 +40,16 @@ jobs:
           docker pull --platform linux/amd64 "$image"
           windows/export-wsl.sh "$image" codespace-amd64.wsl
 
-      - uses: actions/upload-artifact@v7
+      - uses: oras-project/setup-oras@v2.0.4
         with:
-          name: codespace-wsl
-          path: codespace-amd64.wsl
-          if-no-files-found: error
-          compression-level: 0
-          overwrite: true
-          retention-days: 7
+          version: 1.4.0
+
+      - name: Publish WSL rootfs to GHCR
+        shell: bash
+        run: |
+          set -euo pipefail
+          # ORAS reuses the GHCR credentials from docker/login-action.
+          oras push ghcr.io/curoky/codespace:wsl-amd64 \
+            --artifact-type application/vnd.codespace.wsl.rootfs.v1 \
+            --annotation "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            codespace-amd64.wsl:application/gzip

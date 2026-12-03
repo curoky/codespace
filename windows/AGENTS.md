@@ -9,8 +9,9 @@
 
 - [export-wsl.sh](export-wsl.sh) 从本机 Workspace 镜像导出 flat rootfs，不保留 OCI
   启动 metadata。导出覆盖输出文件，失败可留下部分文件。
-  [WSL workflow](../.github/workflows/publish-wsl-rootfs.yaml) 在 Workspace 发布成功后或
-  手动触发时，直接从已发布的 Ubuntu Workspace 标签导出 `codespace-wsl` artifact。
+  [Publish WSL Rootfs](../.github/workflows/publish-wsl-rootfs.yaml) 在 Workspace 发布成功后或
+  手动触发时，从已发布的 Ubuntu Workspace 镜像导出 `codespace-amd64.wsl`，发布为
+  `ghcr.io/curoky/codespace:wsl-amd64` OCI artifact。
 - 在 Windows 运行 `wsl --install --from-file codespace-amd64.wsl --name codespace --version 2`，
   或用 `wsl --import codespace <InstallDir> codespace-amd64.wsl --version 2` 指定安装目录。
   构建和导出不写 Windows 状态。
@@ -21,5 +22,7 @@
 
 ## Validation
 
-在 Windows 验证导入后默认用户为 `x`、s6 能启动 SSH，并在关闭全部终端后验证 distribution
-仍能维持运行并接受 SSH 连接。Linux 构建或导出成功不能替代这些检查。
+手动运行 [Validate WSL](../.github/workflows/validate-wsl.yaml)，从 GHCR 拉取触发时已发布的
+rootfs，在 GitHub-hosted Windows runner 导入 WSL 2，验证默认用户为 `x` 且 s6 启动的
+SSH 可完成握手。该 workflow 不等待发布，需要时可在发布后重跑。
+仍需在实际 Windows 环境关闭全部终端后，验证 distribution 持续运行并接受 SSH 连接。

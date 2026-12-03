@@ -1,0 +1,55 @@
+name: Validate WSL
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  smoke-test-wsl:
+    name: Import and boot the published rootfs (WSL 2)
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: oras-project/setup-oras@v2.0.4
+        with:
+          version: 1.4.0
+
+      - name: Pull WSL rootfs from public GHCR package
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          oras pull ghcr.io/curoky/codespace:wsl-amd64 --output $env:RUNNER_TEMP
+
+      - name: Verify WSL 2 boot, default user, and SSH readiness
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $distro = 'codespace-smoke'
+          $rootfs = Join-Path $env:RUNNER_TEMP 'codespace-amd64.wsl'
+          $installDir = Join-Path $env:RUNNER_TEMP $distro
+
+          wsl.exe --version
+          New-Item -ItemType Directory -Path $installDir | Out-Null
+          wsl.exe --import $distro $installDir $rootfs --version 2
+          try {
+            $user = wsl.exe --distribution $distro --cd / --exec /usr/bin/id -un
+            if ($user -cne 'x') {
+              throw "Expected default WSL user 'x', got '$user'."
+            }
+            Write-Host "Default WSL user: $user"
+
+            # Wait for the unmodified WSL boot to start sshd. Probe inside the
+            # distro so a Windows SSH listener cannot satisfy the check.
+            $checkSsh = 'until /usr/local/bin/ssh-keyscan -T 2 -t ed25519 127.0.0.1 2>/dev/null; do /usr/bin/sleep 2; done'
+            try {
+              wsl.exe --distribution $distro --cd / --exec /usr/bin/timeout 120 /bin/bash -c $checkSsh
+            } catch {
+              $PSNativeCommandUseErrorActionPreference = $false
+              wsl.exe --distribution $distro --user root --cd / --exec /usr/bin/tail -n 30 /var/log/s6.sshd.log
+              $PSNativeCommandUseErrorActionPreference = $true
+              throw
+            }
+          } finally {
+            wsl.exe --unregister $distro
+          }
