@@ -1,6 +1,6 @@
 ---
 name: use-secrets
-description: 使用 csecret get KEY 读取个人凭据；用户明确要求维护 secret 时编辑并重新加密仓库中的数据。
+description: 使用 csecret 读取个人凭据；用户明确要求维护时更新加密的 JSON 或 Workspace 启动脚本。
 ---
 
 # Use Secrets
@@ -11,6 +11,11 @@ description: 使用 csecret get KEY 读取个人凭据；用户明确要求维�
 - 仅用户明确要求维护时，在仓库的 `tools/csecret/`
   执行 `./csecret.sh decrypt`，编辑 `secrets.json`，再执行 `./csecret.sh encrypt`。
   数据为平铺字符串对象，条目名用小写 snake_case，按所属项目或工具加前缀；只提交密文，不提交明文或 key。
+- 维护 Workspace 启动脚本时，在同目录编辑 `startup.sh`（已存在密文时先运行
+  `./csecret.sh decrypt startup.sh`），再执行 `./csecret.sh encrypt startup.sh`，只提交
+  `startup.sh.gpg`。重建后由 `csecret-startup` 在容器和 WSL 启动时以 `x` 在 `/home/x` 执行。
+  `--hosts` 模式只输出逐行的 blackhole 域名，由 root helper 校验并向 `/etc/hosts` 追加缺失的映射。
+  脚本不依赖交互式 profile，须可重复运行，且不得向 s6 日志输出凭据。
 - macOS 的 Home 装配提供 `~/.local/bin/csecret get KEY`；
   Linux 密文更新后须重建 image 或同步副本，Codespace token 更新后须重启控制面。
 - LLMBox 从 `~/.codex/llmbox.auth.json` 提取 `access_token` 和 `expires_at`（UTC RFC3339），
