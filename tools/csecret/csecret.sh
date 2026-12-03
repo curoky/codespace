@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 
-# Personal encrypted JSON store; Bash 3.2+, GnuPG with OCB support, jq; macOS also requires yq.
+# Personal encrypted JSON store and startup script; Bash 3.2+, GnuPG with OCB, jq; macOS also requires yq.
 
 check_arguments() {
-  local usage='Usage: csecret {get KEY|encrypt|decrypt}'
+  local usage='Usage: csecret {get KEY|encrypt [startup.sh]|decrypt [startup.sh]|run startup.sh [ARG ...]}'
   case "${1:-}" in
     -h | --help)
       printf '%s\n' "$usage"
@@ -13,7 +13,10 @@ check_arguments() {
       [[ $# == 2 ]] && return
       ;;
     encrypt | decrypt)
-      [[ $# == 1 ]] && return
+      [[ $# == 1 || ($# == 2 && $2 == startup.sh) ]] && return
+      ;;
+    run)
+      [[ $# -ge 2 && $2 == startup.sh ]] && return
       ;;
   esac
   printf '%s\n' "$usage" >&2
@@ -47,7 +50,7 @@ run_gpg() {
       --pinentry-mode loopback --no-symkey-cache --passphrase-fd 0 "$@"
 }
 
-write_store() {
+write_atomically() {
   local target="$1" action="$2"
   shift 2
   temporary="$(mktemp "$target.XXXXXX")"
@@ -56,9 +59,9 @@ write_store() {
   temporary=
 }
 
-decrypt_store() {
+decrypt_file() {
   local status="$gpg_home/decrypt.status"
-  run_gpg "$@" --status-fd 3 --decrypt "$directory/secrets.json.gpg" 3>"$status" || return
+  run_gpg --status-fd 3 --decrypt "$@" 3>"$status" || return
 
   # GPG can exit successfully for a plaintext-only OpenPGP packet.
   # Require exactly one AES-256 (9), OCB (2) payload inside a completed decryption.
@@ -94,6 +97,11 @@ main() (
 
   local directory passphrase gpg_home='' temporary=''
   directory="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")"
+  local plaintext="$directory/secrets.json"
+  if [[ $1 != get && $# -ge 2 ]]; then
+    plaintext="$directory/$2"
+  fi
+  local ciphertext="$plaintext.gpg"
   passphrase="$(read_passphrase)"
   trap 'cleanup' EXIT
   gpg_home="$(mktemp -d)"
@@ -102,18 +110,29 @@ main() (
     get)
       # Do not release a value until GPG has authenticated the complete store.
       local store
-      store="$(decrypt_store --output -)"
+      store="$(decrypt_file --output - "$ciphertext")"
       printf '%s' "$store" |
         jq -j --arg key "$2" 'if has($key) then .[$key] else error("secret not found: " + $key) end'
       ;;
     encrypt)
-      jq -e 'type == "object"' "$directory/secrets.json" >/dev/null
+      if [[ $# == 1 ]]; then
+        jq -e 'type == "object"' "$plaintext" >/dev/null
+      elif ! bash -n -- "$plaintext" 2>/dev/null; then
+        printf 'error: cannot read startup.sh or it is not valid Bash\n' >&2
+        exit 1
+      fi
       # A fixed S2K count avoids starting gpg-agent for passphrase calibration.
-      write_store "$directory/secrets.json.gpg" run_gpg --force-ocb --cipher-algo AES256 \
-        --s2k-digest-algo SHA512 --s2k-count 65011712 --symmetric "$directory/secrets.json"
+      write_atomically "$ciphertext" run_gpg --force-ocb --cipher-algo AES256 \
+        --s2k-digest-algo SHA512 --s2k-count 65011712 --symmetric "$plaintext"
       ;;
     decrypt)
-      write_store "$directory/secrets.json" decrypt_store
+      write_atomically "$plaintext" decrypt_file "$ciphertext"
+      ;;
+    run)
+      # GPG may write plaintext before reporting an authentication failure.
+      local script="$gpg_home/startup.sh"
+      decrypt_file --output "$script" "$ciphertext"
+      bash -- "$script" "${@:3}"
       ;;
   esac
 )

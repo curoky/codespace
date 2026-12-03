@@ -2,3 +2,7 @@
 /.*secrets.json*
 /#secrets.json#
 !/secrets.json.gpg
+/startup.sh*
+/.*startup.sh*
+/#startup.sh#
+!/startup.sh.gpg

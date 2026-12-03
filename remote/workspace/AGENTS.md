@@ -9,7 +9,7 @@
 
 ## Image & Runtime
 
-- 工具、rules/skills 和 s6 graph 在构建期装配，启动不下载规则或补依赖。Toolpack 链接可悬空。
+- 基础工具、rules/skills 和 s6 graph 在构建期装配。Toolpack 链接可悬空。
   系统配置和 graph 在大型 SDK 的独立 `COPY --link` 层之前完成，避免热构建重新解包。
 - 浏览器由项目管理，不进基础镜像。Playwright 项目用锁定版本执行
   `pnpm exec playwright install --only-shell chromium`，保持默认 headless Chromium
@@ -20,10 +20,14 @@
 - Rootless Podman 不与 Host rootful Podman 共用 storage；
   保留 subordinate IDs、setuid helper 和 pids 设置。
 - [s6](rootfs/etc/s6/s6-rc.d/) 管理常驻进程，监听默认 loopback。依赖挂载的进程须声明
-  readiness 前置条件；Paseo/T3 等待 Workspace filesystem，不依赖 Trae 安装。
+  readiness 前置条件；Paseo/T3 等待 Workspace filesystem，不依赖私有工具安装。
   两者共享专用 Codex Home，只挂载会话/数据库子目录，不遮蔽镜像配置和技能。
 - LLMBox 初始化直接覆盖 profile/auth，失败可能留下部分写入；root 密码由 csecret 提供，
   保留发行版的 setuid su 和静态 sudo 可用的密码 hash。
+- 容器和 WSL 在 `home-init` 后以 `x` 执行 csecret 启动脚本，提供 hosts blackhole 名单并
+  安装私有工具（含 Trae CLI）。root 只校验脚本输出的域名并更新 `/etc/hosts`；其他服务不依赖
+  该任务就绪。维护入口见
+  [use-secrets](rootfs/home/x/.codex/skills/use-secrets/SKILL.md)。
 - [pull-sources](rootfs/opt/codespace/bin/pull-sources) 只 fast-forward 干净 checkout，
   不执行 hooks 或覆盖用户文件。仅 fetch 限时，不中断本地写入。
 

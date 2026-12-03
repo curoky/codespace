@@ -260,7 +260,8 @@ COPY --link --chown=5230:5230 --from=stage_go /home/x/.local/opt/go /home/x/.loc
 COPY --link --chown=5230:5230 --from=stage_rust /home/x/.local/opt/rust /home/x/.local/opt/rust
 COPY --link --chown=5230:5230 --from=stage_java /home/x/.local/opt/java /home/x/.local/opt/java
 COPY --link --chown=5230:5230 --from=stage_workspace_tools /out/codex-llmbox /home/x/.local/opt/codex-llmbox/bin/codex-llmbox
-COPY --link --chown=5230:5230 tools/csecret/ /home/x/.local/opt/csecret/
+COPY --link --chown=5230:5230 \
+  tools/csecret/csecret.sh tools/csecret/secrets.json.gpg tools/csecret/startup.sh.gpg /home/x/.local/opt/csecret/
 
 USER root
 ENTRYPOINT ["/etc/s6/init/bin/init"]
