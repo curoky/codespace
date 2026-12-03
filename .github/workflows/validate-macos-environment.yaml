@@ -99,6 +99,15 @@ jobs:
       - name: Converge Homebrew and install standalone tools
         run: |
           test "$PWD" -ef "$HOME/workspace/codespace"
+          # Bundle skips these untrusted runner formulae, then cannot untap their taps.
+          installed_formulae="$(brew list --formula --full-name -1)"
+          while IFS= read -r formula; do
+            case "$formula" in
+              azure/bicep/bicep|hashicorp/tap/packer)
+                brew uninstall --force --formula "$formula"
+                ;;
+            esac
+          done <<<"$installed_formulae"
           # Personal GUI casks are out of scope on a hosted runner; exercise the declared AI CLIs.
           casks="$(brew bundle list --file macos/Brewfile --cask)"
           skip_casks="$(printf '%s\n' "$casks" | sed -E '/^(codex|claude-code|antigravity-cli)$/d')"
