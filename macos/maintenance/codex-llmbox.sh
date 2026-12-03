@@ -12,7 +12,7 @@ work_dir="$(mktemp -d)"
 trap 'rm -rf -- "$work_dir"' EXIT
 
 content="$(cat "$workspace/rootfs/home/x/.codex/llmbox.config.toml.template")"
-for key in OAUTH_DOMAIN MODEL_DOMAIN OAUTH_CLIENT_ID LLMBOX_SOURCE; do
+for key in llmbox_oauth_domain llmbox_model_domain llmbox_oauth_client_id llmbox_source; do
   value="$("$csecret" get "$key")"
   content=${content//@${key}@/$value}
 done

@@ -48,7 +48,7 @@ jobs:
       - name: Install validation tools
         run: |
           brew bundle list --file macos/Brewfile >/dev/null
-          brew install bats-core go-task shellcheck shfmt
+          brew install bats-core gnupg go-task jq shellcheck shfmt yq
 
       - name: Check shell and plist syntax and run behavior tests
         run: |
