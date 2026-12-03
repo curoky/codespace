@@ -827,6 +827,12 @@ dialog form,
   justify-content: flex-end;
 }
 
+button.pairing-code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
 /* Forms ------------------------------------------------------------------- */
 
 label {

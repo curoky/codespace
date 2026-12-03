@@ -33,6 +33,14 @@
       "value": false,
       "locked": true
     },
+    "defaultThreadEnvMode": {
+      "value": "worktree",
+      "locked": false
+    },
+    "worktreesDirectory": {
+      "value": "/workspace/.t3-worktrees",
+      "locked": true
+    },
     "worktreeCleanup": {
       "value": { "mode": "off" },
       "locked": false
@@ -40,6 +48,9 @@
   },
   "limits": {
     "telemetry": false,
+    "providers": {
+      "allowedDrivers": ["codex"]
+    },
     "updates": { "mode": "off" }
   }
 }

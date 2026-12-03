@@ -54,7 +54,7 @@ projectsElement.addEventListener("click", async (event) => {
     await dismissWorkspaceOperation(target, project, host, workspace);
   }
   if (action === "copy-ssh") await copySshCommand(target, command);
-  if (action === "open-t3") await openT3Code(target, project, host, workspace);
+  if (action === "pair-t3") await openT3PairingDialog(target, project, host, workspace);
   if (action === "open-paseo") await openPaseoConnection(target, project, host, workspace);
   if (action === "image-details") openImageDetails(target.dataset);
 });
@@ -410,7 +410,7 @@ function renderWorkspace(workspace) {
   actions.append(traeLink);
   actions.append(link("Trae CN", workspace.trae_cn_url));
   actions.append(link("VSCode", workspace.vscode_url));
-  const t3Button = actionButton("T3 Code", "open-t3", target);
+  const t3Button = actionButton("T3 Code", "pair-t3", target);
   t3Button.disabled = !workspace.tunnels.some(
     (tunnel) => tunnel.target === 8040 && tunnel.local_port !== null,
   );
@@ -440,7 +440,7 @@ function renderWorkspace(workspace) {
   return row;
 }
 
-async function openT3Code(button, project, host, workspace) {
+async function openT3PairingDialog(button, project, host, workspace) {
   button.disabled = true;
   try {
     const { address, port, credential } = await api(
@@ -450,19 +450,36 @@ async function openT3Code(button, project, host, workspace) {
     const pairingUrl = new URL(`http://${authority}:${port}/pair`);
     pairingUrl.hash = new URLSearchParams({ token: credential }).toString();
     const url = `t3code://pair?${new URLSearchParams({ pairingUrl: pairingUrl.href })}`;
-    // Keep a user-clickable link when the browser blocks automatic app activation.
     const dialog = element("dialog");
+    dialog.setAttribute("aria-label", "T3 Code Pairing");
     const body = element("div", "dialog-body");
+    const copy = element("button", "secondary pairing-code");
+    copy.type = "button";
+    copy.setAttribute("aria-label", "Copy pairing code");
+    copy.append(element("code", "", credential));
+    const copyStatus = element("p", "muted", "Click the pairing code to copy it.");
+    copyStatus.setAttribute("role", "status");
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(credential);
+        copyStatus.textContent = "Pairing code copied.";
+      } catch {
+        copyStatus.textContent = "Could not copy the pairing code. Use Open T3 Code instead.";
+      }
+    });
     const actions = element("div", "dialog-actions");
     const close = element("button", "secondary", "Close");
     close.addEventListener("click", () => dialog.close());
     actions.append(link("Open T3 Code", url), close);
-    body.append(element("p", "muted", "Opening T3 Code. This pairing link is valid for five minutes."), actions);
+    body.append(
+      element("h2", "", "T3 Code Pairing"),
+      element("p", "muted", "This pairing code is valid for five minutes."),
+      copy, copyStatus, actions,
+    );
     dialog.append(body);
     dialog.addEventListener("close", () => dialog.remove(), { once: true });
     document.body.append(dialog);
     dialog.showModal();
-    window.location.assign(url);
   } catch (error) {
     notify(error.message);
   } finally {
