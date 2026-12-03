@@ -7,6 +7,7 @@
 
 ## Key Contracts
 
+- csecret 条目使用小写 snake_case，前缀按所属项目或工具命名；不改变 Podman 注入的 secret 名称。
 - key 只经内存/stdin 传给 GPG；`get` 只输出值，不落地明文。明文和 key 不入 Git 或镜像。
 - 显式 decrypt 写明文，encrypt 不删除明文；同目录 staging 成功后才替换目标。
 - macOS 读仓库来源，Linux 镜像读构建副本；凭据发布、认证与续期归消费者。
