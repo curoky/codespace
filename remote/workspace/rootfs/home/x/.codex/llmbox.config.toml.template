@@ -1,5 +1,6 @@
+#:schema https://developers.openai.com/codex/config-schema.json
+
 # codex-llmbox-init 用 csecret 替换占位符后发布为 ~/.codex/llmbox.config.toml；不手工填入真实凭据。
-# _llmbox 是 helper 扩展，Codex --strict-config 不接受。
 # X-Source 必须是网关登记 tenant；空目录或 401 tenant not found 须核对 profile/登记，不靠重新 login 修复。
 # 启动从安装密文重建 auth 并覆盖本地登录；重新 login 后须按 use-secrets 回存并同步密文。
 model = "gpt-6.2-sol"
@@ -18,9 +19,8 @@ enabled = false
 
 [model_providers.llmbox]
 name = "LLMBox"
-# llmbox_model_domain 选择受管网关；global 与生产网的可达性不同，不强制切到 global。
-base_url = "https://llmbox.@llmbox_model_domain@.net/"
-model_catalog_url = "https://llmbox.@llmbox_model_domain@.net/models"
+base_url = "https://llmbox-global.@llmbox_model_domain@.net/"
+model_catalog_url = "https://llmbox-global.@llmbox_model_domain@.net/models"
 wire_api = "responses"
 requires_openai_auth = false
 supports_websockets = false
@@ -33,7 +33,3 @@ command = "/home/x/.local/bin/codex-llmbox"
 args = ["token"]
 timeout_ms = 5000
 refresh_interval_ms = 300000
-
-[_llmbox]
-issuer = "https://sso.@llmbox_oauth_domain@.com"
-client_id = "@llmbox_oauth_client_id@"
