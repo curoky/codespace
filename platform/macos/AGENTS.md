@@ -2,16 +2,25 @@
 
 ## Scope
 
-维护本机工具、Home 配置、LaunchAgent 与 client SSH；不管理 Host 或构建 Workspace。
-操作流程由 [manage-macos-environment](../../.agents/skills/manage-macos-environment/SKILL.md) 拥有。
+让各台 Mac 能独立恢复日常开发所需的工具、Home 配置、LaunchAgent 与 SSH client。
+这部分只维护本机环境；运行于 Mac 的远端管理服务属于
+[Control Plane](../../src/codespace/AGENTS.md)，不在本模块编排 Host 容器。
+安装、升级和应用配置按 [manage-macos-environment](../../.agents/skills/manage-macos-environment/SKILL.md)。
+
+## Configuration Sources
+
+[Workspace home](../container/workspace/rootfs/home/x/) 保存跨平台默认值；
+[macOS rootfs](rootfs/Users/x/) 保存本机平台专属默认值。每台 Mac 从自己的 checkout
+装配 Home，无需连接 Workspace，不同步整套 Home 或凭据。[home-links.sh](maintenance/home-links.sh)
+拥有需要显式装配的路径，其他工具使用原生发现、selector、include 或 source。
 
 ## Key Contracts
 
 - [maintenance](maintenance/) 每个脚本是独立操作，不互相调用/source，不扫描未声明路径；
   缺依赖直接失败，顺序由 Skill 编排。安装与配置、登录、服务启用和默认应用是独立操作。
 - 仓库固定在 `~/workspace/codespace`。原生 selector/include/source 直读最终来源；必要
-  Home 发现入口直接 link，混写凭据/本机状态才 copy，原因注释在
-  [home-links.sh](maintenance/home-links.sh) 声明旁。两者强制覆盖目标，不清理其他来源或工具父目录。
+  Home 发现入口直接 link，混写凭据/本机状态才 copy，例外原因见分发声明。装配会覆盖
+  对应目标，不清理工具父目录。
 - 分发默认逐项目单行声明；同类 rules/skills/editor 可用循环。撤销条目不自动迁移旧目标；
   可写链接会回写仓库，copy 隔离回写但重新装配仍覆盖副本。
 - SSH 默认入口与控制面 `-F` 指向同一静态来源；动态 route 归控制面，private key 保持
@@ -22,9 +31,9 @@
 
 ## Entry Points & Validation
 
-[Brewfile](Brewfile)、[binman.yaml](binman.yaml)、maintenance 和 [rootfs](rootfs/Users/x/)
-拥有软件与配置现状；共享环境读 [Workspace](../container/workspace/AGENTS.md)。binding
-变化联动 [node-tool](../container/workspace/tools/node-tool/AGENTS.md)/[java-tool](../container/workspace/tools/java-tool/AGENTS.md)，
+[Brewfile](Brewfile)、[binman.yaml](binman.yaml) 与 [maintenance](maintenance/) 拥有软件
+声明和应用入口；共享开发环境读 [Workspace](../container/workspace/AGENTS.md)。
+Binding 变化联动 [node-tool](../container/workspace/tools/node-tool/AGENTS.md)/[java-tool](../container/workspace/tools/java-tool/AGENTS.md)，
 凭据读 [Csecret](../container/workspace/tools/csecret/AGENTS.md)，浮窗读 [Gemini Quota](apps/gemini-quota/AGENTS.md)。
 亮屏/解锁任务与用户后台启动入口见 [Screen Task](apps/screen-task/AGENTS.md)。
 

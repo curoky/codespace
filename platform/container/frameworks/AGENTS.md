@@ -2,7 +2,9 @@
 
 ## Scope
 
-发布 compute stack，不管理实例。组合、版本与入口读
+发布可供应用使用的 compute stack 镜像，不是 Workspace、Service 或第三种受管实例。
+本模块不定义 Host placement 或应用进程。[Service 镜像](../services/AGENTS.md) 有独立
+配方，同名不表示继承关系。组合、版本与入口读
 [PyTorch](pytorch/)、[SGLang](sglang/)、[vLLM](vllm/) 的 Dockerfile/build.sh。
 
 ## Key Contracts
