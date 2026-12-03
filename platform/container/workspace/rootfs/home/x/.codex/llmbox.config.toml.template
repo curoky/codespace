@@ -18,8 +18,9 @@ enabled = false
 
 [model_providers.llmbox]
 name = "LLMBox"
-base_url = "https://llmbox-global.@MODEL_DOMAIN@.net/"
-model_catalog_url = "https://llmbox-global.@MODEL_DOMAIN@.net/models"
+# MODEL_DOMAIN 选择受管网关；global 与生产网的可达性不同，不强制切到 global。
+base_url = "https://llmbox.@MODEL_DOMAIN@.net/"
+model_catalog_url = "https://llmbox.@MODEL_DOMAIN@.net/models"
 wire_api = "responses"
 requires_openai_auth = false
 supports_websockets = false
