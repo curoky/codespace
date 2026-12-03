@@ -43,6 +43,7 @@
   "fontFamilyTerminal": "",
   "fontSmoothing": true,
   "onboardingCompletedAt": "2026-12-01T02:54:03.628Z",
+  "githubStarPromptDismissed": false,
   "persistComposerContextStrip": false,
   "favorites": [],
   "providerModelPreferences": {},
@@ -61,6 +62,8 @@
   "screenReaderWindowTitle": false,
   "threadDetailsUsageEnabled": false,
   "threadDetailsItems": {},
+  "threadDetailsOrder": [],
+  "sidebarRowLayout": {},
   "sidebarWorkingShelfEnabled": false,
   "sidebarProjectGroupingMode": "separate",
   "sidebarProjectGroupingOverrides": {
@@ -73,6 +76,11 @@
   "voiceMicrophones": [
     {
       "kind": "default"
+    },
+    {
+      "kind": "device",
+      "deviceId": "d46e31ea8d422fa9ea061a6749780b53e8f0000b431537c0c24cfd94463e3683",
+      "label": "MacBook Air Microphone (Built-in)"
     },
     {
       "kind": "device",
