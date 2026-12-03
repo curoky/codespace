@@ -15,8 +15,3 @@ tasks:
     desc: OAuth Device Flow 登录
     cmds:
       - bin/codex-llmbox login {{.CLI_ARGS}}
-
-  models:
-    desc: 查询 native catalog
-    cmds:
-      - bin/codex-llmbox models {{.CLI_ARGS}}

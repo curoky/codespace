@@ -13,7 +13,6 @@ import (
 )
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	var outputJSON bool
 	app := &cobra.Command{
 		Use: "codex-llmbox", Short: "Connect native Codex to LLMBox",
 		SilenceErrors: true, SilenceUsage: true,
@@ -28,38 +27,20 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			return err
 		}
 		codexDir := filepath.Join(home, ".codex")
-		if cmd.Name() == "token" {
-			token, err := readToken(codexDir)
-			if err != nil {
-				return err
-			}
-			_, err = fmt.Fprintln(cmd.OutOrStdout(), token)
-			return err
-		}
-		config, err := loadConnection(codexDir)
-		if err != nil {
-			return err
-		}
 		if cmd.Name() == "login" {
-			return login(cmd.Context(), config, codexDir, cmd.ErrOrStderr())
+			return login(cmd.Context(), codexDir, cmd.ErrOrStderr())
 		}
 		token, err := readToken(codexDir)
 		if err != nil {
 			return err
 		}
-		items, err := fetchModels(cmd.Context(), config, token)
-		if err != nil {
-			return err
-		}
-		return writeModels(cmd.OutOrStdout(), items, outputJSON)
+		_, err = fmt.Fprintln(cmd.OutOrStdout(), token)
+		return err
 	}
-	for _, name := range []string{"login", "token", "models"} {
-		child := &cobra.Command{Use: name, Args: cobra.NoArgs, RunE: execute}
-		if name == "models" {
-			child.Flags().BoolVar(&outputJSON, "json", false, "Output JSON")
-		}
-		app.AddCommand(child)
-	}
+	app.AddCommand(
+		&cobra.Command{Use: "login", Short: "Sign in with OAuth device authorization", Args: cobra.NoArgs, RunE: execute},
+		&cobra.Command{Use: "token", Short: "Print the stored access token for Codex", Args: cobra.NoArgs, RunE: execute},
+	)
 	return app.ExecuteContext(ctx)
 }
 

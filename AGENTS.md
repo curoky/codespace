@@ -58,7 +58,7 @@ Workspace 的 Home 配置是开发基线，随镜像发布，macOS 从本机 che
 | Tools | [node-tool](tools/node-tool/AGENTS.md) | 隔离安装 Node CLI 并固定 runtime。 |
 | Tools | [java-tool](tools/java-tool/AGENTS.md) | 隔离安装 Java CLI 并管理 launcher 与 classpath。 |
 | Tools | [csecret](tools/csecret/AGENTS.md) | 离线读取与维护加密凭据。 |
-| Tools | [Codex LLMBox](tools/codex-llmbox/AGENTS.md) | 为原生 Codex 提供 OAuth、离线 token helper 和模型目录。 |
+| Tools | [Codex LLMBox](tools/codex-llmbox/AGENTS.md) | 为原生 Codex 提供 OAuth 登录和离线 token helper。 |
 
 Compute 镜像不由控制面管理，同名 Service 不一定以它为基础镜像。
 维护流程见 [Skills](.agents/skills/)，CI 与发布入口见 [Workflows](.github/workflows/)。

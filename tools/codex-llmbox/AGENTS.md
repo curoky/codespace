@@ -2,8 +2,10 @@
 
 ## Scope
 
-为原生 Codex 提供 OAuth、离线 token helper 与模型目录；由平台装配
+为原生 Codex 提供 OAuth Device Flow 登录和离线 token helper；由平台装配
 [profile](../../remote/workspace/rootfs/home/x/.codex/llmbox.config.toml.template)。
+模型目录由 Codex 原生读取，可用
+`CODEX_HOME="$HOME/.codex-profile-llmbox" codex debug models` 检查。
 
 ## Key Contracts
 
