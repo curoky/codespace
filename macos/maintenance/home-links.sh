@@ -92,7 +92,6 @@ link_home_path "$macos_home" ".config/uv/uv.toml"
 link_home_path "$macos_home" "Library/Preferences/edu.mit.Kerberos"
 link_home_path "$workspace_home" ".config/starship.toml"
 link_home_path "$macos_home" ".config/tmux/tmux.conf"
-link_home_path "$workspace_home" ".local/bin/eza-wrapper" ".local/bin/eza-wrapper" 0755
 link_home_path "$workspace_home" ".vimrc"
 
 link_home_path "$macos_home" ".codex/AGENTS.md"

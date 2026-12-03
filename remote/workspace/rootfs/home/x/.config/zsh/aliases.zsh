@@ -2,13 +2,6 @@ alias chx='chmod +x'
 alias fpath='print -l $fpath | sort'
 alias penv='env | sort'
 
-alias ls='eza-wrapper'
-alias l='eza-wrapper -la'
-alias la='eza-wrapper -la'
-alias lsd='eza-wrapper -la --sort=modified'
-alias lsn='eza-wrapper -la --sort=name'
-alias lss='eza-wrapper -la --sort=size'
-
 alias grep='grep --color'
 alias sgrep='grep -R -n -H -C 5 --exclude-dir={.git,.svn,CVS}'
 alias t='tail -f'
