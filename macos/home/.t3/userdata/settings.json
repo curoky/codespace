@@ -51,6 +51,14 @@
     "claudeAgent": {
       "driver": "claudeAgent",
       "enabled": false
+    },
+    "antigravity": {
+      "driver": "antigravity",
+      "displayName": "Antigravity",
+      "enabled": true,
+      "config": {
+        "binaryPath": "/opt/homebrew/bin/agy"
+      }
     }
   },
   "offeredSourceControlProviders": {

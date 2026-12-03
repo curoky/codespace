@@ -30,10 +30,6 @@
     "when": "!terminalFocus"
   },
   {
-    "key": "mod+j",
-    "command": "terminal.toggle"
-  },
-  {
     "key": "mod+alt+b",
     "command": "rightPanel.toggle"
   },
@@ -445,5 +441,9 @@
     "key": "mod+shift+4",
     "command": "usage.period.quarter",
     "when": "usagePageOpen"
+  },
+  {
+    "key": "mod+2",
+    "command": "terminal.toggle"
   }
 ]
