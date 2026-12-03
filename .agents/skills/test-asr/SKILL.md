@@ -57,9 +57,9 @@ Scheduler 加入同一 network，发布 `--publish 127.0.0.1:18080:8080`，把�
 2. 同一常驻模型连续接受不同 `mode`，核对参数、revision、原始 evidence。
 3. 重建并替换 Scheduler，确认 Models process 与启动时间保持。
 4. 用 client 提交真实音频，确认每个选中 Recipe 完整输出，trace 可离线查看。
-5. 用 `regression/run.py --scenario <scenario>` 从 manifest 读取方案和人数，只运行当前
-   已部署场景，生成指标并检查正文、speaker、时间与并发耗时。逐场景切换部署后分别验证，
-   不把其他场景请求发送给缺少其依赖的部署。
+5. 需要真实回归时，用 `regression/run.py --scenario <scenario>` 只提交当前已部署场景；它会
+   上传语料并覆盖对应结果目录。再按 [回归约定](../../../remote/applications/transcription/AGENTS.md#regression)
+   离线评分，检查正文、speaker、时间与并发耗时。逐场景切换验证，不省略 `--scenario`。
 
 ```bash
 uv run remote/applications/transcription/client/asr.py <audio-file> \

@@ -4,36 +4,40 @@
 
 从 Mac 管理 Linux Host 上的 Workspace 与 Service。运行入口是 [Taskfile](../Taskfile.yaml)
 的 `serve`，部署输入见 [schema](src/control/config.py) 与 [示例](config.example.yaml)。
-HTTP 只监听 loopback；operation、inventory 和转发属于单进程，不跨 worker 或 Mac 协调。
+HTTP 只监听 loopback；operation、inventory 和转发属于单进程，不持久恢复，也不跨 worker 或 Mac 协调。
 
 ## Key Contracts
 
-- [Config](src/control/config.py) 只解析 spec，不修改已加载数据；Host 输入只进入最终 spec，
+- [Config](src/control/config.py) 将声明解析并合并成部署 spec，不修改已加载数据；Host 输入只进入最终 spec，
   [host/container.py](src/control/host/container.py) 独占 Podman 参数映射。
   [Resource](src/control/resources.py) 统一派生容器名、标签与 operation/API identity。
 - [ControlPlane](src/control/plane.py) 拥有 operation 和 inventory。后台工作先校验、占位；
   删除错误传回 HTTP，失败记录可查。Web 只投影实际 inventory，不实时查 Host 或把故障显示为空。
-- 启动从 `~/.local/bin/csecret` 读取 provider token，仅存本机内存；缺失即失败，
-  更新后须重启。Workspace deploy private key 不离开容器。
+- 启动从 `~/.local/bin/csecret` 读取 provider token，仅存本机内存，不进 Web 或日志；
+  缺失即失败，更新后须重启。Workspace deploy private key 不离开容器。
 - Workspace SSH 只发布到 Host loopback；其他非 loopback publication 须明确认证和网络边界。
   应用地址取实际 publication 和转发。容器 DNS 引用 Host 预建且开启 DNS 的命名网络，
   不代建网络，也不把 DNS 可用视作隔离或服务 ready。
+- 控制面负责 placement、挂载和凭据，镜像负责进程与内部依赖。Host rootful Podman socket
+  只授予 [Image Maintenance](../remote/support/image-maintenance/AGENTS.md)，不作为通用挂载。
 
 ## Lifecycle & Side Effects
 
 - Workspace create 不覆盖实例；全部 provider key 注册后才放行 checkout，Agent ready
-  后写 SSH route。Rebuild 复用数据并重注册 key；source/encryption 变化必须 delete/create。
-  Rebuild 与 Service apply 均先校验依赖并准备镜像和目录，再替换，不回滚旧容器。
+  后写 SSH route。Rebuild 复用挂载并重注册 key；source（不含 checkout `args`）或加密模式变化需 delete/create。
+  Service 在每台 Host 上每个名称只有一个实例，apply 替换同名实例，不走 Agent。
+  两种替换均先校验依赖并准备镜像和目录，不回滚旧容器。
 - 删除前的 Git 检查仅为 WebUI 提示，不启动容器，也不是 API 门禁。Workspace 删除先解析
   凭据，再尽力撤销 deploy key。Workspace remove 要求容器存在，Service remove 允许未部署；
   普通 remove 保留数据，只有显式 purge 才删除数据。
 - [Maintenance](src/control/maintenance/) 默认 dry-run，先发现全部目标并输出计划，显式 apply 才执行；
   discovery 可能初始化 data root。Prune 只动可证实受管且不再 active 的对象。
-  Toolpack sync 按实际 pull digest 更新 payload 与 marker；跨 Host 操作不构成事务。
+  Toolpack sync 按实际 pull digest 更新 payload 与 marker；secret sync 替换同名 Host secret 时先删再建。
+  跨 Host 操作不构成事务。
 
 ## Change Entry Points
 
 改 inventory、SSH 转发或 T3/Paseo 连接先读 [DESIGN.md](DESIGN.md)；改 wire protocol
-联动 [Workspace Agent](../remote/workspace/AGENTS.md#workspace-agent)，用真实 socket
+联动 [Workspace Agent](../remote/workspace/agent/AGENTS.md)，用真实 socket
 和 executable 验证。部署 schema 变化同步示例与 Podman 映射，API 变化联动 [Web](src/control/web/)；
 按边界选择 [tests](tests/)。

@@ -20,6 +20,8 @@ on:
       - 'tools/go.mod'
       - 'tools/go.sum'
       - '.dockerignore'
+      - '!remote/workspace/agent/AGENTS.md'
+      - '!tools/**/AGENTS.md'
   schedule:
     - cron: '0 2 1 * *'
   workflow_dispatch:

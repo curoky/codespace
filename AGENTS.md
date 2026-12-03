@@ -22,8 +22,8 @@ Workspace 的 Home 配置是开发基线，随镜像发布，macOS 从本机 che
 - **配置优先**：工具的持久默认值优先写入原生配置文件，不用环境变量重复声明。
   无等价配置入口、必要的进程输入及平台例外按
   [maintain-tool-config](.agents/skills/maintain-tool-config/SKILL.md) 处理。
-- **GitHub Actions**：workflow 文件名按动作和对象命名。`_` 前缀只用于可单文件复制到其他
-  仓库的通用维护流程，不依赖项目文件或自定义 secret；启用条件见文件头注释。
+- **子项目指南**：除仓库根目录外，只在最小独立子项目的根目录按需维护 `AGENTS.md`。
+  按职责与交付边界划分，不按目录深度；纯分类和组织实现的中间目录不设指南。
 
 ## Main Flows
 
@@ -36,10 +36,29 @@ Workspace 的 Home 配置是开发基线，随镜像发布，macOS 从本机 che
 
 ## Architecture
 
-| 入口 | 职责与阅读时机 |
-| --- | --- |
-| [macOS](macos/AGENTS.md) | 本地开发工具、Home、SSH client 与本机应用；不承担远端容器编排。 |
-| [Control Plane](control/AGENTS.md) | CLI、Web、Host 配置、部署、inventory、SSH 与维护。依赖方向为 `web -> plane -> workspaces/services -> host`。 |
-| [Remote](remote/AGENTS.md) | 主力 Workspace、协同支撑、独立应用、计算镜像和共享容器 runtime。 |
-| [Tools](tools/AGENTS.md) | 多平台共同消费的 CLI 源码，不放平台安装脚本。 |
-| [Skills](.agents/skills/) / [Workflows](.github/workflows/) | 维护流程与 CI/发布入口。 |
+| 分组 | 最小独立子项目 | 职责 |
+| --- | --- | --- |
+| macOS | [开发环境](macos/AGENTS.md) | 装配本机工具、Home、SSH client 和用户服务。 |
+| macOS | [Gemini Quota](macos/apps/gemini-quota/AGENTS.md) | 显示剩余额度的原生浮窗。 |
+| macOS | [Screen Task](macos/apps/screen-task/AGENTS.md) | 在亮屏或解锁时执行配置的任务。 |
+| Control | [Control Plane](control/AGENTS.md) | 管理远端实例与访问入口；依赖方向为 `web -> plane -> workspaces/services -> host`。 |
+| Remote / Workspace | [Workspace](remote/workspace/AGENTS.md) | 主力开发镜像、工具链和共享 Home 基线。 |
+| Remote / Workspace | [Workspace Agent](remote/workspace/agent/AGENTS.md) | 容器内的仓库初始化、Git 状态和应用连接凭据接口。 |
+| Remote / Workspace | [Toolpack](remote/workspace/toolpack/AGENTS.md) | 独立构建、按需挂载的只读开发工具。 |
+| Remote / Runtime | [s6](remote/runtime/s6/AGENTS.md) | 为 Workspace 和 Service 提供共享的容器启动与进程监督。 |
+| Remote / Support | [Credential Share](remote/support/credential-share/) | 通过 WebDAV 向 Workspace 提供共享凭据目录。 |
+| Remote / Support | [Image Maintenance](remote/support/image-maintenance/AGENTS.md) | 预拉取镜像并清理 Host Podman 中的悬空镜像。 |
+| Remote / Applications | [Chatbox](remote/applications/chatbox/) | 构建并托管 Chatbox 的 Web 界面。 |
+| Remote / Applications | [SGLang Service](remote/applications/sglang/) | 可由控制面部署的 SGLang 推理服务。 |
+| Remote / Applications | [vLLM Service](remote/applications/vllm/) | 可由控制面部署的 vLLM 推理服务。 |
+| Remote / Applications | [Transcription](remote/applications/transcription/AGENTS.md) | 音频转写；客户端、调度、模型和回归归同一项目。 |
+| Remote / Compute | [PyTorch](remote/compute/pytorch/) | 构建匹配 CUDA 工具链的 PyTorch 镜像。 |
+| Remote / Compute | [SGLang](remote/compute/sglang/) | 构建 SGLang 引擎与 CUDA 依赖组合。 |
+| Remote / Compute | [vLLM](remote/compute/vllm/) | 构建 vLLM 引擎与 CUDA 依赖组合。 |
+| Tools | [node-tool](tools/node-tool/AGENTS.md) | 隔离安装 Node CLI 并固定 runtime。 |
+| Tools | [java-tool](tools/java-tool/AGENTS.md) | 隔离安装 Java CLI 并管理 launcher 与 classpath。 |
+| Tools | [csecret](tools/csecret/AGENTS.md) | 离线读取与维护加密凭据。 |
+| Tools | [Codex LLMBox](tools/codex-llmbox/AGENTS.md) | 为原生 Codex 提供 OAuth、离线 token helper 和模型目录。 |
+
+Compute 镜像不由控制面管理，同名 Service 不一定以它为基础镜像。
+维护流程见 [Skills](.agents/skills/)，CI 与发布入口见 [Workflows](.github/workflows/)。

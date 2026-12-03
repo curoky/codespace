@@ -34,7 +34,7 @@ description: 安装、升级、修复或检查本项目 macOS 工具、Home 配�
 
 增量只补前置依赖，不重跑整条链；Atuin daemon/login 均先确认共享配置已装配，
 Atuin login 和 Codex LLMBox 使用 Home 装配提供的 `~/.local/bin/csecret`。
-[Screen Task](../../../macos/AGENTS.md#apps) 的默认维护目标是
+[Screen Task](../../../macos/apps/screen-task/AGENTS.md) 的默认维护目标是
 executable 已安装且用户 LaunchAgent 已启动。executable 缺失或源码变化时先执行
 `task screen-task:install`，随后 `task screen-task:enable` 装配并启动；仅服务未运行或
 配置变化时直接执行 enable。enable 会校验 ownership，停止并等待旧监听进程后重载，
@@ -54,4 +54,5 @@ executable 已安装且用户 LaunchAgent 已启动。executable 缺失或源码
 只验证受影响入口：工具用实际 payload，compiler/runtime 做最小编译/执行，Home 检查
 引用和权限，GUI 从原生入口确认加载，LaunchAgent 检查服务状态、socket 与日志。
 配置已装配不等于运行期生效；无法原生验证的范围明确说明，不为 macOS 维护构建 Workspace。
-默认安装顺序变化时同步更新 [macOS CI smoke test](../../../.github/workflows/validate-macos-environment.yaml)。
+默认安装顺序变化时同步更新 [macOS CI smoke test](../../../.github/workflows/validate-macos-environment.yaml)；
+产物发布后的 smoke test 使用该次发布提交对应的 Node/Java 安装器，而不是可移动的默认 tag。
