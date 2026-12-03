@@ -15,6 +15,7 @@
       "modelOrder": []
     }
   },
+  "defaultAutoPull": true,
   "defaultModelSelection": {
     "instanceId": "codex",
     "model": "gpt-6.2-sol",
@@ -51,5 +52,8 @@
       "driver": "claudeAgent",
       "enabled": false
     }
+  },
+  "offeredSourceControlProviders": {
+    "github": false
   }
 }
