@@ -33,6 +33,10 @@
       "value": false,
       "locked": true
     },
+    "defaultThreadEnvMode": {
+      "value": "worktree",
+      "locked": false
+    },
     "worktreeCleanup": {
       "value": { "mode": "off" },
       "locked": false
