@@ -44,13 +44,20 @@ ENV PATH=/home/x/.local/opt/rust/cargo/bin:${PATH}
 ADD --checksum=sha256:b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55 \
   https://static.rust-lang.org/rustup/archive/1.29.3/x86_64-unknown-linux-gnu/rustup-init \
   /tmp/rustup-init
+# rustc and llvm-tools ship the same shared library in two locations. Keep both paths.
 RUN apt-get update -y \
   && apt-get install -y --no-install-recommends ca-certificates curl \
   && rm -rf /var/lib/apt/lists/* \
   && chmod 0755 /tmp/rustup-init \
   && /tmp/rustup-init -y --profile minimal --no-modify-path --default-toolchain 1.100.0 \
   && rm /tmp/rustup-init \
-  && rustup component add clippy rustfmt rust-src rust-analyzer llvm-tools
+  && rustup component add clippy rustfmt rust-src rust-analyzer llvm-tools \
+  && rust_lib="$(rustc --print sysroot)/lib" \
+  && rust_target_lib="$(rustc --print target-libdir)" \
+  && for llvm in "$rust_lib"/libLLVM.so.*; do \
+    duplicate="$rust_target_lib/${llvm##*/}"; \
+    cmp -- "$llvm" "$duplicate" && ln -fT -- "$llvm" "$duplicate" || exit 1; \
+  done
 
 # ------------------------------------ Go ------------------------------------
 FROM docker.io/debian:13 AS stage_go
@@ -207,14 +214,12 @@ USER x
 ENV PATH=${PATH}:/nix/var/nix/profiles/default/bin:/home/x/.nix-profile/bin
 RUN export NIX_CONFIG='filter-syscalls = false' \
   && curl -fsSL https://nixos.org/nix/install | sh -s -- --no-daemon \
-  && nix-channel --add https://nixos.org/channels/nixpkgs-unstable nixpkgs_unstable \
-  && nix-channel --add https://nixos.org/channels/nixos-26.05 nixpkgs \
+  && nix-channel --add https://nixos.org/channels/nixpkgs-unstable nixpkgs \
   && nix-channel --update \
   && nix-env -iA \
-    nixpkgs_unstable.codex nixpkgs_unstable.claude-code nixpkgs_unstable.antigravity-cli \
-    nixpkgs_unstable.xvfb nixpkgs_unstable.xvfb-run nixpkgs_unstable.chromium \
+    nixpkgs.codex nixpkgs.claude-code nixpkgs.antigravity-cli \
+    nixpkgs.xvfb nixpkgs.xvfb-run nixpkgs.bun nixpkgs.gcc16 \
     -p /nix/var/nix/profiles/default \
-  && nix-env -iA nixpkgs.bun nixpkgs.gcc16 -p /nix/var/nix/profiles/default \
   && nix-collect-garbage -d \
   && nix-store --optimise
 

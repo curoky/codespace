@@ -11,9 +11,14 @@
 
 - 工具、rules/skills 和 s6 graph 在构建期装配，启动不下载规则或补依赖。Toolpack 链接可悬空。
   系统配置和 graph 在大型 SDK 的独立 `COPY --link` 层之前完成，避免热构建重新解包。
+- 浏览器由项目管理，不进基础镜像。Playwright 项目用锁定版本执行
+  `pnpm exec playwright install --only-shell chromium`，保持默认 headless Chromium
+  （不设 `channel`）；Linux 运行库由项目的测试环境提供。镜像的 `xvfb-run` 用于
+  其他需要 X11 的测试，默认 headless 测试不用它。
 - 系统 rootfs 和 root 服务命令保持 root-owned。持久挂载只初始化根目录，不递归改属主或清数据；
   `home-init` 的递归调整限于 IDE 目录。开发用户只能观察 supervision，不得访问 control/event。
-- Rootless Podman 不与 Host rootful Podman 共用 storage；保留 subordinate IDs、setuid helper 和 pids 设置。
+- Rootless Podman 不与 Host rootful Podman 共用 storage；
+  保留 subordinate IDs、setuid helper 和 pids 设置。
 - [s6](rootfs/etc/s6/s6-rc.d/) 管理常驻进程，监听默认 loopback。依赖挂载的进程须声明
   readiness 前置条件；Paseo/T3 等待 Workspace filesystem，不依赖 Trae 安装。
   两者共享专用 Codex Home，只挂载会话/数据库子目录，不遮蔽镜像配置和技能。
