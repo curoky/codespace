@@ -22,13 +22,46 @@ RUN /usr/local/bin/bm --prefix /usr/local install --no-link uv
 # ----------------------------------- LLVM -----------------------------------
 FROM docker.io/debian:13 AS stage_llvm
 RUN apt-get update -y \
-  && apt-get install -y --no-install-recommends xz-utils
+  && apt-get install -y --no-install-recommends libatomic1 libncurses6 patchelf xz-utils
 ADD --checksum=sha256:bd4d1c434ff69ef06d19e7934c04708da677e5f2eb51f5bcf052ab91818f0094 \
   https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.6/LLVM-23.1.6-Linux-X64.tar.xz \
   /tmp/llvm.tar.xz
-RUN mkdir -p /home/x/.local/opt/llvm/llvm23.1.6 \
-  && tar -xJf /tmp/llvm.tar.xz --strip-components=1 -C /home/x/.local/opt/llvm/llvm23.1.6 \
-  && ln -s llvm23.1.6 /home/x/.local/opt/llvm/llvm23
+
+# Match the CPython ABI required by liblldb, independently of stage_python.
+ADD --checksum=sha256:5fb0ad8fb10728de5e0edc7d70b816263cbeed6760cea9d0bcd9846fd2039589 \
+  https://github.com/astral-sh/python-build-standalone/releases/download/20261201/cpython-3.14.10%2B20261201-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz \
+  /tmp/lldb-python.tar.gz
+
+# Ship only the native C++ toolchain. LLDB resolves its bundled dependencies from lib/.
+RUN sdk=/opt/toolpack/home/x/.local/opt/llvm/llvm23.1.6 \
+  && mkdir -p "$sdk" \
+  && tar -xJf /tmp/llvm.tar.xz -C "$sdk" --strip-components=1 --no-same-owner \
+    --wildcards --anchored --no-wildcards-match-slash \
+    --exclude='*/lib/clang/23/finclude' \
+    --exclude='*/lib/clang/23/lib/*/libflang_rt.runtime.a' \
+    '*/bin/clang' '*/bin/clang-23' '*/bin/clang++' '*/bin/clang-format' \
+    '*/bin/lld' '*/bin/ld.lld' '*/bin/llvm-ar' '*/bin/llvm-ranlib' '*/bin/llvm-profdata' \
+    '*/bin/llvm-symbolizer' '*/bin/llvm-addr2line' \
+    '*/bin/lldb' '*/bin/lldb-server' '*/bin/lldb-dap' '*/bin/lldb-argdumper' \
+    '*/lib/clang/23' '*/include/c++' '*/include/*unwind*' \
+    '*/include/x86_64-unknown-linux-gnu' '*/lib/x86_64-unknown-linux-gnu' \
+    '*/lib/liblldb.so*' '*/lib/python3.14/site-packages/lldb' '*/share/libc++' \
+  && ln -s "${sdk##*/}" "${sdk%/*}/llvm23" \
+  && tar -xzf /tmp/lldb-python.tar.gz -C "$sdk" --strip-components=1 --no-same-owner \
+    --anchored --exclude=python/lib/python3.14/site-packages \
+    --exclude=python/lib/python3.14/ensurepip --exclude=python/lib/python3.14/test \
+    --exclude='python/lib/python3.14/lib-dynload/_tkinter*.so' \
+    python/lib/libpython3.14.so.1.0 python/lib/python3.14 \
+  && runtime="$sdk/lib/x86_64-unknown-linux-gnu" \
+  && cp -L /usr/lib/x86_64-linux-gnu/libatomic.so.1 "$runtime/" \
+  && patchelf --set-rpath '$ORIGIN' "$runtime/libc++.so.1.0" \
+  && patchelf --set-rpath '$ORIGIN' "$runtime/libc++abi.so.1.0" \
+  && for library in libform libncurses libpanel libtinfo; do \
+    cp -L "/usr/lib/x86_64-linux-gnu/$library.so.6" "$sdk/lib/" || exit; \
+  done \
+  && for package in libatomic1 libncurses6 libtinfo6; do \
+    install -Dm0644 "/usr/share/doc/$package/copyright" "$sdk/share/licenses/$package/copyright" || exit; \
+  done
 
 # ---------------------------------- Python ----------------------------------
 FROM docker.io/debian:13 AS stage_python
@@ -87,7 +120,7 @@ FROM nvcr.io/nvidia/devtools/nsight-systems-cli:2026.3.1-ubuntu22.04 AS stage_ns
 
 # --------------------------------- Payload ----------------------------------
 FROM docker.io/debian:13 AS payload
-COPY --from=stage_llvm /home/x/.local/opt/llvm /opt/toolpack/home/x/.local/opt/llvm
+COPY --from=stage_llvm /opt/toolpack/home/x/.local/opt/llvm /opt/toolpack/home/x/.local/opt/llvm
 COPY --from=stage_cuda /usr/local/cuda-12.2 /opt/toolpack/usr/local/cuda-12.2
 COPY --from=stage_cuda /opt/nvidia/nsight-compute /opt/toolpack/opt/nvidia/nsight-compute
 COPY --from=stage_nsys /opt/nvidia/nsight-systems-cli /opt/toolpack/opt/nvidia/nsight-systems-cli
