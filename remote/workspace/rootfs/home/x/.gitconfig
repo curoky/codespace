@@ -2,6 +2,9 @@
 	rebase = false
 	ff = only
 
+[merge]
+	ff = only
+
 [filter "lfs"]
 	process = git-lfs filter-process
 	required = true
