@@ -9,11 +9,11 @@ pre-commit:
 
     - name: python-format
       glob: '*.py'
-      run: uv run ruff format --check --no-cache --force-exclude {staged_files}
+      run: uv run --project control ruff format --check --no-cache --force-exclude {staged_files}
 
     - name: python-lint
       glob: '*.py'
-      run: uv run ruff check --no-cache --force-exclude {staged_files}
+      run: uv run --project control ruff check --no-cache --force-exclude {staged_files}
 
     - name: shell-format
       glob: '*.{sh,bats}'
@@ -31,4 +31,8 @@ pre-push:
 commit-msg:
   commands:
     check-git-author:
-      run: scripts/check-author.sh -n curoky -e cccuroky@gmail.com
+      run: |
+        if [ "${GIT_AUTHOR_NAME:-}" != curoky ] || [ "${GIT_AUTHOR_EMAIL:-}" != cccuroky@gmail.com ]; then
+          printf '%s\n' 'error: Git author does not match the repository identity' >&2
+          exit 1
+        fi

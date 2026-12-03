@@ -1,0 +1,309 @@
+"""Tests for the fixed HTTP-over-UDS Workspace agent client."""
+
+# ruff: noqa: S603, S607
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+import httpx
+import pytest
+from pydantic import ValidationError
+
+from control.operations import describe_error
+from control.workspaces import agent
+
+
+@pytest.fixture
+def responses() -> list[httpx.Response]:
+    return []
+
+
+@pytest.fixture
+def client(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, responses: list[httpx.Response]
+) -> agent.WorkspaceAgentClient:
+    monkeypatch.setattr(
+        httpx,
+        "HTTPTransport",
+        lambda **_kwargs: httpx.MockTransport(lambda _request: responses[-1]),
+    )
+    return agent.WorkspaceAgentClient(tmp_path / "agent.sock")
+
+
+def test_invalid_response_is_rejected(
+    client: agent.WorkspaceAgentClient,
+    monkeypatch: pytest.MonkeyPatch,
+    responses: list[httpx.Response],
+) -> None:
+    sleeps: list[float] = []
+    monkeypatch.setattr(agent.time, "sleep", sleeps.append)
+    responses.append(
+        httpx.Response(200, json={"state": "awaiting-provider", "public_key": None, "error": None})
+    )
+
+    with pytest.raises(agent.AgentError, match="invalid status") as caught:
+        client.wait_for("ready", timeout=1)
+
+    assert isinstance(caught.value.__cause__, ValidationError)
+    assert sleeps == []
+
+
+def test_invalid_git_state_is_not_treated_as_clean(
+    client: agent.WorkspaceAgentClient,
+    responses: list[httpx.Response],
+) -> None:
+    responses.append(httpx.Response(200, json={"unpushed": False}))
+
+    with pytest.raises(agent.AgentError, match="invalid Git state") as caught:
+        client.git_state()
+
+    assert isinstance(caught.value.__cause__, ValidationError)
+
+
+def test_provider_authorization_rejects_invalid_response(
+    client: agent.WorkspaceAgentClient, responses: list[httpx.Response]
+) -> None:
+    responses.append(httpx.Response(200, json={"authorized": True}))
+
+    with pytest.raises(agent.AgentError, match="invalid authorization response"):
+        client.authorize_provider()
+
+
+def test_malformed_http_error_is_rejected(
+    client: agent.WorkspaceAgentClient,
+    responses: list[httpx.Response],
+) -> None:
+    responses.append(httpx.Response(409, json={"error": "wrong schema"}))
+
+    with pytest.raises(agent.AgentError, match="invalid error response"):
+        client.git_state()
+
+
+def test_wait_retries_socket_availability_and_bootstrap_progress(
+    client: agent.WorkspaceAgentClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    attempts: list[str] = []
+    sleeps: list[float] = []
+    responses = iter(
+        [
+            agent.AgentUnavailable("socket not ready"),
+            agent.BootstrapStatus(state="starting", public_key=None, error=None),
+            agent.ProviderStatus(state="awaiting-provider", public_key="PUBLIC", error=None),
+        ]
+    )
+
+    def status() -> agent.AgentStatus:
+        attempts.append("status")
+        response = next(responses)
+        if isinstance(response, agent.AgentUnavailable):
+            raise response
+        return response
+
+    monkeypatch.setattr(client, "status", status)
+    monkeypatch.setattr(agent.time, "sleep", sleeps.append)
+
+    ready = client.wait_for("awaiting-provider", timeout=1)
+
+    assert ready.public_key == "PUBLIC"
+    assert len(attempts) == 3
+    assert len(sleeps) == 2
+
+
+def test_wait_remains_bounded(
+    client: agent.WorkspaceAgentClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = iter([0.0, 0.0, 2.0])
+    sleeps: list[float] = []
+    monkeypatch.setattr(agent.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(agent.time, "sleep", sleeps.append)
+    monkeypatch.setattr(
+        client,
+        "status",
+        lambda: agent.BootstrapStatus(state="starting", public_key=None, error=None),
+    )
+
+    with pytest.raises(agent.AgentUnavailable, match="did not reach 'ready'"):
+        client.wait_for("ready", timeout=1)
+
+    assert len(sleeps) == 1
+
+
+@pytest.mark.parametrize("content", [b"not-json", b"\xff"])
+def test_invalid_json_fails_without_retry(
+    client: agent.WorkspaceAgentClient,
+    responses: list[httpx.Response],
+    monkeypatch: pytest.MonkeyPatch,
+    content: bytes,
+) -> None:
+    sleeps: list[float] = []
+    monkeypatch.setattr(agent.time, "sleep", sleeps.append)
+    response = httpx.Response(200, content=content)
+    responses.append(response)
+
+    with pytest.raises(agent.AgentError, match="invalid JSON"):
+        client.wait_for("ready", timeout=1)
+
+    assert sleeps == []
+    assert response.is_closed
+
+
+@pytest.mark.parametrize(
+    ("failure", "expected"),
+    [
+        ("oversized", agent.AgentError),
+        ("read", agent.AgentUnavailable),
+        ("interrupt", KeyboardInterrupt),
+    ],
+)
+def test_stream_is_bounded_and_closed_on_failure(
+    client: agent.WorkspaceAgentClient,
+    responses: list[httpx.Response],
+    failure: str,
+    expected: type[BaseException],
+) -> None:
+    consumed: list[int] = []
+    closed: list[bool] = []
+
+    class Stream(httpx.SyncByteStream):
+        def __iter__(self) -> Iterator[bytes]:
+            for _ in range(20):
+                consumed.append(8192)
+                yield b"x" * 8192
+                if failure == "read":
+                    raise httpx.ReadTimeout("response stalled")
+                if failure == "interrupt":
+                    raise KeyboardInterrupt
+
+        def close(self) -> None:
+            closed.append(True)
+
+    response = httpx.Response(200, stream=Stream())
+    responses.append(response)
+    with pytest.raises(expected) as caught:
+        client.status()
+
+    assert sum(consumed) <= 64 * 1024 + 8192
+    assert closed == [True]
+    assert response.is_closed
+    if failure == "oversized":
+        assert str(caught.value) == "workspace agent response exceeds 64 KiB"
+        assert not isinstance(caught.value, agent.AgentUnavailable)
+    elif failure == "read":
+        assert isinstance(caught.value.__cause__, httpx.ReadTimeout)
+
+
+def test_missing_socket_is_unavailable(tmp_path: Path) -> None:
+    with pytest.raises(agent.AgentUnavailable) as caught:
+        agent.WorkspaceAgentClient(tmp_path / "missing.sock").status()
+    assert isinstance(caught.value.__cause__, httpx.ConnectError)
+
+
+@pytest.mark.parametrize("body", [b'{"credential":"sensitive","extra":true}', b"sensitive"])
+def test_pairing_errors_do_not_retain_credentials(
+    client: agent.WorkspaceAgentClient, responses: list[httpx.Response], body: bytes
+) -> None:
+    responses.append(httpx.Response(200, content=body))
+    with pytest.raises(agent.AgentError) as caught:
+        client.t3_pairing()
+    assert "sensitive" not in describe_error(caught.value)
+    assert caught.value.__context__ is None
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(200, json={"password": "sensitive", "extra": True}),
+        httpx.Response(200, json={"password": " "}),
+        httpx.Response(200, content=b"sensitive"),
+        httpx.Response(500, json={"detail": "sensitive"}),
+    ],
+)
+def test_paseo_password_errors_do_not_retain_credentials(
+    client: agent.WorkspaceAgentClient,
+    responses: list[httpx.Response],
+    response: httpx.Response,
+) -> None:
+    responses.append(response)
+    with pytest.raises(agent.AgentError) as caught:
+        client.paseo_password()
+    assert "sensitive" not in describe_error(caught.value)
+    assert caught.value.__context__ is None
+
+
+@contextmanager
+def running_image_agent(
+    binary: Path,
+    home: Path,
+    sources: list[dict[str, object]],
+) -> Iterator[agent.WorkspaceAgentClient]:
+    home.mkdir(parents=True, exist_ok=True)
+    helper = (
+        Path(__file__).resolve().parents[3] / "remote/workspace/rootfs/opt/codespace/bin/checkout"
+    )
+    with tempfile.TemporaryDirectory(prefix="agent-", dir="/tmp") as directory:
+        socket = Path(directory) / "agent.sock"
+        with subprocess.Popen(
+            [str(binary), "--socket", str(socket), "--checkout", str(helper)],
+            env={
+                **os.environ,
+                "HOME": str(home),
+                "CODESPACE_SOURCES": json.dumps(sources),
+                "CODESPACE_OPEN_PATH": str(home / "open path"),
+            },
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        ) as process:
+            try:
+                yield agent.WorkspaceAgentClient(socket)
+            finally:
+                process.terminate()
+                try:
+                    stdout, stderr = process.communicate(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.communicate()
+                    raise
+                assert process.returncode == 0, stdout + stderr
+                assert not socket.exists()
+
+
+def test_image_checkout_and_git_state_protocol(
+    workspace_agent_binary: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(agent, "_POLL_INTERVAL", 0.01)
+    remote = tmp_path / "remote"
+    checkout = tmp_path / "checkout"
+    subprocess.run(["git", "init", "-q", str(remote)], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(remote),
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "--allow-empty",
+            "-qm",
+            "initial",
+        ],
+        check=True,
+    )
+    sources: list[dict[str, object]] = [
+        {"type": "git", "clone_url": str(remote), "checkout_path": str(checkout), "args": []}
+    ]
+    with running_image_agent(workspace_agent_binary, tmp_path, sources) as client:
+        client.wait_for("ready", timeout=5)
+        (checkout / "untracked.txt").write_text("local work\n")
+        state = client.git_state()
+        assert state.uncommitted and not state.unpushed
+        assert any("untracked.txt" in detail for detail in state.detail)

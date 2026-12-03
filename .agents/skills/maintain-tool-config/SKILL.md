@@ -17,7 +17,7 @@ description: 维护 Workspace/macOS/WSL 工具默认配置及分发，核实原�
 3. s6/LaunchAgent 既有环境留在所属 definition，不迁入文件或配置生成脚本；不修改
    Service 镜像。凭据、本机状态和会话不作为受管默认值补齐。
 4. Workspace/macOS 保持语义与相对布局一致，WSL 继承共享来源。macOS 原生 selector/
-   include/source 优先直读最终来源；必要 Home 分发按 [平台约定](../../../platform/macos/AGENTS.md)。
+   include/source 优先直读最终来源；必要 Home 分发按 [平台约定](../../../macos/AGENTS.md)。
    不整体重定向 XDG、AI home 或数据根，不增加 wrapper、生成器或兼容层。
 5. 值与例外原因写在配置或直接消费者旁；删除旧分发时只清理确认仍指向旧来源的 link，
    不删除用户替换的文件或目录。

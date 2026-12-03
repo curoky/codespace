@@ -1,0 +1,6 @@
+# Keep Git's native discovery for GUI clients and preserve repository-level identity.
+[include]
+	path = ~/workspace/codespace/remote/workspace/rootfs/home/x/.gitconfig
+
+[core]
+	excludesfile = ~/workspace/codespace/remote/workspace/rootfs/home/x/.gitignore_global

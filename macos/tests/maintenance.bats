@@ -1,0 +1,64 @@
+#!/usr/bin/env bats
+
+setup() {
+  MACOS_DIR="$(cd "$BATS_TEST_DIRNAME/.." && pwd -P)"
+  WORKSPACE_HOME="$(cd "$MACOS_DIR/../remote/workspace/rootfs/home/x" && pwd -P)"
+  export HOME="$BATS_TEST_TMPDIR/home"
+  mkdir -p "$HOME/.bazelrc" "$HOME/.codex/skills/manage-software"
+}
+
+@test "home links replace declared targets without following symlinks or overwriting user assets" {
+  printf 'stale\n' >"$HOME/.bazelrc/stale"
+  printf 'private-token\n' >"$BATS_TEST_TMPDIR/private"
+  ln -s "$BATS_TEST_TMPDIR/private" "$HOME/.npmrc"
+  printf 'user-skill\n' >"$HOME/.codex/skills/manage-software/keep"
+  cp "$WORKSPACE_HOME/.npmrc" "$BATS_TEST_TMPDIR/source"
+
+  local _
+  for _ in 1 2; do
+    run "$MACOS_DIR/maintenance/home-links.sh"
+    [ "$status" -eq 0 ]
+    [[ "$output" != *private-token* ]]
+    [ "$HOME/.bazelrc" -ef "$WORKSPACE_HOME/.bazelrc" ]
+    [ "$HOME/.ssh/config" -ef "$MACOS_DIR/home/.ssh/config" ]
+    [ "$HOME/.ssh/codespace/known_hosts" -ef "$WORKSPACE_HOME/.ssh/known_hosts" ]
+    [ "$HOME/.ssh/codespace/workspace_login_key_ed25519" -ef "$WORKSPACE_HOME/.ssh/workspace_login_key_ed25519" ]
+    [ "$HOME/.local/bin/csecret" -ef "$MACOS_DIR/../tools/csecret/csecret.sh" ]
+    [ -x "$HOME/.local/bin/csecret" ]
+    [ ! -L "$HOME/.npmrc" ]
+    cmp "$HOME/.npmrc" "$BATS_TEST_TMPDIR/source"
+    [ "$(<"$BATS_TEST_TMPDIR/private")" = private-token ]
+    [ "$(<"$HOME/.codex/skills/manage-software/keep")" = user-skill ]
+    if [[ "$OSTYPE" == darwin* ]]; then
+      [ "$(/usr/bin/stat -f %Lp "$HOME/.npmrc")" = 600 ]
+    else
+      [ "$(stat -c %a "$HOME/.npmrc")" = 600 ]
+    fi
+    printf 'local-edit\n' >"$HOME/.npmrc"
+    cmp "$WORKSPACE_HOME/.npmrc" "$BATS_TEST_TMPDIR/source"
+  done
+}
+
+@test "T3's dedicated Codex home keeps local state and links the shared rules and skills" {
+  local profile="$HOME/.codex-profile-llmbox"
+
+  run "$MACOS_DIR/maintenance/home-links.sh"
+  [ "$status" -eq 0 ]
+  [[ $(<"$HOME/.t3/userdata/settings.json") == *'"homePath": "~/.codex-profile-llmbox"'* ]]
+  [ "$profile/AGENTS.md" -ef "$MACOS_DIR/home/.codex/AGENTS.md" ]
+  [ -L "$profile/config.toml" ]
+  [ ! -e "$profile/config.toml" ]
+  [ ! -e "$HOME/.codex/llmbox.auth.json" ]
+  printf 'local-config\n' >"$HOME/.codex/llmbox.config.toml"
+  mkdir -p "$profile/sessions"
+  printf 'local-session\n' >"$profile/sessions/keep"
+
+  run "$MACOS_DIR/maintenance/home-links.sh"
+  [ "$status" -eq 0 ]
+  [ "$profile/config.toml" -ef "$HOME/.codex/llmbox.config.toml" ]
+  [ "$(<"$profile/config.toml")" = local-config ]
+  [ "$(<"$profile/sessions/keep")" = local-session ]
+  for skill in git-commit-message project-setup refactor rewrite-git-history write-agents-md; do
+    [ "$profile/skills/$skill/SKILL.md" -ef "$WORKSPACE_HOME/.codex/skills/$skill/SKILL.md" ]
+  done
+}

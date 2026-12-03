@@ -4,11 +4,10 @@ on:
   push:
     paths:
       - '.github/workflows/publish-services.yaml'
-      - 'platform/container/services/**'
-      - 'platform/container/workspace/rootfs/etc/s6/skel/**'
-      - 'platform/container/workspace/rootfs/etc/s6/s6-rc.d/services/miniserve-logs/**'
-      - 'platform/container/workspace/rootfs/etc/s6/s6-rc.d/services/supercronic/**'
-      - 'platform/container/workspace/scripts/install-s6.sh'
+      - 'remote/support/**'
+      - 'remote/applications/**'
+      - 'remote/runtime/s6/**'
+      - '.dockerignore'
   schedule:
     - cron: '0 2 * * 0'
   workflow_dispatch:
@@ -38,7 +37,7 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: .
-          file: platform/container/services/s6/Dockerfile
+          file: remote/runtime/s6/Dockerfile
           push: true
           provenance: false
           # standalone-binaries intentionally does not publish the s6 stack for arm64.
@@ -61,20 +60,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - service: asr-scheduler
-            directory: asr/scheduler
-          - service: asr-models
-            directory: asr/models
-          - service: secret
-            directory: secret
-          - service: support
-            directory: support
+          - service: transcription-scheduler
+            directory: applications/transcription/scheduler
+          - service: transcription-models
+            directory: applications/transcription/models
+          - service: credential-share
+            directory: support/credential-share
+          - service: image-maintenance
+            directory: support/image-maintenance
           - service: vllm
-            directory: vllm
+            directory: applications/vllm
           - service: sglang
-            directory: sglang
+            directory: applications/sglang
           - service: chatbox
-            directory: chatbox
+            directory: applications/chatbox
     steps:
       - uses: actions/checkout@v5
       - uses: docker/setup-buildx-action@v4
@@ -88,7 +87,7 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: .
-          file: platform/container/services/${{ matrix.directory }}/Dockerfile
+          file: remote/${{ matrix.directory }}/Dockerfile
           push: true
           provenance: false
           platforms: linux/amd64

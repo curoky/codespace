@@ -1,0 +1,103 @@
+version: '3'
+
+tasks:
+  build:
+    desc: 构建 Screen Task，不安装或启动服务
+    platforms: [darwin]
+    vars:
+      NATIVE_ARCH:
+        sh: uname -m
+    cmds:
+      - |
+        set -eu
+        plutil -lint LaunchAgent.plist
+        mkdir -p dist
+        stage=$(mktemp -d dist/.build.XXXXXXXX)
+        trap 'rm -rf "$stage"' EXIT
+        xcrun swiftc -O -target {{.NATIVE_ARCH}}-apple-macos15.0 \
+          -swift-version 6 -strict-concurrency=complete -warnings-as-errors \
+          screen-task.swift -o "$stage/screen-task"
+        codesign --force --sign - "$stage/screen-task"
+        codesign --verify --strict "$stage/screen-task"
+        mv -f "$stage/screen-task" dist/screen-task
+
+  run:
+    desc: 前台监听，例如 task screen-task:run -- unlock /usr/bin/shortcuts run "Task Name"
+    platforms: [darwin]
+    deps: [build]
+    cmds:
+      - ./dist/screen-task {{.CLI_ARGS}}
+
+  install:
+    desc: 安装 Screen Task executable，不启动服务
+    platforms: [darwin]
+    deps: [build]
+    cmds:
+      - |
+        set -eu
+        prefix="$HOME/.local/opt/screen-task/bin"
+        mkdir -p "$prefix"
+        stage=$(mktemp "$prefix/.screen-task.XXXXXXXX")
+        trap 'rm -f "$stage"' EXIT
+        install -m 755 dist/screen-task "$stage"
+        mv -f "$stage" "$prefix/screen-task"
+
+  enable:
+    desc: 装配并启动用户 LaunchAgent；已加载的自有服务停止后重载
+    platforms: [darwin]
+    preconditions:
+      - sh: test "$(id -u)" -ne 0 && test "$PWD" -ef "$HOME/workspace/codespace/macos/apps/screen-task"
+        msg: 从当前用户的固定 client checkout 启用，不使用 sudo
+      - sh: test -x "$HOME/.local/opt/screen-task/bin/screen-task"
+        msg: 先运行 task screen-task:install
+    cmds:
+      - |
+        set -eu
+        source="$PWD/LaunchAgent.plist"
+        target="$HOME/Library/LaunchAgents/local.codespace.screen-task.plist"
+        domain="gui/$(id -u)"
+        service="$domain/local.codespace.screen-task"
+        if [ -e "$target" ] || [ -L "$target" ]; then
+          test -L "$target" && test "$(readlink "$target")" = "$source" || {
+            printf 'Refusing to replace an unrelated LaunchAgent: %s\n' "$target" >&2
+            exit 1
+          }
+        fi
+        plutil -lint "$source"
+        if state=$(launchctl print "$service" 2>/dev/null); then
+          loaded_path=$(printf '%s\n' "$state" | awk -F ' = ' '/^[[:space:]]*path = / { print $2; exit }')
+          if [ "$loaded_path" != "$target" ] && [ "$loaded_path" != "$source" ]; then
+            printf 'Refusing to stop an unrelated LaunchAgent: %s\n' "$loaded_path" >&2
+            exit 1
+          fi
+          pid=$(printf '%s\n' "$state" | awk -F ' = ' '/^[[:space:]]*pid = / { print $2; exit }')
+          launchctl bootout "$service"
+          if [ -n "$pid" ]; then
+            attempt=0
+            while ps -p "$pid" -o pid= >/dev/null 2>&1 && [ "$attempt" -lt 50 ]; do
+              sleep 0.2
+              attempt=$((attempt + 1))
+            done
+            if ps -p "$pid" -o pid= >/dev/null 2>&1; then
+              printf 'Previous listener did not stop: %s\n' "$pid" >&2
+              exit 1
+            fi
+          fi
+        fi
+        mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
+        if [ ! -L "$target" ]; then ln -s "$source" "$target"; fi
+        launchctl bootstrap "$domain" "$target"
+        pid=$(launchctl kickstart -p "$service")
+        test -n "$pid" && ps -p "$pid" -o pid= >/dev/null
+        launchctl print "$service"
+
+  disable:
+    desc: 停止 Screen Task 并撤销登录启动入口
+    platforms: [darwin]
+    cmds:
+      - |
+        set -eu
+        target="$HOME/Library/LaunchAgents/local.codespace.screen-task.plist"
+        test -L "$target" && test "$(readlink "$target")" = "$PWD/LaunchAgent.plist"
+        launchctl bootout "gui/$(id -u)" "$target"
+        rm "$target"
