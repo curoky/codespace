@@ -99,6 +99,8 @@ jobs:
       - name: Converge Homebrew and install standalone tools
         run: |
           test "$PWD" -ef "$HOME/workspace/codespace"
+          # Older runner images ship Homebrew versions that cannot clean up deleted formulae.
+          brew update
           # Bundle skips these untrusted runner formulae, then cannot untap their taps.
           installed_formulae="$(brew list --formula --full-name -1)"
           while IFS= read -r formula; do
