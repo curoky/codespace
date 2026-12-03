@@ -8,6 +8,7 @@ on:
       - 'remote/**'
       - 'tools/**'
       - 'macos/**'
+      - 'windows/**'
       - 'Taskfile.yaml'
       - '.golangci.yml'
       - 'ruff.toml'

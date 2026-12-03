@@ -22,9 +22,18 @@
 - [pull-sources](rootfs/opt/codespace/bin/pull-sources) 只 fast-forward 干净 checkout，
   不执行 hooks 或覆盖用户文件。仅 fetch 限时，不中断本地写入。
 
+## WSL Runtime
+
+同一镜像在容器中以 s6 为 PID 1 启动 `default` bundle；WSL 由 Microsoft `/init`
+按 [wsl.conf](rootfs/etc/wsl.conf) 调用 boot helper，从同一份编译好的 graph 启动
+[wsl bundle](rootfs/etc/s6/s6-rc.d/bundles/wsl/)。WSL 不经过控制面编排；核对 bundle
+成员时须同时检查传递依赖，以及它们需要的 secret、mount 和 environment。
+导出及导入流程见 [Windows](../../windows/AGENTS.md)。
+
 ## Validation
 
 [build.sh](build.sh) 构建最终 `workspace`，验证无 Toolpack 启动。改共享 s6 联动
 [runtime consumers](../runtime/s6/AGENTS.md)；服务行为变化验证认证、readiness、停止和状态，
 AI 入口检查实际模型权限，T3 加查 policy/PTY。发布变动核对 [Bake](docker-bake.hcl) 的
 `--print` 与 [主镜像 workflow](../../.github/workflows/publish-workspace-container-images.yaml)。
+WSL 导入、启动与 SSH 必须在 [Windows](../../windows/AGENTS.md) 验证。

@@ -4,6 +4,7 @@
 
 # Local-only setup and deployment secrets are not image build inputs.
 /macos
+/windows
 /control
 /config.yaml
 

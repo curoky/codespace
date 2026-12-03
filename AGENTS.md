@@ -4,6 +4,7 @@
 
 Codespace 以 macOS 为日常工作和本地开发的入口，以 Linux 容器为主要开发环境。
 控制面在 macOS 本机运行，通过 OpenSSH 管理 Linux Host 上的 rootful Podman。
+Windows 可将 Workspace 镜像导出的 rootfs 导入为本地 WSL distribution，不经控制面编排。
 
 Linux 容器分三类：主力开发容器用于交互式开发，协同支撑容器提供共享能力与 Host 维护，
 独立应用容器封装较重的应用及其依赖。`Project` 是开发环境蓝图，`Workspace` 是它在
@@ -33,6 +34,8 @@ Workspace 的 Home 配置是开发基线，随镜像发布，macOS 从本机 che
 2. **远端开发环境管理**：从 macOS 的 [控制面](control/AGENTS.md) 选择 `Project`
    和目标 Host，创建或重建 `Workspace`；仓库就绪后通过 SSH 进入开发环境。
    协同支撑和独立应用通过 `Service` 按需部署和更新，不需要重建 `Workspace`。
+3. **本地 WSL 环境**：按 [Windows](windows/AGENTS.md) 流程从 Workspace 镜像导出
+   rootfs，再在 Windows 显式导入并配置 keep-alive。
 
 ## Architecture
 
@@ -41,6 +44,7 @@ Workspace 的 Home 配置是开发基线，随镜像发布，macOS 从本机 che
 | macOS | [开发环境](macos/AGENTS.md) | 装配本机工具、Home、SSH client 和用户服务。 |
 | macOS | [Gemini Quota](macos/apps/gemini-quota/AGENTS.md) | 显示剩余额度的原生浮窗。 |
 | macOS | [Screen Task](macos/apps/screen-task/AGENTS.md) | 在亮屏或解锁时执行配置的任务。 |
+| Windows | [开发环境](windows/AGENTS.md) | 管理 WSL rootfs 导出、本机导入和 keep-alive。 |
 | Control | [Control Plane](control/AGENTS.md) | 管理远端实例与访问入口；Web 编排独立的生命周期、库存与访问模块，底层共用 Host 适配器。 |
 | Remote / Workspace | [Workspace](remote/workspace/AGENTS.md) | 主力开发镜像、工具链和共享 Home 基线。 |
 | Remote / Workspace | [Workspace Agent](remote/workspace/agent/AGENTS.md) | 容器内的仓库初始化、Git 状态和应用连接凭据接口。 |
