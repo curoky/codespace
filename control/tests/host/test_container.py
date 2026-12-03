@@ -5,11 +5,52 @@
 from types import SimpleNamespace
 
 import pytest
+from podman import PodmanClient
 from podman.domain.containers import Container
+from podman.errors import APIError
 from pydantic import ValidationError
+from requests import PreparedRequest, Response
 
 from control.host import container
 from control.host.spec import ContainerSpec, PortSpec, PublishedPort, SecretSpec, VolumeSpec
+
+
+@pytest.mark.parametrize("stop_status", [204, 304, 500])
+def test_remove_preserves_client_timeout_and_requires_successful_stop(
+    monkeypatch: pytest.MonkeyPatch, stop_status: int
+) -> None:
+    calls: list[tuple[str | None, str | None, object]] = []
+
+    def send(request: PreparedRequest, **kwargs: object) -> Response:
+        calls.append((request.method, request.path_url, kwargs["timeout"]))
+        response = Response()
+        response.request = request
+        response.status_code = stop_status if request.method == "POST" else 204
+        response._content = b'{"cause":"stop failed","message":"stop failed"}'
+        return response
+
+    with PodmanClient(base_url="unix:///unused", timeout=60) as client:
+        monkeypatch.setattr(client.api, "send", send)
+        running = Container(
+            attrs={"Id": "container-id"},
+            client=client.api,
+            collection=client.containers,
+        )
+        if stop_status == 500:
+            with pytest.raises(APIError, match="stop failed"):
+                container.remove_container(running)
+        else:
+            container.remove_container(running)
+
+        prefix = client.api.path_prefix
+        assert calls == [
+            ("POST", f"{prefix}containers/container-id/stop", 60),
+            *(
+                [("DELETE", f"{prefix}containers/container-id?force=True", 60)]
+                if stop_status != 500
+                else []
+            ),
+        ]
 
 
 def test_find_container_checks_ownership_in_one_inspect() -> None:

@@ -198,7 +198,8 @@ def remove_data_directory(
 
 
 def remove_container(container: Container) -> None:
-    container.stop(timeout=10, ignore=True)
+    # An explicit stop timeout makes podman-py shorten the HTTP request timeout.
+    container.stop(ignore=True)
     container.remove(force=True)
 
 

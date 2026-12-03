@@ -641,7 +641,12 @@ def test_purge_attempts_key_revocation_before_data_and_container(
 ) -> None:
     events: list[str] = []
     running = deployed_container(config.workspace_spec("codespace", "home", "debug"))
-    running.stop = lambda **_kwargs: events.append("stop")
+
+    def stop(*, ignore: bool) -> None:
+        assert ignore
+        events.append("stop")
+
+    running.stop = stop
     monkeypatch.setattr(container, "find_container", lambda *_args, **_kwargs: running)
 
     def revoke(*_args: object) -> None:

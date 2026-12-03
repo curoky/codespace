@@ -144,7 +144,7 @@ class WorkspaceLifecycle:
         self._revoke_keys(actual)
         if purge:
             data = host.remote_data_paths(transport.ssh_route(resource.host))
-            running.stop(timeout=10, ignore=True)
+            running.stop(ignore=True)
             container.remove_data_directory(
                 client,
                 actual.image,
