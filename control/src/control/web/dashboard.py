@@ -104,7 +104,7 @@ def build(runtime: Runtime) -> dict[str, object]:
                 "source": project.source,
                 "description": project.description,
                 "open_path": project.resolved_open_path(),
-                "tunnel_ports": config.project_tunnel_ports(project_id),
+                "tunnel_remote_ports": config.project_tunnel_remote_ports(project_id),
             }
             for project_id, project in config.projects.items()
         ],
@@ -131,7 +131,7 @@ def build(runtime: Runtime) -> dict[str, object]:
                         "tunnels": _tunnel_views(
                             tunnels.get((host_name, Resource(host_name, service_id).id), [])
                         ),
-                        "tunnel_ports": config.service_tunnel_ports(service_id),
+                        "tunnel_remote_ports": service.tunnel_remote_ports,
                         "container": services.get((host_name, service_id)),
                     }
                     for host_name in service.hosts

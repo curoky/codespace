@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import errno
 import os
+import socket
 import stat
 import subprocess
 import sys
@@ -419,7 +420,7 @@ def test_tcp_forward_reuses_serializes_and_rebuilds_connections(
         with ThreadPoolExecutor(max_workers=4) as executor:
             ports = list(executor.map(lambda _: connect(), range(4)))
         assert len(set(ports)) == 1
-        assert 40000 <= ports[0] <= 40099
+        assert 40000 <= ports[0] <= 40999
         assert len(processes) == 2
         command = commands[1]
         assert command[-1] == "workspace"
@@ -856,7 +857,7 @@ def test_published_listener_only_retries_verified_bind_collisions(
             assert (
                 40000
                 <= transport.forward_published_port("home", publication, connection_id="c")
-                <= 40099
+                <= 40999
             )
             assert attempts == 2
         else:
@@ -907,7 +908,7 @@ def test_tcp_forwards_isolate_ports_workspaces_and_hosts(
     assert all(process.terminated for process in processes)
 
 
-@pytest.mark.parametrize("available", [{40000, 40099}, {40099}, set()])
+@pytest.mark.parametrize("available", [{40000, 40999}, {40999}, set()])
 def test_tcp_port_pool_skips_occupied_ports_and_reports_exhaustion(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, available: set[int]
 ) -> None:
@@ -921,9 +922,12 @@ def test_tcp_port_pool_skips_occupied_ports_and_reports_exhaustion(
         if port not in available:
             raise OSError(errno.EADDRINUSE, "Address already in use")
 
+    def setsockopt(level: int, option: int, value: int) -> None:
+        assert (level, option, value) == (socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+
     @contextmanager
     def probe() -> Iterator[SimpleNamespace]:
-        yield SimpleNamespace(bind=bind)
+        yield SimpleNamespace(bind=bind, setsockopt=setsockopt)
 
     monkeypatch.setattr(transport_module.socket, "socket", probe)
     monkeypatch.setattr(transport_module.SystemRandom, "shuffle", lambda self, ports: None)
@@ -941,14 +945,89 @@ def test_tcp_port_pool_skips_occupied_ports_and_reports_exhaustion(
                 == expected
             )
         with pytest.raises(
-            TransportError, match="No available local SSH tunnel port in 40000-40099"
+            TransportError, match="No available local SSH tunnel port in 40000-40999"
         ):
             transport.forward_tcp("other", "other", port=8006, connection_id="extra")
         assert len(processes) == (2 if available else 1)
-        assert set(attempts) == set(range(40000, 40100))
+        assert set(attempts) == set(range(40000, 41000))
         assert not any(process.terminated for process in processes)
     finally:
         transport.close()
+
+
+def test_fixed_publications_keep_their_ports_regardless_of_host_scan_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(openssh.subprocess, "Popen", _master_factory([]))
+    monkeypatch.setattr(PodmanTransport, "_port_available", staticmethod(lambda _port: True))
+    monkeypatch.setattr(transport_module.SystemRandom, "shuffle", lambda self, ports: None)
+    publication = PublishedPort(target=8040, published=48040, host_ip="127.0.0.1")
+    pins = {"home": 40000, "other": 50010}
+
+    for order in [("home", "other"), ("other", "home")]:
+        transport = PodmanTransport(pins.keys(), runtime_parent=tmp_path, fixed_ports=pins.values())
+        try:
+            assert (
+                transport.forward_tcp("home", "home", port=8000, connection_id="service") == 40001
+            )
+            for host in order:
+                assert (
+                    transport.forward_published_port(
+                        host, publication, connection_id=host, local_port=pins[host]
+                    )
+                    == pins[host]
+                )
+        finally:
+            transport.close()
+
+
+def test_occupied_fixed_port_does_not_fall_back_to_a_different_port(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(openssh.subprocess, "Popen", _master_factory([]))
+    attempts = []
+
+    def available(port: int) -> bool:
+        attempts.append(port)
+        return port != 50010
+
+    with _transport(tmp_path, {"home"}) as transport:
+        monkeypatch.setattr(transport, "_port_available", available)
+        with pytest.raises(TransportError, match="Local SSH tunnel port 50010 is already in use"):
+            transport.forward_tcp(
+                "home", "home", port=48040, connection_id="workspace", local_port=50010
+            )
+        assert attempts == [50010]
+
+
+def test_fixed_forward_can_rebind_after_previous_listener_closes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(openssh.subprocess, "Popen", _master_factory([]))
+    publication = PublishedPort(target=8040, published=48040, host_ip="127.0.0.1")
+    with _transport(tmp_path, {"home"}) as transport:
+        with socket.socket() as listener, socket.socket() as client:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+            listener.listen()
+
+            def forward() -> int:
+                return transport.forward_published_port(
+                    "home", publication, connection_id="workspace", local_port=port
+                )
+
+            with pytest.raises(
+                TransportError, match=f"Local SSH tunnel port {port} is already in use"
+            ):
+                forward()
+            client.connect(("127.0.0.1", port))
+            connection, _ = listener.accept()
+            # The server closes first, leaving its local port in TIME_WAIT.
+            connection.close()
+            assert client.recv(1) == b""
+
+        assert forward() == port
 
 
 def test_workspace_port_bind_failure_preserves_other_listeners(

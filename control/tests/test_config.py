@@ -49,21 +49,62 @@ def test_example_config_connects_image_consumers_to_their_dependencies() -> None
     }
 
 
-def test_tunnel_ports_default_and_project_override(config: Config) -> None:
+def test_tunnel_remote_ports_default_and_project_override(config: Config) -> None:
     data = config.model_dump()
-    data["project_defaults"]["tunnel_ports"] = [8005, 8080]
-    data["projects"]["scratch"]["tunnel_ports"] = []
-    data["projects"]["personal"]["tunnel_ports"] = [3000]
+    data["project_defaults"]["tunnel_remote_ports"] = [8005, 8080]
+    data["projects"]["scratch"]["tunnel_remote_ports"] = []
+    data["projects"]["personal"]["tunnel_remote_ports"] = [3000]
     parsed = Config.model_validate(data)
 
-    assert parsed.project_tunnel_ports("codespace") == [8005, 8080]
-    assert parsed.project_tunnel_ports("scratch") == []
-    assert parsed.project_tunnel_ports("personal") == [3000]
+    assert parsed.project_tunnel_remote_ports("codespace") == [8005, 8080]
+    assert parsed.project_tunnel_remote_ports("scratch") == []
+    assert parsed.project_tunnel_remote_ports("personal") == [3000]
 
 
-def test_service_tunnel_ports_preserve_explicit_publications(config: Config) -> None:
+def test_project_tunnel_local_ports_do_not_override_default_remote_ports(config: Config) -> None:
     data = config.model_dump()
-    data["services"]["support"]["tunnel_ports"] = [8080, 8008]
+    data["project_defaults"]["tunnel_remote_ports"] = [8008]
+    data["projects"]["codespace"]["tunnel_local_ports"] = {"42005@home": 50010}
+    parsed = Config.model_validate(data)
+
+    assert parsed.project_tunnel_remote_ports("codespace") == [8008]
+    assert parsed.projects["codespace"].tunnel_local_ports == {"42005@home": 50010}
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "port"),
+    [("home:48040", 50010), ("65536@home", 50010), ("48040@office", 50010), ("48040@home", 65536)],
+)
+def test_rejects_invalid_project_local_tunnel_port(
+    config: Config, endpoint: str, port: int
+) -> None:
+    data = config.model_dump()
+    data["projects"]["codespace"]["tunnel_local_ports"] = {endpoint: port}
+
+    with pytest.raises(ValidationError, match="tunnel_local_ports"):
+        Config.model_validate(data)
+
+
+def test_rejects_reusing_a_local_tunnel_port_on_another_host(config: Config) -> None:
+    data = config.model_dump()
+    data["projects"]["codespace"]["tunnel_local_ports"] = {"42005@home": 50010}
+    data["projects"]["service-api"]["tunnel_local_ports"] = {"42005@office": 50010}
+
+    with pytest.raises(ValidationError, match="duplicate local tunnel port 50010"):
+        Config.model_validate(data)
+
+
+def test_rejects_publication_mapping_in_tunnel_remote_ports(config: Config) -> None:
+    data = config.model_dump()
+    data["projects"]["codespace"]["tunnel_remote_ports"] = [8007, {"42005@home": 50010}]
+
+    with pytest.raises(ValidationError, match="tunnel_remote_ports"):
+        Config.model_validate(data)
+
+
+def test_service_tunnel_remote_ports_preserve_explicit_publications(config: Config) -> None:
+    data = config.model_dump()
+    data["services"]["support"]["tunnel_remote_ports"] = [8080, 8008]
     data["services"]["support"]["container"]["ports"] = [
         {"target": 8080, "published": 8110, "host_ip": "127.0.0.1"},
         {"target": 8081, "published": 8111, "host_ip": "127.0.0.1"},
@@ -77,8 +118,9 @@ def test_service_tunnel_ports_preserve_explicit_publications(config: Config) -> 
 
     parsed = Config.model_validate(data)
 
-    ports = parsed.service_spec("support", "home").container.ports
-    assert parsed.service_tunnel_ports("support") == [8080, 8008]
+    spec = parsed.service_spec("support", "home")
+    assert spec.tunnel_remote_ports == [8080, 8008]
+    ports = spec.container.ports
     assert [(port.target, port.published, port.protocol) for port in ports] == [
         (8080, 8110, "tcp"),
         (8081, 8111, "tcp"),

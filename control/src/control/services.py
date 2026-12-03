@@ -37,7 +37,7 @@ class ServiceSpec(ServiceMetadata):
     """Resolved Service placement on one Host."""
 
     container: ContainerSpec
-    tunnel_ports: list[int]
+    tunnel_remote_ports: list[int]
 
     @property
     def image(self) -> str:
@@ -104,7 +104,7 @@ class ServiceLifecycle:
                 name=resource.container_name,
                 spec=deployment,
                 labels=spec.labels(),
-                random_tcp_ports=spec.tunnel_ports,
+                random_tcp_ports=spec.tunnel_remote_ports,
             )
 
     def remove(self, spec: ServiceSpec, *, purge: bool) -> bool:
