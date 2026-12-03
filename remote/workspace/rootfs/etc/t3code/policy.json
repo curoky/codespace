@@ -48,6 +48,9 @@
   },
   "limits": {
     "telemetry": false,
+    "providers": {
+      "allowedDrivers": ["codex"]
+    },
     "updates": { "mode": "off" }
   }
 }
