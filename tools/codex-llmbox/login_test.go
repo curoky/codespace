@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -59,11 +58,10 @@ func TestDeviceFlowUsesPublicClientAndPreservesCredentialsOnFailure(t *testing.T
 				}
 			}))
 			defer server.Close()
-			writeLoginProfile(t, directory, server.URL)
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			var output strings.Builder
-			err := login(ctx, directory, &output)
+			err := login(ctx, directory, deviceOAuthConfig(server.URL, "example-public-client"), &output)
 			if tc.name == "success" && err != nil {
 				t.Fatal(err)
 			}
@@ -109,11 +107,10 @@ func TestLoginDoesNotPollWithoutVerificationInstructions(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			writeLoginProfile(t, directory, server.URL)
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			var output strings.Builder
-			err := login(ctx, directory, &output)
+			err := login(ctx, directory, deviceOAuthConfig(server.URL, "example-public-client"), &output)
 			if err == nil || !strings.Contains(err.Error(), "incomplete device authorization") || output.Len() != 0 {
 				t.Fatalf("Unexpected authorization result: %v, %q", err, output.String())
 			}
@@ -121,37 +118,41 @@ func TestLoginDoesNotPollWithoutVerificationInstructions(t *testing.T) {
 	}
 }
 
-func TestLoginRequiresValidProfile(t *testing.T) {
-	for _, tc := range []struct{ name, profile, want string }{
-		{"missing file", "", "llmbox.config.toml"},
-		{"malformed", "private-malformed-TOML", "invalid TOML"},
-		{"missing issuer", "[_llmbox]\nclient_id = 'example-client'\n", "issuer"},
-		{"missing client ID", "[_llmbox]\nissuer = 'http://127.0.0.1:1'\n", "client_id"},
+func TestLoadOAuthConfigFromCsecret(t *testing.T) {
+	for _, tc := range []struct{ name, domain, clientID, wantErr string }{
+		{"success", "printf fixture", "printf example-public-client", ""},
+		{"empty domain", ":", "exit 1", "llmbox_oauth_domain is empty"},
+		{"empty client ID", "printf fixture", ":", "llmbox_oauth_client_id is empty"},
+		{"failed read", "printf fixture", "printf private-stderr >&2; exit 1", "cannot read llmbox_oauth_client_id"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			directory := t.TempDir()
-			if tc.profile != "" {
-				if err := os.WriteFile(filepath.Join(directory, "llmbox.config.toml"), []byte(tc.profile), 0o600); err != nil {
-					t.Fatal(err)
-				}
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "csecret")
+			script := `#!/bin/sh
+case "$1:$2" in
+  get:llmbox_oauth_domain) ` + tc.domain + ` ;;
+  get:llmbox_oauth_client_id) ` + tc.clientID + ` ;;
+  *) exit 1 ;;
+esac
+`
+			if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
+				t.Fatal(err)
 			}
-			err := login(t.Context(), directory, io.Discard)
-			if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "private") {
-				t.Fatalf("Unexpected configuration error: %v", err)
+			oauth, err := loadOAuthConfig(t.Context(), path)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) || strings.Contains(err.Error(), "private-stderr") {
+					t.Fatalf("Unexpected configuration error: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if oauth.ClientID != "example-public-client" ||
+				oauth.Endpoint.DeviceAuthURL != "https://sso.fixture.com/oauth2/device/code" ||
+				oauth.Endpoint.TokenURL != "https://sso.fixture.com/oauth2/access_token" {
+				t.Fatalf("Unexpected OAuth configuration: %+v", oauth)
 			}
 		})
-	}
-}
-
-func writeLoginProfile(t *testing.T, directory, issuer string) {
-	t.Helper()
-	profile := fmt.Sprintf(`model_provider = "llmbox"
-
-[_llmbox]
-issuer = %q
-client_id = "example-public-client"
-`, issuer)
-	if err := os.WriteFile(filepath.Join(directory, "llmbox.config.toml"), []byte(profile), 0o600); err != nil {
-		t.Fatal(err)
 	}
 }

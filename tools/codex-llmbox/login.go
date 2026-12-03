@@ -7,21 +7,14 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
+	"os/exec"
 	"path/filepath"
 	"time"
 
-	"github.com/pelletier/go-toml/v2"
 	"golang.org/x/oauth2"
 )
 
-const oauthProfileFile = "llmbox.config.toml"
-
-func login(ctx context.Context, directory string, output io.Writer) error {
-	oauth, err := loadOAuthConfig(directory)
-	if err != nil {
-		return err
-	}
+func login(ctx context.Context, directory string, oauth oauth2.Config, output io.Writer) error {
 	ctx = context.WithValue(ctx, oauth2.HTTPClient, &http.Client{
 		Timeout:       15 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -48,30 +41,36 @@ func login(ctx context.Context, directory string, output io.Writer) error {
 	return err
 }
 
-func loadOAuthConfig(directory string) (oauth2.Config, error) {
-	data, err := os.ReadFile(filepath.Join(directory, oauthProfileFile))
+func loadOAuthConfig(ctx context.Context, csecret string) (oauth2.Config, error) {
+	get := func(key string) (string, error) {
+		value, err := exec.CommandContext(ctx, csecret, "get", key).Output()
+		if err != nil {
+			return "", fmt.Errorf("cannot read %s with csecret: %w", key, err)
+		}
+		if len(value) == 0 {
+			return "", fmt.Errorf("csecret entry %s is empty", key)
+		}
+		return string(value), nil
+	}
+	oauthDomain, err := get("llmbox_oauth_domain")
 	if err != nil {
-		return oauth2.Config{}, fmt.Errorf("cannot read provider configuration: %w", err)
+		return oauth2.Config{}, err
 	}
-	var profile struct {
-		OAuth struct {
-			Issuer   string `toml:"issuer"`
-			ClientID string `toml:"client_id"`
-		} `toml:"_llmbox"`
+	clientID, err := get("llmbox_oauth_client_id")
+	if err != nil {
+		return oauth2.Config{}, err
 	}
-	if err := toml.Unmarshal(data, &profile); err != nil {
-		return oauth2.Config{}, errors.New("invalid TOML configuration: " + oauthProfileFile)
-	}
-	if profile.OAuth.Issuer == "" || profile.OAuth.ClientID == "" {
-		return oauth2.Config{}, errors.New(oauthProfileFile + ": [_llmbox] requires issuer and client_id")
-	}
+	return deviceOAuthConfig("https://sso."+oauthDomain+".com", clientID), nil
+}
+
+func deviceOAuthConfig(issuer, clientID string) oauth2.Config {
 	return oauth2.Config{
-		ClientID: profile.OAuth.ClientID,
+		ClientID: clientID,
 		Scopes:   []string{"read", "ciam.device.read"},
 		Endpoint: oauth2.Endpoint{
-			DeviceAuthURL: profile.OAuth.Issuer + "/oauth2/device/code",
-			TokenURL:      profile.OAuth.Issuer + "/oauth2/access_token",
+			DeviceAuthURL: issuer + "/oauth2/device/code",
+			TokenURL:      issuer + "/oauth2/access_token",
 			AuthStyle:     oauth2.AuthStyleInParams,
 		},
-	}, nil
+	}
 }

@@ -7,9 +7,9 @@ touch /home/x/.codex/llmbox.config.toml /home/x/.codex/llmbox.auth.json
 chmod 0600 /home/x/.codex/llmbox.config.toml /home/x/.codex/llmbox.auth.json
 
 content=$(cat /home/x/.codex/llmbox.config.toml.template)
-for key in llmbox_oauth_domain llmbox_model_domain llmbox_oauth_client_id llmbox_source; do
+for key in llmbox_model_domain llmbox_source; do
   value=$(/home/x/.local/bin/csecret get "$key")
-  content=${content//@${key}@/$value}
+  content=${content//@${key}@/"$value"}
 done
 printf '%s\n' "$content" >/home/x/.codex/llmbox.config.toml
 

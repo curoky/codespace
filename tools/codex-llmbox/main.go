@@ -28,7 +28,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		}
 		codexDir := filepath.Join(home, ".codex")
 		if cmd.Name() == "login" {
-			return login(cmd.Context(), codexDir, cmd.ErrOrStderr())
+			oauth, err := loadOAuthConfig(cmd.Context(), filepath.Join(home, ".local", "bin", "csecret"))
+			if err != nil {
+				return err
+			}
+			return login(cmd.Context(), codexDir, oauth, cmd.ErrOrStderr())
 		}
 		token, err := readToken(codexDir)
 		if err != nil {
