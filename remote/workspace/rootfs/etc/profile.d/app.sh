@@ -114,7 +114,9 @@ export_linux LD_LIBRARY_PATH=/usr/local/cuda/lib64
 # Host mounts can replace /etc/krb5.conf; this selects the Workspace secret cache.
 export_linux KRB5CCNAME=FILE:/opt/secret/krb5_ccache
 
-# t3 code (macOS)
+# t3 code
+# Resolve zsh through PATH because its install path differs by platform.
+export T3CODE_TERMINAL_SHELL=zsh
 # Desktop reads shell opt-outs; Linux uses /etc/t3code/policy.json.
 export_darwin T3CODE_TELEMETRY_ENABLED=false
 export_darwin DO_NOT_TRACK=1
