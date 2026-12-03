@@ -5,9 +5,8 @@
 from __future__ import annotations
 
 import errno
-import hashlib
-import io
 import os
+import stat
 import subprocess
 import sys
 import time
