@@ -22,7 +22,7 @@ tasks:
         mv -f "$stage/screen-task" dist/screen-task
 
   run:
-    desc: 前台监听，例如 task screen-task:run -- unlock /usr/bin/shortcuts run "Task Name"
+    desc: 前台监听，例如 task screen-task:run -- unlock "$(command -v shortcuts)" run "Task Name"
     platforms: [darwin]
     deps: [build]
     cmds:

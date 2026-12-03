@@ -30,7 +30,7 @@ setup() {
     [ "$(<"$BATS_TEST_TMPDIR/private")" = private-token ]
     [ "$(<"$HOME/.codex/skills/manage-software/keep")" = user-skill ]
     if [[ "$OSTYPE" == darwin* ]]; then
-      [ "$(/usr/bin/stat -f %Lp "$HOME/.npmrc")" = 600 ]
+      [ "$(stat -f %Lp "$HOME/.npmrc")" = 600 ]
     else
       [ "$(stat -c %a "$HOME/.npmrc")" = 600 ]
     fi

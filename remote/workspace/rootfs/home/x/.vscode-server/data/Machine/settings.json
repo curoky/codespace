@@ -76,7 +76,7 @@
   "terminal.integrated.profiles.linux": {
     "bash": {
       "icon": "terminal-bash",
-      "path": "/usr/bin/bash"
+      "path": "bash"
     },
     "zsh": {
       "path": "/usr/local/bin/zsh"
