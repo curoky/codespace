@@ -64,7 +64,7 @@ description: 从当前 Workspace 容器盘点实际配置，与本仓库 rootfs�
 - 新增文件必须同时确认原生消费者和分发入口。父目录被持久 bind 遮蔽时，单独添加
   rootfs 文件不会生效；优先用原生 policy/selector/include，确需分发时明确装配边界，
   不把整个数据 home 链接到仓库，不自动迁移或清理已有持久状态。
-- Workspace 共享配置核对 macOS include/link/copy 与 WSL overlay；修改共享文件不能
+- Workspace 共享配置核对 macOS include/link/copy 与 WSL boot 路径；修改共享文件不能
   无意改变其他平台的默认身份、认证、GUI 或服务行为。平台专属值留在所属来源。
 - 只验证本次变更：普通声明 review diff、目标引用和敏感信息边界；消费语义不确定才
   做隔离原生验证。artifact 与自有逻辑变化按所属指南验证，不为配置盘点运行整套

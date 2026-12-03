@@ -58,7 +58,7 @@ tasks:
         find {{.ASR_SERVICE}}/models/rootfs -type f -name finish -print0 |
         xargs -0 shfmt -w -i 2 -ci
       - >-
-        git ls-files -z --cached --others --exclude-standard -- '*.sh' '*.bats' ':(exclude)platform/wsl/**' |
+        git ls-files -z --cached --others --exclude-standard -- '*.sh' '*.bats' |
         xargs -0 -P 6 -n 1 sh -c 'test ! -f "$1" || shfmt -w -i 2 -ci "$1"' sh
 
   format:check:
@@ -76,7 +76,7 @@ tasks:
         find {{.ASR_SERVICE}}/models/rootfs -type f -name finish -print0 |
         xargs -0 shfmt -d -i 2 -ci
       - >-
-        git ls-files -z --cached --others --exclude-standard -- '*.sh' '*.bats' ':(exclude)platform/wsl/**' |
+        git ls-files -z --cached --others --exclude-standard -- '*.sh' '*.bats' |
         xargs -0 -P 6 -n 1 sh -c 'test ! -f "$1" || shfmt -d -i 2 -ci "$1"' sh
 
   lint:
@@ -87,7 +87,7 @@ tasks:
       - go -C tools tool golangci-lint run --allow-serial-runners
       - go -C {{.WORKSPACE_IMAGE}}/agent tool -modfile=../../../tools/go.mod golangci-lint run --allow-serial-runners
       - >-
-        git ls-files -z --cached --others --exclude-standard -- '*.sh' '*.bats' ':(exclude)platform/wsl/**' |
+        git ls-files -z --cached --others --exclude-standard -- '*.sh' '*.bats' |
         xargs -0 -P 6 -n 1 sh -c 'test ! -f "$1" || shellcheck -x "$1"' sh
       - >-
         find {{.ASR_SERVICE}}/models -maxdepth 2 -type f -name run -print0 |
@@ -189,7 +189,7 @@ tasks:
     internal: true
     cmds:
       - >-
-        find macos/tests -type f -name '*.bats' -print0 |
+        find macos/tests windows/tests -type f -name '*.bats' -print0 |
         xargs -0 -P 6 -n 1 bats
 
   lock:check:
