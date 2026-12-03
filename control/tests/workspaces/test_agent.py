@@ -16,6 +16,7 @@ import httpx
 import pytest
 from pydantic import ValidationError
 
+from control.host.ssh import TransportError
 from control.operations import describe_error
 from control.workspaces import agent
 
@@ -34,7 +35,7 @@ def client(
         "HTTPTransport",
         lambda **_kwargs: httpx.MockTransport(lambda _request: responses[-1]),
     )
-    return agent.WorkspaceAgentClient(tmp_path / "agent.sock")
+    return agent.WorkspaceAgentClient(lambda: tmp_path / "agent.sock")
 
 
 def test_invalid_response_is_rejected(
@@ -114,6 +115,35 @@ def test_wait_retries_socket_availability_and_bootstrap_progress(
     assert ready.public_key == "PUBLIC"
     assert len(attempts) == 3
     assert len(sleeps) == 2
+
+
+def test_wait_resolves_socket_again_after_ssh_disconnect(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old_socket = tmp_path / "old.sock"
+    new_socket = tmp_path / "new.sock"
+    routes = iter([old_socket, None, new_socket])
+
+    def resolve() -> Path:
+        path = next(routes)
+        if path is None:
+            raise TransportError("SSH master is reconnecting")
+        return path
+
+    def respond(request: httpx.Request, *, uds: str) -> httpx.Response:
+        if uds == str(old_socket):
+            raise httpx.ConnectError("old listener disconnected", request=request)
+        assert uds == str(new_socket)
+        return httpx.Response(200, json={"state": "ready", "public_key": None, "error": None})
+
+    monkeypatch.setattr(
+        httpx,
+        "HTTPTransport",
+        lambda *, uds: httpx.MockTransport(lambda request: respond(request, uds=uds)),
+    )
+    monkeypatch.setattr(agent.time, "sleep", lambda _seconds: None)
+
+    assert agent.WorkspaceAgentClient(resolve).wait_for("ready", timeout=1).state == "ready"
 
 
 def test_wait_remains_bounded(
@@ -201,7 +231,7 @@ def test_stream_is_bounded_and_closed_on_failure(
 
 def test_missing_socket_is_unavailable(tmp_path: Path) -> None:
     with pytest.raises(agent.AgentUnavailable) as caught:
-        agent.WorkspaceAgentClient(tmp_path / "missing.sock").status()
+        agent.WorkspaceAgentClient(lambda: tmp_path / "missing.sock").status()
     assert isinstance(caught.value.__cause__, httpx.ConnectError)
 
 
@@ -262,7 +292,7 @@ def running_image_agent(
             text=True,
         ) as process:
             try:
-                yield agent.WorkspaceAgentClient(socket)
+                yield agent.WorkspaceAgentClient(lambda: socket)
             finally:
                 process.terminate()
                 try:

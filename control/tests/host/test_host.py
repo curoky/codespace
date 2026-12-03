@@ -7,7 +7,7 @@ import subprocess
 import pytest
 
 from control.host import host
-from control.host.transport import SSHRoute
+from control.host.ssh import SSHRoute
 
 
 def test_prepare_directories_rejects_relative_path() -> None:
@@ -19,7 +19,7 @@ def test_read_environment_requires_every_forwarded_name(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        host.transport,
+        host.ssh,
         "run_host",
         lambda *_args, **_kwargs: subprocess.CompletedProcess(
             [],

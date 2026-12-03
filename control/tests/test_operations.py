@@ -1,74 +1,69 @@
-"""Tests for the shared Workspace and Service operation store."""
+"""Operation reservation, progress, and failure semantics."""
 
 import pytest
+from loguru import logger
 
-from control.operations import Operation, OperationStore
-from control.resources import ResourceConflict
+from control.operations import OperationStore
+from control.resources import Resource, ResourceConflict
 
-
-def _operation(*, status: str = "queued") -> Operation:
-    return Operation(
-        id="space:codespace/debug@home",
-        kind="workspace",
-        host="home",
-        resource="debug",
-        project="codespace",
-        status=status,  # type: ignore[arg-type]
-        stage=status,
-    )
+WORKSPACE = Resource("home", "debug", "codespace")
 
 
 def test_store_rejects_concurrent_operation_and_retains_failure() -> None:
     store = OperationStore()
-    operation = store.create(_operation())
+    operation = store.reserve(WORKSPACE)
 
     with pytest.raises(ResourceConflict, match="already running"):
-        store.create(_operation())
+        store.reserve(WORKSPACE)
 
-    store.update(
-        operation.host,
-        operation.id,
-        status="failed",
-        stage="failed",
-        error="boom",
-    )
+    with store.run(WORKSPACE) as stage:
+        stage("pulling image")
+        running = store.list()[0]
+        assert (running.status, running.stage) == ("running", "pulling image")
+        assert operation.status == "queued"
+        with pytest.raises(ResourceConflict, match="still running"):
+            store.dismiss_failed(WORKSPACE)
+        raise RuntimeError("boom")
 
-    assert store.list()[0].error == "boom"
+    assert store.list()[0].error == "RuntimeError: boom"
 
 
 def test_failed_operation_can_be_replaced_and_dismissed() -> None:
     store = OperationStore()
-    operation = store.create(_operation(status="failed"))
-
-    replacement = store.create(_operation())
-    assert replacement.status == "queued"
+    store.reserve(WORKSPACE)
+    with store.run(WORKSPACE):
+        raise RuntimeError("first failure")
+    assert store.reserve(WORKSPACE).status == "queued"
 
     with pytest.raises(ResourceConflict, match="still queued"):
-        store.dismiss_failed(operation.host, operation.id)
+        store.dismiss_failed(WORKSPACE)
 
-    store.update(operation.host, operation.id, status="failed")
-    assert store.dismiss_failed(operation.host, operation.id) is True
-    assert store.dismiss_failed(operation.host, operation.id) is False
+    with store.run(WORKSPACE):
+        raise RuntimeError("second failure")
+    assert store.dismiss_failed(WORKSPACE) is True
+    assert store.dismiss_failed(WORKSPACE) is False
 
 
 def test_run_removes_only_the_completed_operation() -> None:
     store = OperationStore()
-    operation = store.create(_operation())
-    other = store.create(_operation().model_copy(update={"host": "office"}))
+    service = Resource("home", "debug")
+    remote_service = Resource("office", "debug")
+    store.reserve(WORKSPACE)
+    others = [store.reserve(service), store.reserve(remote_service)]
 
-    with store.run(operation.host, operation.id):
-        store.update(operation.host, operation.id, status="running", stage="pulling image")
-        assert len(store.list()) == 2
+    with store.run(WORKSPACE) as stage:
+        stage("pulling image")
+        assert len(store.list()) == 3
 
-    assert store.list() == [other]
+    assert store.list() == others
 
 
 def test_run_retains_failure_and_completed_side_effects() -> None:
     store = OperationStore()
-    operation = store.create(_operation())
+    store.reserve(WORKSPACE)
     events: list[str] = []
 
-    with store.run(operation.host, operation.id):
+    with pytest.raises(RuntimeError, match="agent failed"), store.run(WORKSPACE, reraise=True):
         events.append("container created")
         raise RuntimeError("agent failed")
 
@@ -79,11 +74,32 @@ def test_run_retains_failure_and_completed_side_effects() -> None:
     assert events == ["container created"]
 
 
+def test_operation_log_does_not_expand_credentials_in_traceback() -> None:
+    store = OperationStore()
+    store.reserve(WORKSPACE)
+    messages: list[str] = []
+    provider_token = "test-provider-credential"
+
+    def reject(_token: str) -> None:
+        raise RuntimeError("provider unavailable")
+
+    log = logger.add(messages.append, diagnose=True, backtrace=False)
+    try:
+        with store.run(WORKSPACE):
+            reject(provider_token)
+    finally:
+        logger.remove(log)
+
+    output = "".join(messages)
+    assert "provider unavailable" in output
+    assert provider_token not in output
+
+
 def test_run_does_not_swallow_process_interruption() -> None:
     store = OperationStore()
-    operation = store.create(_operation())
+    operation = store.reserve(WORKSPACE)
 
-    with pytest.raises(KeyboardInterrupt), store.run(operation.host, operation.id):
+    with pytest.raises(KeyboardInterrupt), store.run(WORKSPACE):
         raise KeyboardInterrupt
 
     assert store.list() == [operation]

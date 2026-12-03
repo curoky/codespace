@@ -13,15 +13,8 @@ from podman import PodmanClient
 from podman.domain.containers import Container
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, TypeAdapter
 
-from control.host.container import (
-    ContainerSpec,
-    ImagePlatform,
-    NonBlankString,
-    PublishedPort,
-    container_image_id,
-    container_status,
-    published_ports,
-)
+from control.host.container import container_image_id, container_status, published_ports
+from control.host.spec import ContainerSpec, ImagePlatform, NonBlankString, PublishedPort
 from control.resources import LABEL_IMAGE, LABEL_KIND, HostId, Resource, ResourceId
 
 type GitProvider = Literal["github", "gitlab"]

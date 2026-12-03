@@ -15,7 +15,8 @@ from rich.table import Column, Table
 from control import workspaces as inventory
 from control.config import CONFIG_PATH, load_config
 from control.host import container, host
-from control.host.transport import PodmanTransport, SSHRoute
+from control.host.ssh import SSHRoute
+from control.host.transport import PodmanTransport
 from control.resources import RESOURCE_ID_RE
 
 _CLIENT_TIMEOUT = 30 * 60.0

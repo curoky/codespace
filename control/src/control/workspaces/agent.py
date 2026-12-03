@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Annotated, Literal, overload
 
@@ -11,7 +13,8 @@ import httpx
 from podman.domain.containers import Container
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, TypeAdapter, ValidationError
 
-from control.host.container import NonBlankString
+from control.host.spec import NonBlankString
+from control.host.ssh import TransportError
 from control.host.transport import PodmanTransport
 from control.workspaces import CONTROL_MOUNT, RepoGitState, Workspace
 
@@ -80,20 +83,30 @@ def connect(
 ) -> WorkspaceAgentClient:
     """Locate the deployed Agent socket from its actual control mount."""
     control_source = next(
-        mount["Source"]
-        for mount in running.attrs["Mounts"]
-        if mount["Destination"] == CONTROL_MOUNT
+        (
+            mount["Source"]
+            for mount in running.attrs.get("Mounts", [])
+            if mount["Destination"] == CONTROL_MOUNT
+        ),
+        None,
     )
+    if control_source is None:
+        raise AgentError(f"workspace {actual.id!r} is missing its Agent control mount")
     return WorkspaceAgentClient(
-        transport.forward_socket(actual.host, f"{control_source}/agent.sock")
+        partial(
+            transport.forward_socket,
+            actual.host,
+            f"{control_source}/agent.sock",
+            connection_id=actual.container_id,
+        )
     )
 
 
 class WorkspaceAgentClient:
     """Call the fixed workspace agent API through a local Unix socket."""
 
-    def __init__(self, socket_path: Path) -> None:
-        self._socket_path = socket_path
+    def __init__(self, resolve_socket: Callable[[], Path]) -> None:
+        self._resolve_socket = resolve_socket
 
     def status(self) -> AgentStatus:
         try:
@@ -171,9 +184,13 @@ class WorkspaceAgentClient:
         target: str,
     ) -> object:
         try:
+            socket_path = self._resolve_socket()
+        except TransportError as exc:
+            raise AgentUnavailable(f"workspace agent SSH forward is unavailable: {exc}") from exc
+        try:
             with (
                 httpx.Client(
-                    transport=httpx.HTTPTransport(uds=str(self._socket_path)),
+                    transport=httpx.HTTPTransport(uds=str(socket_path)),
                     base_url="http://localhost",
                     timeout=_DEFAULT_TIMEOUT,
                     trust_env=False,
@@ -187,7 +204,7 @@ class WorkspaceAgentClient:
                         raise AgentError("workspace agent response exceeds 64 KiB")
         except httpx.RequestError as exc:
             raise AgentUnavailable(
-                f"workspace agent at {self._socket_path} is unavailable: {exc}"
+                f"workspace agent at {socket_path} is unavailable: {exc}"
             ) from exc
         try:
             decoded = json.loads(raw)

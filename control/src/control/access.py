@@ -1,0 +1,138 @@
+"""Access to actual container logs, TCP endpoints, and desktop credentials."""
+
+from dataclasses import dataclass
+from typing import Literal
+
+from pydantic import SecretStr
+
+from control.config import Config
+from control.host import container, runtime
+from control.host.runtime import HostRuntime
+from control.host.spec import PublishedPort
+from control.operations import Progress, describe_error
+from control.resources import Resource, ResourceConflict, ResourceNotFound
+from control.services import Service, read_service
+from control.workspaces import Workspace, agent, read_workspace, ssh
+
+type DesktopApp = Literal["t3code", "paseo"]
+
+
+@dataclass(frozen=True, slots=True)
+class DesktopConnection:
+    address: str
+    port: int
+    secret: SecretStr
+
+
+@dataclass(frozen=True, slots=True)
+class PortTunnel:
+    target: int
+    publication: PublishedPort | None
+    local_port: int | None
+    error: str | None
+
+
+class Access:
+    def __init__(self, hosts: HostRuntime, config: Config) -> None:
+        self._hosts = hosts
+        self._config = config
+
+    def logs(self, resource: Resource) -> str:
+        found = runtime.require_container(self._hosts.transport.client(resource.host), resource)
+        return container.container_logs(found)
+
+    def _forward(
+        self, actual: Workspace | Service, target: int, publication: PublishedPort | None
+    ) -> int:
+        transport = self._hosts.transport
+        if publication is not None:
+            return transport.forward_published_port(
+                actual.host, publication, connection_id=actual.container_id
+            )
+        if not isinstance(actual, Workspace):
+            raise RuntimeError("Service tunnels require a Host publication")
+        return transport.forward_tcp(
+            actual.host,
+            actual.ssh_alias,
+            port=target,
+            workspace_options=lambda route: ssh.connection_options(actual, route),
+            connection_id=actual.container_id,
+        )
+
+    def _endpoints(self, actual: Workspace | Service) -> list[tuple[int, PublishedPort | None]]:
+        endpoints: list[tuple[int, PublishedPort | None]] = [
+            (port.target, port) for port in actual.published_ports if port.protocol == "tcp"
+        ]
+        if isinstance(actual, Workspace) and actual.project in self._config.projects:
+            published = {target for target, _ in endpoints}
+            endpoints.extend(
+                (target, None)
+                for target in dict.fromkeys(self._config.project_tunnel_ports(actual.project))
+                if target not in published
+            )
+        return endpoints
+
+    def reconcile(self, actual: Workspace | Service) -> list[PortTunnel]:
+        if actual.status != "running":
+            return []
+        tunnels = []
+        for target, publication in self._endpoints(actual):
+            try:
+                port = self._forward(actual, target, publication)
+            except Exception as exc:
+                tunnels.append(PortTunnel(target, publication, None, describe_error(exc)))
+            else:
+                tunnels.append(PortTunnel(target, publication, port, None))
+        return tunnels
+
+    def open_tunnel(self, resource: Resource, port: int) -> int:
+        with self._hosts.locks[resource.host]:
+            found = runtime.require_container(self._hosts.transport.client(resource.host), resource)
+            actual = (
+                read_service(found, resource.host)
+                if resource.project is None
+                else read_workspace(found, resource.host)
+            )
+            if actual.status != "running":
+                raise ResourceConflict(
+                    f"{resource.kind} {actual.id!r} is not running ({actual.status})"
+                )
+            matches = [
+                publication for target, publication in self._endpoints(actual) if target == port
+            ]
+            if not matches:
+                raise ResourceNotFound(
+                    f"{resource.kind} {actual.id!r} does not publish TCP port {port}"
+                )
+            if len(matches) != 1:
+                raise ResourceConflict(
+                    f"TCP port {port} has multiple publications; use a dashboard tunnel address"
+                )
+            return self._forward(actual, port, matches[0])
+
+    def desktop_connection(
+        self, resource: Resource, application: DesktopApp, stage: Progress
+    ) -> DesktopConnection:
+        label, target, progress = (
+            ("T3", 8040, "pairing T3 Code")
+            if application == "t3code"
+            else ("Paseo", 8030, "reading Paseo connection")
+        )
+        transport = self._hosts.transport
+        with self._hosts.locks[resource.host]:
+            stage(progress)
+            running = runtime.require_container(transport.client(resource.host), resource)
+            actual = read_workspace(running, resource.host)
+            if actual.status != "running":
+                raise ResourceConflict(f"workspace {actual.id!r} is not running")
+            bindings = [
+                port
+                for port in actual.published_ports
+                if port.protocol == "tcp" and port.target == target
+            ]
+            if len(bindings) != 1:
+                raise ResourceConflict(f"{label} requires one TCP publication of port {target}")
+            port = self._forward(actual, target, bindings[0])
+            client = agent.connect(actual, transport, running)
+            secret = client.t3_pairing() if application == "t3code" else client.paseo_password()
+            return DesktopConnection("127.0.0.1", port, secret)
