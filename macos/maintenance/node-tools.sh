@@ -4,6 +4,7 @@ set -euo pipefail
 node_root="$HOME/.local/opt/node"
 node_tool="$node_root/node-tool"
 tools_root="$node_root/tools"
+revision="${1:-}"
 
 test -x "$node_root/nodejs26/bin/node"
 test -x "$HOME/.local/bin/pnpm"
@@ -12,7 +13,7 @@ test -x "$oras"
 
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
-"$oras" pull ghcr.io/curoky/codespace:node-tool-darwin-arm64 -o "$work_dir"
+"$oras" pull "ghcr.io/curoky/codespace:node-tool-darwin-arm64${revision:+-$revision}" -o "$work_dir"
 tar -xzf "$work_dir/node-tool.tar.gz" -C "$work_dir" node-tool
 test -f "$work_dir/node-tool"
 

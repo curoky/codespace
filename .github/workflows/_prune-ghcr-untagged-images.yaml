@@ -1,0 +1,50 @@
+# Standalone repository maintenance. Copy this file into .github/workflows/.
+# Set the GHCR_CLEANUP_PACKAGES repository variable to a comma-separated list of
+# GHCR package names for this repository, and grant it Actions admin access on those packages.
+# Without a package list the job is skipped. Manual runs can supply a list and preview by default.
+name: 'Maintenance: Prune Untagged GHCR Images'
+
+on:
+  schedule:
+    - cron: '0 0 * * 0'
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: Comma-separated GHCR package names (overrides GHCR_CLEANUP_PACKAGES)
+        type: string
+      apply:
+        description: Delete the selected images instead of previewing
+        type: boolean
+        default: false
+
+concurrency:
+  group: prune-ghcr-untagged-images
+  cancel-in-progress: false
+
+jobs:
+  prune-untagged-images:
+    name: Prune untagged images from selected GHCR packages
+    if: inputs.packages != '' || vars.GHCR_CLEANUP_PACKAGES != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      packages: write
+    env:
+      GHCR_PACKAGES: ${{ inputs.packages || vars.GHCR_CLEANUP_PACKAGES }}
+    steps:
+      - name: Validate the explicit package list
+        shell: bash
+        run: |
+          # The action otherwise falls back to the repository name for blank input.
+          package='[a-z0-9][a-z0-9._/-]*'
+          if [[ ! "$GHCR_PACKAGES" =~ ^[[:space:]]*$package([[:space:]]*,[[:space:]]*$package)*[[:space:]]*$ ]]; then
+            printf 'Supply a comma-separated list of explicit GHCR package names.\n' >&2
+            exit 1
+          fi
+
+      - uses: dataaxiom/ghcr-cleanup-action@ac45a8c04b1eb4b27974ca79a0a74f344c93664b # v1.3.0
+        with:
+          packages: ${{ env.GHCR_PACKAGES }}
+          delete-untagged: true
+          # Newly uploaded manifests may not yet have their final tags.
+          older-than: 1 day
+          dry-run: ${{ github.event_name != 'schedule' && inputs.apply != true }}

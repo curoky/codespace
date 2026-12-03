@@ -7,13 +7,14 @@ cs="$java_root/cs"
 cs_version="2.1.27"
 cs_sha256="468a4c08483d77f8896b33bcf474e303f716ad43a3f7fb9639cc1112fca9dc1f"
 cs_marker="$java_root/.coursier-version"
+revision="${1:-}"
 
 oras="$HOME/.local/bin/oras"
 test -x "$oras"
 
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
-"$oras" pull ghcr.io/curoky/codespace:java-tool-darwin-arm64 -o "$work_dir"
+"$oras" pull "ghcr.io/curoky/codespace:java-tool-darwin-arm64${revision:+-$revision}" -o "$work_dir"
 tar -xzf "$work_dir/java-tool.tar.gz" -C "$work_dir" java-tool
 test -f "$work_dir/java-tool"
 
