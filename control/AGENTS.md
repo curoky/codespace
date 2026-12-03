@@ -15,8 +15,8 @@ HTTP 只监听 loopback；operation、inventory 和转发属于单进程，不�
 - 启动从 `~/.local/bin/csecret` 读取 provider token，仅存本机内存，不进 Web 或日志；
   缺失即失败，更新后须重启。Workspace deploy private key 不离开容器。
 - Workspace SSH 只发布到 Host loopback；其他非 loopback publication 须明确认证和网络边界。
-  应用地址取实际 publication 和转发。容器 DNS 引用 Host 预建且开启 DNS 的命名网络，
-  不代建网络，也不把 DNS 可用视作隔离或服务 ready。
+  应用地址取实际 publication 和转发。容器间按名称访问需共享开启 DNS 的 Podman 网络，
+  可用默认 bridge 或预建命名网络；控制面不代建网络，也不把 DNS 可用视作隔离或服务 ready。
 - 控制面负责 placement、挂载和凭据，镜像负责进程与内部依赖。Host rootful Podman socket
   只授予 [Image Maintenance](../remote/support/image-maintenance/AGENTS.md)，不作为通用挂载。
 

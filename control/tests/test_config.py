@@ -18,9 +18,9 @@ def test_example_config_connects_image_consumers_to_their_dependencies() -> None
     scheduler = config.service_spec("transcription-scheduler", "h100")
     models = config.service_spec("transcription-models", "h100")
 
-    assert set(workspace.networks) & set(credentials.container.networks)
-    assert set(scheduler.container.networks) & set(models.container.networks)
-    assert workspace.networks != scheduler.container.networks
+    for container in (workspace, credentials.container, scheduler.container, models.container):
+        assert container.network_mode == "bridge"
+        assert not container.networks
     assert any(
         mount.type == "volume" and mount.target == "/opt/toolpack" and mount.read_only
         for mount in workspace.volumes

@@ -1,6 +1,5 @@
 # Use ~/.config/codespace/config.yaml for the private configuration.
-# Create the named networks with rootful Podman on each relevant Host before deployment.
-# Keep DNS enabled and attach only the respective Workspace/Service consumers.
+# Use the default Podman bridge network with DNS enabled for container-name resolution.
 hosts:
   cpu1:
     container:
@@ -43,7 +42,7 @@ project_defaults:
     image: ghcr.io/curoky/codespace:workspace-debian13
     platform: linux/amd64
     pull_policy: always
-    networks: [codespace-development]
+    network_mode: bridge
     privileged: true
     restart: unless-stopped
     ports:
@@ -145,7 +144,7 @@ services:
       image: ghcr.io/curoky/codespace:service-credential-share
       platform: linux/amd64
       pull_policy: always
-      networks: [codespace-development]
+      network_mode: bridge
       volumes:
         # Provision this Host directory for user x (UID 5230).
         # WebDAV is unauthenticated; attach only trusted containers to this network.
@@ -159,7 +158,7 @@ services:
       image: ghcr.io/curoky/codespace:service-transcription-scheduler
       platform: linux/amd64
       pull_policy: always
-      networks: [codespace-transcription]
+      network_mode: bridge
       volumes:
         - ${RESOURCE_DATA}/requests:/data/asr
       restart: unless-stopped
@@ -170,7 +169,7 @@ services:
       image: ghcr.io/curoky/codespace:service-transcription-models
       platform: linux/amd64
       pull_policy: always
-      networks: [codespace-transcription]
+      network_mode: bridge
       shm_size: 8g
       pids_limit: -1
       devices: [nvidia.com/gpu=all]
