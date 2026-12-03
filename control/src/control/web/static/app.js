@@ -452,12 +452,31 @@ async function openT3Code(button, project, host, workspace) {
     const url = `t3code://pair?${new URLSearchParams({ pairingUrl: pairingUrl.href })}`;
     // Keep a user-clickable link when the browser blocks automatic app activation.
     const dialog = element("dialog");
+    dialog.setAttribute("aria-label", "T3 Code Pairing");
     const body = element("div", "dialog-body");
+    const copy = element("button", "secondary pairing-code");
+    copy.type = "button";
+    copy.setAttribute("aria-label", "Copy pairing code");
+    copy.append(element("code", "", credential));
+    const copyStatus = element("p", "muted", "Click the pairing code to copy it.");
+    copyStatus.setAttribute("role", "status");
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(credential);
+        copyStatus.textContent = "Pairing code copied.";
+      } catch {
+        copyStatus.textContent = "Could not copy the pairing code. Use Open T3 Code instead.";
+      }
+    });
     const actions = element("div", "dialog-actions");
     const close = element("button", "secondary", "Close");
     close.addEventListener("click", () => dialog.close());
     actions.append(link("Open T3 Code", url), close);
-    body.append(element("p", "muted", "Opening T3 Code. This pairing link is valid for five minutes."), actions);
+    body.append(
+      element("h2", "", "T3 Code Pairing"),
+      element("p", "muted", "Opening T3 Code. This pairing code is valid for five minutes."),
+      copy, copyStatus, actions,
+    );
     dialog.append(body);
     dialog.addEventListener("close", () => dialog.remove(), { once: true });
     document.body.append(dialog);
