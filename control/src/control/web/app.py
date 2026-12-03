@@ -8,9 +8,10 @@ from anyio import CapacityLimiter, create_task_group, sleep, to_thread
 from anyio.abc import TaskGroup
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.types import Scope
 
 from control.config import load_config
 from control.operations import describe_error
@@ -19,6 +20,13 @@ from control.runtime import Runtime
 from control.web.api import create_router
 
 STATIC_DIR = Path(__file__).parent / "static"
+
+
+class DashboardStaticFiles(StaticFiles):
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
 
 
 def _error(_request: Request, exc: Exception) -> JSONResponse:
@@ -41,7 +49,7 @@ def _error(_request: Request, exc: Exception) -> JSONResponse:
 
 
 def _index() -> FileResponse:
-    return FileResponse(STATIC_DIR / "index.html")
+    return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 def create_app(*, runtime: Runtime | None = None) -> FastAPI:
@@ -81,7 +89,7 @@ def create_app(*, runtime: Runtime | None = None) -> FastAPI:
     app = FastAPI(
         title="codespace", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
     )
-    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    app.mount("/static", DashboardStaticFiles(directory=STATIC_DIR), name="static")
     for error_type in (
         StarletteHTTPException,
         ResourceNotFound,

@@ -86,6 +86,22 @@ def app_client(
         yield client, probe
 
 
+def test_dashboard_revalidates_cached_frontend_files(
+    app_client: tuple[TestClient, RouteProbe],
+) -> None:
+    client, _ = app_client
+    page = client.get("/")
+    assert page.status_code == 200
+    assert page.headers["cache-control"] == "no-cache"
+
+    script = client.get("/static/app.js")
+    assert script.status_code == 200
+    assert script.headers["cache-control"] == "no-cache"
+    cached = client.get("/static/app.js", headers={"If-None-Match": script.headers["etag"]})
+    assert cached.status_code == 304
+    assert cached.headers["cache-control"] == "no-cache"
+
+
 @pytest.mark.parametrize("fail", [False, True])
 @pytest.mark.parametrize("mode", ["create", "rebuild", "apply"])
 def test_operation_completion_requests_inventory(
