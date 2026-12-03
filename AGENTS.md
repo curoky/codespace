@@ -9,8 +9,8 @@ Linux 容器分三类：主力开发容器用于交互式开发，协同支撑�
 独立应用容器封装较重的应用及其依赖。`Project` 是开发环境蓝图，`Workspace` 是它在
 Host 上的命名实例；协同支撑与独立应用均由 `Service` 管理。
 
-开发配置在仓库中声明，共享默认值随 Workspace 镜像发布，macOS 从本机 checkout 复用。
-容器可以重建，需保留的工作区和应用数据通过 Host 挂载存放在容器之外。
+Workspace 的 Home 配置是开发基线，随镜像发布，macOS 从本机 checkout 复用。容器可以
+重建，需保留的工作区和应用数据通过 Host 挂载存放在容器之外。
 
 ## Key Contracts
 
@@ -28,7 +28,7 @@ Host 上的命名实例；协同支撑与独立应用均由 `Service` 管理。
 1. **macOS 环境维护**：以本机 checkout 的声明为准，按
    [manage-macos-environment](.agents/skills/manage-macos-environment/SKILL.md) 定向安装或升级
    工具、装配 Home 配置、启用或重载本机服务。修改声明后按需应用，并在 macOS 验证。
-2. **远端开发环境管理**：从 macOS 的 [控制面](src/codespace/AGENTS.md) 选择 `Project`
+2. **远端开发环境管理**：从 macOS 的 [控制面](control/AGENTS.md) 选择 `Project`
    和目标 Host，创建或重建 `Workspace`；仓库就绪后通过 SSH 进入开发环境。
    协同支撑和独立应用通过 `Service` 按需部署和更新，不需要重建 `Workspace`。
 
@@ -36,16 +36,8 @@ Host 上的命名实例；协同支撑与独立应用均由 `Service` 管理。
 
 | 入口 | 职责与阅读时机 |
 | --- | --- |
-| [Control Plane](src/codespace/AGENTS.md) | Host 配置、部署、inventory、SSH 与维护。依赖方向为 `web -> control -> workspaces/services -> runtime`。 |
-| [macOS](platform/macos/AGENTS.md) | 本地开发工具、Home、SSH client 与本机应用；不承担远端容器编排。 |
-| [Workspace](platform/container/workspace/AGENTS.md) | 主力开发容器、可选 Resource、共享 rootfs 与容器内 Agent；共享输入变化检查 macOS、WSL 及 Service 消费者。 |
-| [Service](platform/container/services/AGENTS.md) | 协同支撑与独立应用的镜像及运行边界；ASR 从此进入。 |
-| [Framework](platform/container/frameworks/AGENTS.md) | 独立发布的 compute stack 镜像；不是受管资源类型。 |
-| [WSL](platform/wsl/AGENTS.md) | 派生 distribution、导出与 Windows boot。 |
+| [macOS](macos/AGENTS.md) | 本地开发工具、Home、SSH client 与本机应用；不承担远端容器编排。 |
+| [Control Plane](control/AGENTS.md) | CLI、Web、Host 配置、部署、inventory、SSH 与维护。依赖方向为 `web -> plane -> workspaces/services -> host`。 |
+| [Remote](remote/AGENTS.md) | 主力 Workspace、协同支撑、独立应用、计算镜像和共享容器 runtime。 |
+| [Tools](tools/) | 多平台共同消费的 CLI 源码，不放平台安装脚本。 |
 | [Skills](.agents/skills/) / [Workflows](.github/workflows/) | 维护流程与 CI/发布入口。 |
-
-## External Interactions
-
-远端管理会改动 Host 容器、挂载目录、Podman secret，并可能注册或撤销 provider deploy key。
-普通 remove 保留实例数据，显式 purge/prune 才删除。安装、Home 装配、服务启停、发布与
-Windows 导入均有独立副作用边界；不因修改配置或检查文档而触发，不修改无关用户、工作树或远端状态。

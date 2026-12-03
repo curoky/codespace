@@ -4,31 +4,25 @@ on:
   push:
     paths:
       - '.github/workflows/checks.yaml'
-      - 'src/**'
-      - 'tests/**'
-      - 'platform/container/**'
-      - 'platform/macos/**'
-      - 'config.example.yaml'
-      - 'scripts/**'
+      - 'control/**'
+      - 'remote/**'
+      - 'tools/**'
+      - 'macos/**'
       - 'Taskfile.yaml'
       - 'lefthook.yml'
-      - 'pyproject.toml'
-      - '.python-version'
-      - 'uv.lock'
+      - '.golangci.yml'
+      - 'ruff.toml'
   pull_request:
     paths:
       - '.github/workflows/checks.yaml'
-      - 'src/**'
-      - 'tests/**'
-      - 'platform/container/**'
-      - 'platform/macos/**'
-      - 'config.example.yaml'
-      - 'scripts/**'
+      - 'control/**'
+      - 'remote/**'
+      - 'tools/**'
+      - 'macos/**'
       - 'Taskfile.yaml'
       - 'lefthook.yml'
-      - 'pyproject.toml'
-      - '.python-version'
-      - 'uv.lock'
+      - '.golangci.yml'
+      - 'ruff.toml'
   workflow_dispatch:
 
 jobs:
@@ -43,8 +37,10 @@ jobs:
 
       - uses: actions/setup-go@v6
         with:
-          go-version-file: platform/container/workspace/go.mod
-          cache-dependency-path: platform/container/workspace/go.sum
+          go-version-file: tools/go.mod
+          cache-dependency-path: |
+            tools/go.sum
+            remote/workspace/agent/go.sum
 
       - uses: astral-sh/setup-uv@v10.0.1
         with:

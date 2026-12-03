@@ -6,18 +6,15 @@ on:
       - '.github/workflows/check-macos.yaml'
       - '.agents/skills/manage-macos-environment/**'
       - '.agents/skills/maintain-tool-config/**'
-      - 'platform/macos/**'
-      - 'platform/container/workspace/rootfs/home/x/**'
-      - 'platform/container/workspace/rootfs/etc/profile.d/app.sh'
-      - 'platform/container/workspace/tools/node-tool/**'
-      - 'platform/container/workspace/tools/java-tool/**'
-      - 'platform/container/workspace/go.mod'
-      - 'platform/container/workspace/go.sum'
-      - 'platform/container/workspace/Dockerfile'
+      - 'macos/**'
+      - 'remote/workspace/rootfs/home/x/**'
+      - 'remote/workspace/rootfs/etc/profile.d/app.sh'
+      - 'tools/**'
+      - 'remote/workspace/Dockerfile'
   schedule:
     - cron: '0 4 * * 0'
   workflow_run:
-    workflows: [Publish workspace tools]
+    workflows: [Publish tools]
     types: [completed]
     branches: [master]
   workflow_dispatch:
@@ -42,9 +39,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          casks="$(brew bundle list --file platform/macos/Brewfile --cask)"
+          casks="$(brew bundle list --file macos/Brewfile --cask)"
           HOMEBREW_BUNDLE_CASK_SKIP="$casks" \
-            brew bundle install --file platform/macos/Brewfile
+            brew bundle install --file macos/Brewfile
 
       - name: Unlink runner-provided runtimes
         shell: bash
@@ -76,57 +73,57 @@ jobs:
       - name: Install standalone tools
         shell: bash
         run: |
-          HOME="$CODESPACE_HOME" platform/macos/maintenance/binman.sh
+          HOME="$CODESPACE_HOME" macos/maintenance/binman.sh
           printf '%s\n' "$CODESPACE_HOME/.local/bin" >>"$GITHUB_PATH"
 
       - name: Check shell and plist syntax and run behavior tests
         shell: bash
         run: |
           set -euo pipefail
-          find platform/macos/maintenance platform/macos/scripts \
+          find macos/maintenance \
             -type f -name '*.sh' -print0 |
             xargs -0 shellcheck
-          find platform/macos/maintenance platform/macos/scripts \
+          find macos/maintenance \
             -type f -name '*.sh' -print0 |
             xargs -0 shfmt -d -i 2 -ci
-          find platform/macos/rootfs -type f -name '*.plist' -print0 |
+          find macos/home macos/apps -type f -name '*.plist' -print0 |
             xargs -0 -n 1 plutil -lint
-          bats platform/macos/tests
+          bats macos/tests
 
       - name: Build Screen Task
         run: task screen-task:build
 
       - name: Install Python
         if: github.event_name != 'pull_request'
-        run: HOME="$CODESPACE_HOME" platform/macos/maintenance/uv.sh
+        run: HOME="$CODESPACE_HOME" macos/maintenance/uv.sh
 
       - name: Install Python tools
         if: github.event_name != 'pull_request'
-        run: HOME="$CODESPACE_HOME" platform/macos/maintenance/python-tools.sh
+        run: HOME="$CODESPACE_HOME" macos/maintenance/python-tools.sh
 
       - name: Install Node.js
         if: github.event_name != 'pull_request'
-        run: HOME="$CODESPACE_HOME" platform/macos/maintenance/node-runtime.sh
+        run: HOME="$CODESPACE_HOME" macos/maintenance/node-runtime.sh
 
       - name: Install Node.js tools
         if: github.event_name != 'pull_request'
-        run: HOME="$CODESPACE_HOME" platform/macos/maintenance/node-tools.sh
+        run: HOME="$CODESPACE_HOME" macos/maintenance/node-tools.sh
 
       - name: Install Go
         if: github.event_name != 'pull_request'
-        run: HOME="$CODESPACE_HOME" platform/macos/maintenance/go.sh
+        run: HOME="$CODESPACE_HOME" macos/maintenance/go.sh
 
       - name: Install Rust
         if: github.event_name != 'pull_request'
-        run: HOME="$CODESPACE_HOME" platform/macos/maintenance/rust.sh
+        run: HOME="$CODESPACE_HOME" macos/maintenance/rust.sh
 
       - name: Install Java
         if: github.event_name != 'pull_request'
-        run: HOME="$CODESPACE_HOME" platform/macos/maintenance/java-runtime.sh
+        run: HOME="$CODESPACE_HOME" macos/maintenance/java-runtime.sh
 
       - name: Install Java tool installer
         if: github.event_name != 'pull_request'
-        run: HOME="$CODESPACE_HOME" platform/macos/maintenance/java-tools.sh
+        run: HOME="$CODESPACE_HOME" macos/maintenance/java-tools.sh
 
       - name: Install AI CLIs
         if: github.event_name != 'pull_request'
@@ -139,11 +136,11 @@ jobs:
 
       - name: Converge home configuration
         if: github.event_name != 'pull_request'
-        run: HOME="$CODESPACE_HOME" platform/macos/maintenance/home-links.sh
+        run: HOME="$CODESPACE_HOME" macos/maintenance/home-links.sh
 
       - name: Start Atuin daemon
         if: github.event_name != 'pull_request'
-        run: HOME="$CODESPACE_HOME" platform/macos/maintenance/atuin-daemon.sh
+        run: HOME="$CODESPACE_HOME" macos/maintenance/atuin-daemon.sh
 
       - name: Verify runtime execution and daemon readiness
         if: github.event_name != 'pull_request'

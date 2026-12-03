@@ -5,9 +5,9 @@ description: 安装、升级、修复或检查本项目 macOS 工具、Home 配�
 
 # Maintain macOS Environment
 
-先读 [macOS 约定](../../../platform/macos/AGENTS.md)。配置变化同时使用
+先读 [macOS 约定](../../../macos/AGENTS.md)。配置变化同时使用
 [maintain-tool-config](../maintain-tool-config/SKILL.md)。版本、软件归属、布局和依赖直接
-读 manifests、[maintenance](../../../platform/macos/maintenance/) 与 App 自有 Taskfile，
+读 manifests、[maintenance](../../../macos/maintenance/) 与 App 自有 Taskfile，
 不另存清单。
 
 ## 执行
@@ -23,7 +23,7 @@ description: 安装、升级、修复或检查本项目 macOS 工具、Home 配�
    安装，缺少所需官方 artifact 时保留锁定版本，不更换来源。登录和可选服务单独处理。
 
 明确请求首次/全量安装或完整收敛时，依次执行以下默认操作；Shell 脚本位于
-`platform/macos/maintenance/`：
+`macos/maintenance/`：
 
 1. `homebrew.sh` → `binman.sh`
 2. `uv.sh` → `python-tools.sh`
@@ -32,8 +32,9 @@ description: 安装、升级、修复或检查本项目 macOS 工具、Home 配�
 5. `home-links.sh` → `app-preferences.sh` → `default-apps.sh` → `atuin-daemon.sh`
 6. Screen Task 安装并启动：`task screen-task:install` → `task screen-task:enable`
 
-增量只补前置依赖，不重跑整条链；Atuin daemon/login 均先确认共享配置已装配。
-[Screen Task](../../../platform/macos/apps/screen-task/AGENTS.md) 的默认维护目标是
+增量只补前置依赖，不重跑整条链；Atuin daemon/login 均先确认共享配置已装配，
+Atuin login 和 Codex LLMBox 使用 Home 装配提供的 `~/.local/bin/csecret`。
+[Screen Task](../../../macos/apps/screen-task/AGENTS.md) 的默认维护目标是
 executable 已安装且用户 LaunchAgent 已启动。executable 缺失或源码变化时先执行
 `task screen-task:install`，随后 `task screen-task:enable` 装配并启动；仅服务未运行或
 配置变化时直接执行 enable。enable 会校验 ownership，停止并等待旧监听进程后重载，
@@ -48,7 +49,7 @@ executable 已安装且用户 LaunchAgent 已启动。executable 缺失或源码
 安装/升级 Codex 后，若已有 LLMBox 配置或 csecret 输入齐全，以 `codex -p llmbox` 做最小
 推理验证；只在 helper/profile/auth 缺失且输入齐全时运行 `codex-llmbox.sh` 恢复。
 不重写正常配置或隐式首次登录；恢复会覆盖本机凭据，需要保留的刷新结果先按
-[use-secrets](../../../platform/container/workspace/rootfs/home/x/.codex/skills/use-secrets/SKILL.md) 回存密文。
+[use-secrets](../../../remote/workspace/rootfs/home/x/.codex/skills/use-secrets/SKILL.md) 回存密文。
 
 只验证受影响入口：工具用实际 payload，compiler/runtime 做最小编译/执行，Home 检查
 引用和权限，GUI 从原生入口确认加载，LaunchAgent 检查服务状态、socket 与日志。

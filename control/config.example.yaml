@@ -1,0 +1,235 @@
+# Use ~/.config/codespace/config.yaml for the private configuration.
+# Create the named networks with rootful Podman on each relevant Host before deployment.
+# Keep DNS enabled and attach only the respective Workspace/Service consumers.
+hosts:
+  cpu1:
+    container:
+      devices: [/dev/fuse, /dev/net/tun]
+      volumes:
+        - /etc/krb5.conf:/etc/krb5.conf:ro
+  cpu2:
+    container:
+      devices: [/dev/fuse, /dev/net/tun]
+      volumes:
+        - /etc/krb5.conf:/etc/krb5.conf:ro
+
+  h100:
+    forward_environment: [MY_HOST_IP, MY_HOST_IPV6]
+    container:
+      devices: [nvidia.com/gpu=all, /dev/fuse, /dev/net/tun]
+      volumes:
+        - /etc/krb5.conf:/etc/krb5.conf:ro
+        - /opt/tmp:/opt/tmp
+        - /opt/[[mask]]/cores:/opt/[[mask]]/cores
+        - /tmp/metric.sock:/tmp/metric.sock
+        - /usr/local/[[mask]]:/usr/local/[[mask]]:ro
+
+  a10:
+    forward_environment: [MY_HOST_IP, MY_HOST_IPV6]
+    container:
+      devices: [nvidia.com/gpu=all, /dev/fuse, /dev/net/tun]
+      volumes:
+        - /etc/krb5.conf:/etc/krb5.conf:ro
+        - /opt/tmp:/opt/tmp
+        - /opt/[[mask]]/cores:/opt/[[mask]]/cores
+        - /tmp/metric.sock:/tmp/metric.sock
+        - /usr/local/[[mask]]:/usr/local/[[mask]]:ro
+
+project_defaults:
+  encrypted: true
+  tunnel_ports: [8007, 8008]
+  toolpack_image: ghcr.io/curoky/codespace:workspace-toolpack
+  container:
+    image: ghcr.io/curoky/codespace:workspace-debian13
+    platform: linux/amd64
+    pull_policy: always
+    networks: [codespace-development]
+    privileged: true
+    restart: unless-stopped
+    ports:
+      - {target: 8030, host_ip: 0.0.0.0}
+      - {target: 8040, host_ip: 0.0.0.0}
+    secrets:
+      - {source: codespace_workspace_key, uid: '5230', gid: '5230', mode: 0400}
+    cap_add: [NET_RAW, SYS_ADMIN]
+    security_opt: [label=disable, seccomp=unconfined, apparmor=unconfined]
+    pids_limit: -1
+    ulimits:
+      memlock: {soft: -1, hard: -1}
+    volumes:
+      # Run task toolpack:sync -- --apply before launching a Workspace that uses this mount.
+      - codespace-toolpack:/opt/toolpack:ro
+      - ${RESOURCE_DATA}/workspace:/workspace.enc
+      - ${RESOURCE_DATA}/podman:/opt/podman/data
+      - ${RESOURCE_DATA}/control:/run/codespace-control
+      - ${RESOURCE_DATA}/cache/.paseo/agents:/home/x/.paseo/agents
+      - ${RESOURCE_DATA}/cache/.paseo/projects:/home/x/.paseo/projects
+      - ${RESOURCE_DATA}/cache/.paseo/worktrees:/home/x/.paseo/worktrees
+      - ${RESOURCE_DATA}/cache/.paseo/schedules:/home/x/.paseo/schedules
+      - ${RESOURCE_DATA}/cache/.t3:/home/x/.t3
+      - ${RESOURCE_DATA}/cache/.codex-profile-llmbox/sessions:/home/x/.codex-profile-llmbox/sessions
+      - ${RESOURCE_DATA}/cache/.codex-profile-llmbox/archived_sessions:/home/x/.codex-profile-llmbox/archived_sessions
+      - ${RESOURCE_DATA}/cache/.codex-profile-llmbox/sqlite:/home/x/.codex-profile-llmbox/sqlite
+      # - ${RESOURCE_DATA}/cache/.local/share/traex:/home/x/.local/share/traex
+      - ${RESOURCE_DATA}/cache/.vscode-server/cli:/home/x/.vscode-server/cli
+      - ${RESOURCE_DATA}/cache/.vscode-server/extensions:/home/x/.vscode-server/extensions
+      # - ${RESOURCE_DATA}/cache/.vscode-server/data:/home/x/.vscode-server/data
+      - ${RESOURCE_DATA}/cache/.trae/bin:/home/x/.trae/bin
+      - ${RESOURCE_DATA}/cache/.trae-cn/bin:/home/x/.trae-cn/bin
+      - ${RESOURCE_DATA}/cache/.trae-server/bin:/home/x/.trae-server/bin
+      - ${RESOURCE_DATA}/cache/.trae-server/extensions:/home/x/.trae-server/extensions
+      - ${RESOURCE_DATA}/cache/.trae-cn-server/bin:/home/x/.trae-cn-server/bin
+      - ${RESOURCE_DATA}/cache/.trae-cn-server/extensions:/home/x/.trae-cn-server/extensions
+
+projects:
+  codespace:
+    source:
+      - {type: github, repository: curoky/codespace}
+    hosts: [cpu1, h100, cpu2]
+    encrypted: false
+    container:
+      volumes:
+        - ${RESOURCE_DATA}/workspace:/workspace
+
+  learn-ml:
+    source: [{type: github, repository: curoky/learn-ml}]
+    hosts: [h100]
+
+  tabgrove:
+    source: [{type: github, repository: curoky/tabgrove}]
+    hosts: [cpu1]
+
+  standalone-binaries:
+    encrypted: false
+    source: [{type: github, repository: curoky/standalone-binaries}]
+    hosts: [cpu1, h100]
+    container:
+      volumes:
+        - ${RESOURCE_DATA}/workspace:/workspace
+
+  automation:
+    source: [{type: github, repository: curoky/automation}]
+    hosts: [cpu1, cpu2]
+
+  userscripts:
+    source: [{type: github, repository: curoky/userscripts}]
+    hosts: [cpu1]
+
+  private-repo:
+    source: [{ type: git, url: "git@git.example.com:team/private-repo" }]
+    hosts: [cpu1]
+    encrypted: false
+    container:
+      image: registry.example.com/base/dev-image:latest
+      volumes:
+        - ${RESOURCE_DATA}/workspace:/workspace
+
+services:
+  image-maintenance:
+    hosts: [cpu1, cpu2, h100]
+    tunnel_ports: [8008]
+    container:
+      image: ghcr.io/curoky/codespace:service-image-maintenance
+      platform: linux/amd64
+      pull_policy: always
+      network_mode: bridge
+      volumes:
+        - /run/podman/podman.sock:/run/podman/podman.sock
+      restart: unless-stopped
+
+  credential-share:
+    hosts: [cpu1, cpu2, h100]
+    # Only include 8081 here if this deployment also supplies the external LLM gateway.
+    tunnel_ports: [8008]
+    container:
+      image: ghcr.io/curoky/codespace:service-credential-share
+      platform: linux/amd64
+      pull_policy: always
+      networks: [codespace-development]
+      volumes:
+        # Provision this Host directory for user x (UID 5230).
+        # WebDAV is unauthenticated; attach only trusted containers to this network.
+        - ${RESOURCE_DATA}/credentials:/opt/secret
+      restart: unless-stopped
+
+  transcription-scheduler:
+    hosts: [h100]
+    tunnel_ports: [8080]
+    container:
+      image: ghcr.io/curoky/codespace:service-transcription-scheduler
+      platform: linux/amd64
+      pull_policy: always
+      networks: [codespace-transcription]
+      volumes:
+        - ${RESOURCE_DATA}/requests:/data/asr
+      restart: unless-stopped
+
+  transcription-models:
+    hosts: [h100]
+    container:
+      image: ghcr.io/curoky/codespace:service-transcription-models
+      platform: linux/amd64
+      pull_policy: always
+      networks: [codespace-transcription]
+      shm_size: 8g
+      pids_limit: -1
+      devices: [nvidia.com/gpu=all]
+      environment:
+        # 全模型示例，不用于单场景部署；部署时与对应场景的 scheduler.yaml 成对替换。
+        # ASR_MODELS 只选择预编译 s6 服务；ASR_PLACEMENT 使用容器可见 GPU 编号。
+        ASR_MODELS: firered-llm,firered-punc,firered-vad,moss-audio,moss-td,nemotron-diarization,paraformer,pyannote-community-1,qwen3-aligner,qwen3-asr-1.7b,sensevoice,vibevoice,whisper-large-v3
+        ASR_PLACEMENT: '{"firered-llm":[0,1],"moss-audio":[2],"moss-td":[3],"nemotron-diarization":[1],"paraformer":[6],"pyannote-community-1":[1],"qwen3-aligner":[7],"qwen3-asr-1.7b":[4],"sensevoice":[5],"vibevoice":[5],"whisper-large-v3":[7]}'
+      secrets:
+        - {source: huggingface_token, uid: '5230', gid: '5230', mode: 0400}
+      volumes:
+        - ${RESOURCE_DATA}/models:/model-data
+        - ${RESOURCE_DATA}/cache:/home/x/.cache
+      restart: unless-stopped
+
+  vllm:
+    hosts: [h100]
+    tunnel_ports: [8080, 8008]
+    container:
+      image: ghcr.io/curoky/codespace:service-vllm
+      platform: linux/amd64
+      pull_policy: always
+      network_mode: bridge
+      ipc: host
+      pids_limit: -1
+      devices: [nvidia.com/gpu=all]
+      volumes:
+        - ${RESOURCE_DATA}:/home/x/.cache/huggingface
+      secrets:
+        - {source: huggingface_token, uid: '5230', gid: '5230', mode: 0400}
+      restart: unless-stopped
+
+  sglang:
+    hosts: [h100]
+    tunnel_ports: [8080, 8008]
+    container:
+      image: ghcr.io/curoky/codespace:service-sglang
+      platform: linux/amd64
+      pull_policy: always
+      network_mode: bridge
+      ipc: host
+      pids_limit: -1
+      devices: [nvidia.com/gpu=all]
+      volumes:
+        - ${RESOURCE_DATA}:/home/x/.cache/huggingface
+      secrets:
+        - {source: huggingface_token, uid: '5230', gid: '5230', mode: 0400}
+      restart: unless-stopped
+
+  chatbox:
+    hosts: [h100]
+    tunnel_ports: [8080, 8008]
+    container:
+      image: ghcr.io/curoky/codespace:service-chatbox
+      platform: linux/amd64
+      pull_policy: always
+      network_mode: bridge
+      restart: unless-stopped
+
+secrets:
+  codespace_workspace_key: masked
+  huggingface_token: masked

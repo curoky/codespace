@@ -20,5 +20,6 @@ node_modules/
 *.wsl
 dist/
 
-# The runtime configuration lives outside the repository.
+# Keep accidental in-repository copies of the private deployment configuration out of Git.
 /config.yaml
+/control/config.yaml

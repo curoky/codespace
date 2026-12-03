@@ -2,19 +2,23 @@
 .git
 /.trae
 
+# Local-only setup and deployment secrets are not image build inputs.
+/macos
+/control
+/config.yaml
+
 # macOS cruft
 **/.DS_Store
 
 # Host-only Workspace login credential is never an image build input.
-/platform/container/workspace/rootfs/home/x/.ssh/workspace_login_key_ed25519
-/platform/container/workspace/rootfs/home/x/.ssh/workspace_login_key_ed25519.pub
-/platform/macos/rootfs/Users/x/.ssh/codespace/workspace_login_key_ed25519
+/remote/workspace/rootfs/home/x/.ssh/workspace_login_key_ed25519
+/remote/workspace/rootfs/home/x/.ssh/workspace_login_key_ed25519.pub
 
 # Only encrypted csecret data belongs in images.
-/platform/container/workspace/tools/csecret/secrets.json*
-/platform/container/workspace/tools/csecret/.*secrets.json*
-/platform/container/workspace/tools/csecret/#secrets.json#
-!/platform/container/workspace/tools/csecret/secrets.json.gpg
+/tools/csecret/secrets.json*
+/tools/csecret/.*secrets.json*
+/tools/csecret/#secrets.json#
+!/tools/csecret/secrets.json.gpg
 
 # Python virtualenvs & caches (regenerated in-image; ~170M of build context)
 .venv
@@ -29,14 +33,14 @@
 htmlcov
 
 # ASR weights and regression artifacts are never image inputs.
-platform/container/services/asr/models/*/weights
-platform/container/services/asr/regression
+remote/applications/transcription/models/*/weights
+remote/applications/transcription/regression
 
 # Node dependencies are never needed in image build contexts.
 **/node_modules
 
 # Build outputs & packages
-/platform/container/workspace/tools/codex-llmbox/bin
+/tools/codex-llmbox/bin
 *.deb
 *.tar
 *.wsl

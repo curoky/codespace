@@ -2,19 +2,21 @@ version: '3'
 
 includes:
   codex:
-    taskfile: platform/container/workspace/tools/codex-llmbox/Taskfile.yaml
-    dir: platform/container/workspace/tools/codex-llmbox
+    taskfile: tools/codex-llmbox/Taskfile.yaml
+    dir: tools/codex-llmbox
   gemini-quota:
-    taskfile: platform/macos/apps/gemini-quota/Taskfile.yaml
-    dir: platform/macos/apps/gemini-quota
+    taskfile: macos/apps/gemini-quota/Taskfile.yaml
+    dir: macos/apps/gemini-quota
   screen-task:
-    taskfile: platform/macos/apps/screen-task/Taskfile.yaml
-    dir: platform/macos/apps/screen-task
+    taskfile: macos/apps/screen-task/Taskfile.yaml
+    dir: macos/apps/screen-task
 
 vars:
-  WORKSPACE_IMAGE: platform/container/workspace
+  WORKSPACE_IMAGE: remote/workspace
   WORKSPACE_DOCTOR: '{{.WORKSPACE_IMAGE}}/rootfs/home/x/.codex/skills/doctor-workspace/scripts'
-  ASR_SERVICE: platform/container/services/asr
+  ASR_SERVICE: remote/applications/transcription
+  GO_MODULES: tools remote/workspace/agent
+  PYTHON_SOURCES: control {{.ASR_SERVICE}} {{.WORKSPACE_DOCTOR}} {{.WORKSPACE_IMAGE}}/tests
   # GitHub Actions exports CI=true; local checks reuse Mypy's native caches.
   MYPY_FLAGS: '{{if eq .CI "true"}}--no-incremental{{end}}'
 
@@ -28,24 +30,26 @@ tasks:
   sync:
     desc: 按 lock 同步控制面与 Go 依赖
     cmds:
-      - uv sync --locked
-      - cd {{.WORKSPACE_IMAGE}} && go mod download
+      - uv sync --project control --locked
+      - uv sync --project {{.WORKSPACE_IMAGE}} --locked
+      - for: {var: GO_MODULES}
+        cmd: go -C {{.ITEM}} mod download
 
   serve:
     desc: 前台启动控制面
     cmds:
-      - uv run codespace serve
+      - uv run --project control codespace serve
 
   serve:bg:
     desc: 后台启动控制面
     cmds:
-      - scripts/run-control-plane.sh
+      - control/run-background.sh
 
   format:
     desc: 格式化 Python、Go 与 Shell
     cmds:
-      - uv run ruff format src tests {{.ASR_SERVICE}} {{.WORKSPACE_DOCTOR}}
-      - cd {{.WORKSPACE_IMAGE}} && go tool goimports -w agent tools
+      - uv run --project control ruff format {{.PYTHON_SOURCES}}
+      - go -C tools tool goimports -w . ../{{.WORKSPACE_IMAGE}}/agent
       - >-
         find {{.ASR_SERVICE}}/models -maxdepth 2 -type f -name run -print0 |
         xargs -0 shfmt -w -i 2 -ci
@@ -54,14 +58,16 @@ tasks:
         find {{.ASR_SERVICE}}/models/rootfs -type f -name finish -print0 |
         xargs -0 shfmt -w -i 2 -ci
       - >-
-        git ls-files -z --cached --others --exclude-standard -- '*.sh' '*.bats' |
+        git ls-files -z --cached --others --exclude-standard -- '*.sh' '*.bats' ':(exclude)platform/wsl/**' |
         xargs -0 -P 6 -n 1 sh -c 'test ! -f "$1" || shfmt -w -i 2 -ci "$1"' sh
 
   format:check:
     desc: 检查 Python、Go 与 Shell 格式
     cmds:
-      - uv run ruff format --check src tests {{.ASR_SERVICE}} {{.WORKSPACE_DOCTOR}}
-      - cd {{.WORKSPACE_IMAGE}} && test -z "$(go tool goimports -l agent tools)"
+      - uv run --project control ruff format --check {{.PYTHON_SOURCES}}
+      - |
+        unformatted="$(go -C tools tool goimports -l . ../{{.WORKSPACE_IMAGE}}/agent)"
+        test -z "$unformatted" || { printf '%s\n' "$unformatted"; exit 1; }
       - >-
         find {{.ASR_SERVICE}}/models -maxdepth 2 -type f -name run -print0 |
         xargs -0 shfmt -d -i 2 -ci
@@ -70,17 +76,18 @@ tasks:
         find {{.ASR_SERVICE}}/models/rootfs -type f -name finish -print0 |
         xargs -0 shfmt -d -i 2 -ci
       - >-
-        git ls-files -z --cached --others --exclude-standard -- '*.sh' '*.bats' |
+        git ls-files -z --cached --others --exclude-standard -- '*.sh' '*.bats' ':(exclude)platform/wsl/**' |
         xargs -0 -P 6 -n 1 sh -c 'test ! -f "$1" || shfmt -d -i 2 -ci "$1"' sh
 
   lint:
     desc: 运行 Ruff、Go lint 与 ShellCheck
     cmds:
-      - uv run ruff check src tests {{.ASR_SERVICE}} {{.WORKSPACE_DOCTOR}}
+      - uv run --project control ruff check {{.PYTHON_SOURCES}}
       # Wait on the shared temporary-directory lock instead of failing concurrent lint runs.
-      - cd {{.WORKSPACE_IMAGE}} && go tool golangci-lint run --allow-serial-runners
+      - go -C tools tool golangci-lint run --allow-serial-runners
+      - go -C {{.WORKSPACE_IMAGE}}/agent tool -modfile=../../../tools/go.mod golangci-lint run --allow-serial-runners
       - >-
-        git ls-files -z --cached --others --exclude-standard -- '*.sh' '*.bats' |
+        git ls-files -z --cached --others --exclude-standard -- '*.sh' '*.bats' ':(exclude)platform/wsl/**' |
         xargs -0 -P 6 -n 1 sh -c 'test ! -f "$1" || shellcheck -x "$1"' sh
       - >-
         find {{.ASR_SERVICE}}/models -maxdepth 2 -type f -name run -print0 |
@@ -94,13 +101,20 @@ tasks:
     desc: 运行 strict Mypy 与 Go vet
     deps:
       - task: typecheck:codespace
+      - task: typecheck:doctor
       - task: typecheck:asr
       - task: typecheck:go
 
   typecheck:codespace:
     internal: true
+    dir: control
     cmds:
-      - uv run mypy {{.MYPY_FLAGS}} src/codespace {{.WORKSPACE_DOCTOR}}
+      - uv run mypy {{.MYPY_FLAGS}} src/control
+
+  typecheck:doctor:
+    internal: true
+    cmds:
+      - uv run --project {{.WORKSPACE_IMAGE}} mypy --strict {{.MYPY_FLAGS}} {{.WORKSPACE_DOCTOR}}
 
   typecheck:asr:
     internal: true
@@ -114,9 +128,9 @@ tasks:
 
   typecheck:go:
     internal: true
-    dir: '{{.WORKSPACE_IMAGE}}'
     cmds:
-      - go vet ./...
+      - for: {var: GO_MODULES}
+        cmd: go -C {{.ITEM}} vet ./...
 
   test:
     desc: 运行 Python、Go 与 Shell 行为测试
@@ -138,27 +152,27 @@ tasks:
   test:python:codespace:
     internal: true
     cmds:
-      - uv run pytest --ignore=tests/workspaces --ignore=tests/pull_sources --ignore=tests/test_workspace_doctor.py
+      - uv run --project control pytest control/tests --ignore=control/tests/workspaces
 
   test:python:workspaces:
     internal: true
     cmds:
-      - uv run pytest tests/workspaces
+      - uv run --project control pytest control/tests/workspaces
 
   test:python:doctor:
     internal: true
     cmds:
-      - uv run pytest tests/test_workspace_doctor.py
+      - uv run --project {{.WORKSPACE_IMAGE}} pytest {{.WORKSPACE_IMAGE}}/tests/test_workspace_doctor.py
 
   test:python:pull-updates:
     internal: true
     cmds:
-      - uv run pytest tests/pull_sources/test_updates.py
+      - uv run --project {{.WORKSPACE_IMAGE}} pytest {{.WORKSPACE_IMAGE}}/tests/pull_sources/test_updates.py
 
   test:python:pull-guards:
     internal: true
     cmds:
-      - uv run pytest tests/pull_sources --ignore=tests/pull_sources/test_updates.py
+      - uv run --project {{.WORKSPACE_IMAGE}} pytest {{.WORKSPACE_IMAGE}}/tests/pull_sources --ignore={{.WORKSPACE_IMAGE}}/tests/pull_sources/test_updates.py
 
   test:python:asr:
     internal: true
@@ -168,22 +182,26 @@ tasks:
   test:go:
     internal: true
     cmds:
-      - cd {{.WORKSPACE_IMAGE}} && go test -race ./...
+      - for: {var: GO_MODULES}
+        cmd: go -C {{.ITEM}} test -race ./...
 
   test:shell:
     internal: true
     cmds:
       - >-
-        find platform/macos/tests -type f -name '*.bats' -print0 |
+        find macos/tests -type f -name '*.bats' -print0 |
         xargs -0 -P 6 -n 1 bats
 
   lock:check:
     desc: 校验 uv 与 Go lock
     cmds:
-      - uv lock --check
+      - uv lock --project control --check
+      - uv lock --project {{.WORKSPACE_IMAGE}} --check
       - uv lock --check --project {{.WORKSPACE_DOCTOR}}
-      - cd {{.WORKSPACE_IMAGE}} && go mod tidy -diff
-      - cd {{.WORKSPACE_IMAGE}} && go mod verify
+      - for: {var: GO_MODULES}
+        cmd: go -C {{.ITEM}} mod tidy -diff
+      - for: {var: GO_MODULES}
+        cmd: go -C {{.ITEM}} mod verify
       - uv lock --project {{.ASR_SERVICE}}/scheduler --check
       - >-
         for model in {{.ASR_SERVICE}}/models/*/pyproject.toml; do
@@ -200,19 +218,27 @@ tasks:
 
   security:go:
     desc: 扫描 Go executable 漏洞
-    dir: '{{.WORKSPACE_IMAGE}}'
+    cmds:
+      - task: security:go:module
+        vars: {MODULE: tools}
+      - task: security:go:module
+        vars: {MODULE: '{{.WORKSPACE_IMAGE}}/agent', TOOL_FLAGS: '-modfile=../../../tools/go.mod'}
+
+  security:go:module:
+    internal: true
+    dir: '{{.MODULE}}'
     cmds:
       # No imported vulnerable package means there is no reachable vulnerable symbol.
       # Only a finding (exit 3) needs symbol analysis; scanner errors remain failures.
       - |
         if [ "${CI:-}" = true ]; then
-          go tool govulncheck ./...
+          go tool {{.TOOL_FLAGS}} govulncheck ./...
         else
           status=0
-          go tool govulncheck -scan=package ./... || status=$?
+          go tool {{.TOOL_FLAGS}} govulncheck -scan=package ./... || status=$?
           case "$status" in
             0) ;;
-            3) go tool govulncheck ./... ;;
+            3) go tool {{.TOOL_FLAGS}} govulncheck ./... ;;
             *) exit "$status" ;;
           esac
         fi
@@ -228,19 +254,19 @@ tasks:
   secrets:sync:
     desc: 同步 Podman secrets，默认 dry-run
     cmds:
-      - uv run codespace secrets sync {{.CLI_ARGS}}
+      - uv run --project control codespace secrets sync {{.CLI_ARGS}}
 
-  resources:sync:
-    desc: 创建并填充 codespace-resource 数据卷，默认 dry-run
+  toolpack:sync:
+    desc: 创建并填充 codespace-toolpack 数据卷，默认 dry-run
     cmds:
-      - uv run codespace resources sync {{.CLI_ARGS}}
+      - uv run --project control codespace toolpack sync {{.CLI_ARGS}}
 
   workspaces:prune:
     desc: 清理残留 Workspace 数据，默认 dry-run
     cmds:
-      - uv run codespace workspaces prune {{.CLI_ARGS}}
+      - uv run --project control codespace workspaces prune {{.CLI_ARGS}}
 
   deploy-keys:prune:
     desc: 清理未使用的 deploy keys，默认 dry-run
     cmds:
-      - uv run codespace deploy-keys prune {{.CLI_ARGS}}
+      - uv run --project control codespace deploy-keys prune {{.CLI_ARGS}}

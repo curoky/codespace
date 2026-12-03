@@ -1,0 +1,10 @@
+line-length = 100
+target-version = "py315"
+src = ["control/src"]
+
+[lint]
+select = ["E", "F", "B", "Q", "I", "UP", "S", "SIM", "RUF", "PTH", "ANN", "C4", "PIE"]
+
+[lint.per-file-ignores]
+"control/tests/**" = ["S101", "S105", "S106", "S108"]
+"remote/workspace/tests/**" = ["S101", "S603", "S607"]

@@ -6,7 +6,7 @@ description: 从当前 Workspace 容器盘点实际配置，与本仓库 rootfs�
 # Import Workspace Config
 
 将实际环境中有意保留的配置收敛到仓库声明，不把运行 filesystem 当作新的 rootfs 快照。
-先读根与 [Workspace 指南](../../../platform/container/workspace/AGENTS.md)。本 skill 属于
+先读根与 [Workspace 指南](../../../remote/workspace/AGENTS.md)。本 skill 属于
 项目维护流程，不分发到用户 Home、macOS 或镜像。
 
 ## Scope
@@ -26,7 +26,7 @@ description: 从当前 Workspace 容器盘点实际配置，与本仓库 rootfs�
    编译产物或临时文件当作声明。实际环境和仓库分别记录来源，不能用当前配方补齐
    旧镜像预期。
 2. 用 `findmnt`、`stat`、`readlink` 核对配置及其父目录的挂载、owner/mode 和链接目标。
-   区分 image 文件、Host bind、持久数据挂载、Resource 与生成内容。比较 symlink
+   区分 image 文件、Host bind、持久数据挂载、Toolpack 与生成内容。比较 symlink
    本身，不无条件递归跟随；构建期权限调整不作为内容漂移直接写回。
 3. 对已筛选的非敏感文件做内容比较，保留来源注释；JSON/TOML/YAML 等按需要检查语义
    差异。先区分用户修改、原生工具重写、启动初始化与版本差异，再决定是否保留。

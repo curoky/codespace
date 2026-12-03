@@ -4,7 +4,10 @@ on:
   push:
     paths:
       - '.github/workflows/publish-workspace-images.yaml'
-      - 'platform/container/workspace/**'
+      - 'remote/workspace/**'
+      - 'remote/runtime/s6/**'
+      - 'tools/**'
+      - '.dockerignore'
   schedule:
     - cron: '0 2 1 * *'
   workflow_dispatch:
@@ -48,7 +51,7 @@ jobs:
       - uses: docker/bake-action@v7
         with:
           source: .
-          files: platform/container/workspace/docker-bake.hcl
+          files: remote/workspace/docker-bake.hcl
           targets: workspace
           allow: network.host
           provenance: false
