@@ -54,3 +54,5 @@ executable 已安装且用户 LaunchAgent 已启动。executable 缺失或源码
 只验证受影响入口：工具用实际 payload，compiler/runtime 做最小编译/执行，Home 检查
 引用和权限，GUI 从原生入口确认加载，LaunchAgent 检查服务状态、socket 与日志。
 配置已装配不等于运行期生效；无法原生验证的范围明确说明，不为 macOS 维护构建 Workspace。
+默认安装顺序变化时同步更新 [macOS CI smoke test](../../../.github/workflows/validate-macos-environment.yaml)；
+产物发布后的 smoke test 使用该次发布提交对应的 Node/Java 安装器，而不是可移动的默认 tag。

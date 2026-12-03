@@ -5,8 +5,7 @@ description: 构建并验证本地 ASR Scheduler 与 Models 镜像、s6 模型�
 
 # Local ASR Validation
 
-从仓库根目录执行。先读 [Transcription](../../../remote/applications/transcription/AGENTS.md)
-与 [Regression](../../../remote/applications/transcription/regression/AGENTS.md)。
+从仓库根目录执行。先读 [Transcription](../../../remote/applications/transcription/AGENTS.md)。
 
 ## Build
 
@@ -26,8 +25,8 @@ Models 目录整体复制后安装依赖环境；权重不入镜像。确认实�
 本机权重持久目录为 `/workspace/asr-model-data`，编译 cache 为 `/workspace/asr-cache`。
 逐场景部署的模型集合与 placement 以
 `remote/applications/transcription/deployment/<scenario>/models.env` 为准，Scheduler 使用同目录
-`scheduler.yaml`。部署合同见 [Deployment](../../../remote/applications/transcription/deployment/AGENTS.md)；每次只部署一个场景，不在
-这里复制模型清单。[控制面示例](../../../control/config.example.yaml) 展示完整模型集合，
+`scheduler.yaml`。按 [部署合同](../../../remote/applications/transcription/AGENTS.md#deployment)
+一次只部署一个场景。[控制面示例](../../../control/config.example.yaml) 展示完整模型集合，
 不能直接当作单场景部署输入。
 Hugging Face secret 来自 `/run/secrets/huggingface_token`，不打印 token。
 
@@ -58,9 +57,9 @@ Scheduler 加入同一 network，发布 `--publish 127.0.0.1:18080:8080`，把�
 2. 同一常驻模型连续接受不同 `mode`，核对参数、revision、原始 evidence。
 3. 重建并替换 Scheduler，确认 Models process 与启动时间保持。
 4. 用 client 提交真实音频，确认每个选中 Recipe 完整输出，trace 可离线查看。
-5. 用 `regression/run.py --scenario <scenario>` 从 manifest 读取方案和人数，只运行当前
-   已部署场景，生成指标并检查正文、speaker、时间与并发耗时。逐场景切换部署后分别验证，
-   不把其他场景请求发送给缺少其依赖的部署。
+5. 需要真实回归时，用 `regression/run.py --scenario <scenario>` 只提交当前已部署场景；它会
+   上传语料并覆盖对应结果目录。再按 [回归约定](../../../remote/applications/transcription/AGENTS.md#regression)
+   离线评分，检查正文、speaker、时间与并发耗时。逐场景切换验证，不省略 `--scenario`。
 
 ```bash
 uv run remote/applications/transcription/client/asr.py <audio-file> \

@@ -11,6 +11,8 @@ on:
       - 'tools/java-tool/**'
       - 'tools/go.mod'
       - 'tools/go.sum'
+      - '!remote/workspace/toolpack/AGENTS.md'
+      - '!tools/java-tool/AGENTS.md'
   schedule:
     - cron: '0 2 1 * *'
   workflow_dispatch:

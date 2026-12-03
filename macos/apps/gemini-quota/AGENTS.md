@@ -2,14 +2,12 @@
 
 ## Scope
 
-macOS 额度浮窗；查询与生命周期保持在 [gemini-quota.swift](gemini-quota.swift)，认证归
-Antigravity CLI，打包/安装由 [Taskfile](Taskfile.yaml) 拥有。
+[macOS 额度浮窗](gemini-quota.swift)。认证由 Antigravity CLI 管理，打包和安装见 [Taskfile](Taskfile.yaml)。
 
 ## Key Contracts
 
-- 圆环/数字表示剩余额度，缺失不当作零；英文短文案，可拖动且不抢焦点，无 Dock/菜单栏图标。
-- 再次打开时，可见浮窗显示 Hide/Quit，隐藏浮窗恢复；隐藏仍刷新。
-- Quit 取消并等待查询进程，取消不发布结果；查询失败保留上次成功数据并标记错误。
+- 显示剩余额度，缺失不当作零；浮窗不抢焦点、不加 Dock 或菜单栏图标。
+  再次打开时恢复隐藏浮窗，或在已可见时提供 Hide/Quit；隐藏仍刷新。
+- 查询失败保留上次成功数据并标记；Quit 取消并等待查询，不发布取消结果。
 
-运行 `task gemini-quota:build`，签名验证后才发布。按影响验证 macOS 原生构建、无 Shell
-PATH 的查询、失败/取消与交互；布局覆盖极值和浅深背景，文档修改不执行安装。
+运行 `task gemini-quota:build`，发布前验证签名；查询改动用不继承 Shell PATH 的原生入口验证。

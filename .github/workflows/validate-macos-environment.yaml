@@ -6,13 +6,16 @@ on:
       - '.github/workflows/validate-macos-environment.yaml'
       - '.agents/skills/manage-macos-environment/**'
       - 'macos/**'
-      - '!macos/**/AGENTS.md'
       - 'remote/workspace/rootfs/home/x/**'
       - 'remote/workspace/rootfs/etc/profile.d/app.sh'
       - 'tools/*/**'
       - 'tools/go.mod'
       - 'tools/go.sum'
       - 'Taskfile.yaml'
+      # Exclude repository guides, not the rules installed into Home.
+      - '!macos/AGENTS.md'
+      - '!macos/apps/**/AGENTS.md'
+      - '!tools/**/AGENTS.md'
   schedule:
     - cron: '0 4 * * 0'
   workflow_run:

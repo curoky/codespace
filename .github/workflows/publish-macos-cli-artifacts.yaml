@@ -9,13 +9,16 @@ on:
       - '.github/workflows/validate-macos-environment.yaml'
       - '.agents/skills/manage-macos-environment/**'
       - 'macos/**'
-      - '!macos/**/AGENTS.md'
       - 'remote/workspace/rootfs/home/x/**'
       - 'remote/workspace/rootfs/etc/profile.d/app.sh'
       - 'tools/*/**'
       - 'tools/go.mod'
       - 'tools/go.sum'
       - 'Taskfile.yaml'
+      # Keep the smoke-test inputs aligned with the macOS validation workflow.
+      - '!macos/AGENTS.md'
+      - '!macos/apps/**/AGENTS.md'
+      - '!tools/**/AGENTS.md'
   workflow_dispatch:
 
 concurrency:
