@@ -25,16 +25,18 @@ def test_example_config_connects_image_consumers_to_their_dependencies() -> None
         mount.type == "volume" and mount.target == "/opt/toolpack" and mount.read_only
         for mount in workspace.volumes
     )
-    assert any(
-        mount.type == "bind" and mount.target == "/opt/secret"
-        for mount in credentials.container.volumes
-    )
+    credential_dir = "/home/x/credentials"
+    assert not any(mount.target == credential_dir for mount in credentials.container.volumes)
     assert any(
         secret.source == "huggingface_token" and secret.source in config.secrets
         for secret in models.container.secrets
     )
 
     remote_dir = control_dir.parent / "remote"
+    share_run = (
+        remote_dir / "support/credential-share/rootfs/etc/s6/s6-rc.d/credential-share/run"
+    ).read_text(encoding="utf-8")
+    assert f"rclone serve webdav {credential_dir}\n" in share_run
     mount_run = (
         remote_dir / "workspace/rootfs/etc/s6/s6-rc.d/services/secret-mount/run"
     ).read_text(encoding="utf-8")

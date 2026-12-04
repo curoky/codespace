@@ -149,15 +149,13 @@ services:
     hosts: [cpu1, cpu2, h100]
     # Only include 8081 here if this deployment also supplies the external LLM gateway.
     tunnel_remote_ports: [8008]
+    # Credential files live in the container and are lost on recreation.
     container:
       image: ghcr.io/curoky/codespace:service-credential-share
       platform: linux/amd64
       pull_policy: always
+      # WebDAV is unauthenticated; attach only trusted containers to this network.
       network_mode: bridge
-      volumes:
-        # Provision this Host directory for user x (UID 5230).
-        # WebDAV is unauthenticated; attach only trusted containers to this network.
-        - ${RESOURCE_DATA}/credentials:/opt/secret
       restart: unless-stopped
 
   transcription-scheduler:
