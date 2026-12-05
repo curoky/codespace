@@ -481,7 +481,9 @@ def test_provider_bootstrap_registers_key_for_every_repository(
 
 
 @pytest.mark.parametrize("rebuild", [False, True])
-@pytest.mark.parametrize("invalid", ["network", "secret", "runtime-spec"])
+@pytest.mark.parametrize(
+    "invalid", ["network", "secret", "secret-mount", "secret-target", "runtime-spec"]
+)
 def test_preflight_failure_keeps_workspace_and_files_untouched(
     manager: Runtime,
     monkeypatch: pytest.MonkeyPatch,
@@ -498,13 +500,27 @@ def test_preflight_failure_keeps_workspace_and_files_untouched(
         data["projects"]["scratch"]["container"] = (
             {"networks": ["missing"]}
             if invalid == "network"
-            else {"secrets": [{"source": "missing"}]}
+            else {
+                "secrets": [
+                    {"source": inventory.WORKSPACE_KEY_SECRET},
+                    {"source": "missing"},
+                ]
+            }
         )
         manager.hosts.transport.client_value = SimpleNamespace(  # type: ignore[attr-defined]
-            secrets=SimpleNamespace(exists=lambda _name: False),
+            secrets=SimpleNamespace(exists=lambda name: name != "missing"),
             networks=SimpleNamespace(exists=lambda _name: False),
         )
         error = f"{invalid} 'missing'"
+    elif invalid in {"secret-mount", "secret-target"}:
+        data["projects"]["scratch"]["container"] = {
+            "secrets": (
+                []
+                if invalid == "secret-mount"
+                else [{"source": inventory.WORKSPACE_KEY_SECRET, "target": "/run/wrong-target"}]
+            )
+        }
+        error = "Workspace SSH requires Podman secret 'codespace_workspace_key'"
     else:
         data["projects"]["scratch"]["container"] = {
             "ports": [

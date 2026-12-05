@@ -12,6 +12,7 @@ from control.host.spec import ContainerSpec, PortSpec
 from control.host.transport import PodmanTransport
 from control.operations import Progress
 from control.workspaces import (
+    WORKSPACE_KEY_SECRET,
     WORKSPACE_SSH_PORT,
     ProviderSource,
     WorkspaceSpec,
@@ -57,6 +58,15 @@ def container_spec(
     data_path: str,
     forwarded_environment: dict[str, str],
 ) -> ContainerSpec:
+    secret_path = f"/run/secrets/{WORKSPACE_KEY_SECRET}"
+    if not any(
+        secret.source == WORKSPACE_KEY_SECRET and secret.target in {None, secret_path}
+        for secret in spec.container.secrets
+    ):
+        raise ValueError(
+            f"Workspace SSH requires Podman secret {WORKSPACE_KEY_SECRET!r} at {secret_path}"
+        )
+
     environment = {
         **forwarded_environment,
         **spec.container.environment,
