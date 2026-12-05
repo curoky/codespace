@@ -164,7 +164,7 @@ type t3Pairing struct {
 }
 
 func (agent *workspaceAgent) pairT3(ctx context.Context) (t3Pairing, error) {
-	output, err := agent.run(ctx, 20*time.Second, filepath.Join(agent.home, ".local/bin/t3"),
+	output, err := agent.run(ctx, 20*time.Second, filepath.Join(agent.home, ".local/opt/t3code/t3"),
 		"auth", "pairing", "create", "--base-dir", filepath.Join(agent.home, ".t3"),
 		"--ttl", "5m", "--label", "Codespace", "--json")
 	if err != nil {
@@ -183,7 +183,7 @@ type paseoConnection struct {
 }
 
 func (agent *workspaceAgent) paseoPassword(ctx context.Context) (paseoConnection, error) {
-	output, err := agent.run(ctx, 20*time.Second, filepath.Join(agent.home, ".local/bin/csecret"),
+	output, err := agent.run(ctx, 20*time.Second, filepath.Join(agent.home, ".local/opt/csecret/csecret.sh"),
 		"get", "paseo_password")
 	if err != nil {
 		// csecret output may contain the password; do not expose the runner error.

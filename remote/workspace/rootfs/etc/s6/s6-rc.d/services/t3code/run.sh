@@ -25,4 +25,4 @@ fi
 # stderr stays in s6.t3code.log and native diagnostics stay in ~/.t3/userdata/logs.
 # Pair on demand through Workspace Agent / WebUI or `t3 pair`; s6 owns start/stop.
 # Listen beyond loopback for container port publication; keep native pairing auth.
-exec /home/x/.local/bin/t3 serve --host 0.0.0.0 --port 8040 --base-dir /home/x/.t3 >/dev/null
+exec /home/x/.local/opt/t3code/t3 serve --host 0.0.0.0 --port 8040 --base-dir /home/x/.t3 >/dev/null
