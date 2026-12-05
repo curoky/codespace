@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"syscall"
 
 	"github.com/spf13/cobra"
@@ -28,7 +29,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		}
 		codexDir := filepath.Join(home, ".codex")
 		if cmd.Name() == "login" {
-			oauth, err := loadOAuthConfig(cmd.Context(), filepath.Join(home, ".local", "bin", "csecret"))
+			csecret := filepath.Join(home, ".local", "bin", "csecret")
+			if runtime.GOOS == "linux" {
+				csecret = "/opt/csecret/csecret.sh"
+			}
+			oauth, err := loadOAuthConfig(cmd.Context(), csecret)
 			if err != nil {
 				return err
 			}
