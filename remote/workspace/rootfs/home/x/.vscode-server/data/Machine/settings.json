@@ -2,7 +2,7 @@
   "[cpp]": {
     "editor.tabSize": 2
   },
-  "C_Cpp.clang_format_path": "/opt/toolpack/usr/local/store/clang-tools-23/bin/clang-format-23",
+  "C_Cpp.clang_format_path": "/usr/local/store/clang-tools-23/bin/clang-format-23",
   "C_Cpp.codeAnalysis.maxConcurrentThreads": 32,
   "C_Cpp.codeAnalysis.maxMemory": 50000,
   "C_Cpp.intelliSense.maxCachedProcesses": 120,
@@ -13,7 +13,7 @@
   "C_Cpp.maxConcurrentThreads": 32,
   "C_Cpp.maxMemory": 50000,
   "chat.permissions.default": "autoApprove",
-  "clang-format.executable": "/opt/toolpack/usr/local/store/clang-tools-23/bin/clang-format-23",
+  "clang-format.executable": "/usr/local/store/clang-tools-23/bin/clang-format-23",
   "cmake.cmakePath": "/usr/local/store/cmake/bin/cmake",
   "cmake.ctestPath": "/usr/local/store/cmake/bin/ctest",
   "files.insertFinalNewline": false,
@@ -25,18 +25,18 @@
   "git.autofetch": true,
   "git.path": "/usr/local/store/git/bin/git",
   "go.alternateTools": {
-    "dlv": "/opt/toolpack/usr/local/store/delve/bin/dlv",
+    "dlv": "/usr/local/store/delve/bin/dlv",
     "go": "/home/x/.local/opt/go/go1.27/bin/go",
     "gofmt": "/home/x/.local/opt/go/go1.27/bin/gofmt",
-    "gofumpt": "/opt/toolpack/usr/local/store/gofumpt/bin/gofumpt",
-    "goimports": "/opt/toolpack/usr/local/store/gotools/bin/goimports",
-    "golangci-lint": "/opt/toolpack/usr/local/store/golangci-lint/bin/golangci-lint",
-    "golangci-lint-v2": "/opt/toolpack/usr/local/store/golangci-lint/bin/golangci-lint",
-    "gopls": "/opt/toolpack/usr/local/store/gopls/bin/gopls",
-    "gotests": "/opt/toolpack/usr/local/store/gotests/bin/gotests",
-    "impl": "/opt/toolpack/usr/local/store/impl/bin/impl",
-    "revive": "/opt/toolpack/usr/local/store/revive/bin/revive",
-    "staticcheck": "/opt/toolpack/usr/local/store/go-tools/bin/staticcheck"
+    "gofumpt": "/usr/local/store/gofumpt/bin/gofumpt",
+    "goimports": "/usr/local/store/gotools/bin/goimports",
+    "golangci-lint": "/usr/local/store/golangci-lint/bin/golangci-lint",
+    "golangci-lint-v2": "/usr/local/store/golangci-lint/bin/golangci-lint",
+    "gopls": "/usr/local/store/gopls/bin/gopls",
+    "gotests": "/usr/local/store/gotests/bin/gotests",
+    "impl": "/usr/local/store/impl/bin/impl",
+    "revive": "/usr/local/store/revive/bin/revive",
+    "staticcheck": "/usr/local/store/go-tools/bin/staticcheck"
   },
   "java.configuration.runtimes": [
     {

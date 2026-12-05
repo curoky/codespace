@@ -11,6 +11,8 @@
 
 - 基础工具、rules/skills 和 s6 graph 在构建期装配。Toolpack 链接可悬空。
   系统配置和 graph 在大型 SDK 的独立 `COPY --link` 层之前完成，避免热构建重新解包。
+- Go SDK、Go 辅助工具、版本化 `clang-format` 和 Protobuf 不依赖 Toolpack；LLVM C++ SDK
+  仍由 Toolpack 提供。
 - 浏览器由项目管理，不进基础镜像。Playwright 项目用锁定版本执行
   `pnpm exec playwright install --only-shell chromium`，保持默认 headless Chromium
   （不设 `channel`）；Linux 运行库由项目的测试环境提供。镜像的 `xvfb-run` 用于

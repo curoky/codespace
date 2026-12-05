@@ -55,7 +55,7 @@ fpath=(
   "$ZSH/custom/plugins/zsh-completions/src"
   "$ZSH/custom/plugins/conda-zsh-completion"
   "$HOME/.nix-profile/share/zsh/site-functions"
-  /opt/toolpack/usr/local/profile/go/share/zsh/site-functions
+  /usr/local/profile/go/share/zsh/site-functions
   /usr/local/store/radare2/share/zsh/site-functions
   "$HOME/.local/opt/rust/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/share/zsh/site-functions"
   "${fpath[@]}"
