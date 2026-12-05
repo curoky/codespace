@@ -431,5 +431,6 @@
   "yaml.format.singleQuote": true,
   "chat.inlineAttachments.enabled": true,
   "diffEditor.experimental.showMoves": true,
-  "chat.agentHost.multipleChatProviders.enabled": true
+  "chat.agentHost.multipleChatProviders.enabled": true,
+  "window.openFoldersInNewWindow": "on"
 }
