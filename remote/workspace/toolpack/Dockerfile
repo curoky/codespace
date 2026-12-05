@@ -128,7 +128,6 @@ COPY --link --from=nsys_source /opt/nvidia/nsight-systems-cli /opt/toolpack/opt/
 COPY --link --from=stage_llvm /opt/toolpack/home/x/.local/opt/llvm /opt/toolpack/home/x/.local/opt/llvm
 COPY --link --from=stage_sb /opt/toolpack/usr/local/bin /opt/toolpack/usr/local/bin
 COPY --link --from=stage_sb /opt/toolpack/usr/local/store /opt/toolpack/usr/local/store
-COPY --link --from=stage_sb /opt/toolpack/usr/local/profile /opt/toolpack/usr/local/profile
 COPY --link --from=stage_java /opt/toolpack/home/x/.local/opt/java/tools /opt/toolpack/home/x/.local/opt/java/tools
 COPY --link --from=stage_python /opt/toolpack/home/x/.local/opt/uv /opt/toolpack/home/x/.local/opt/uv
 
@@ -146,12 +145,9 @@ RUN /opt/toolpack/home/x/.local/opt/llvm/llvm23/bin/clang --version \
   && test -x /opt/toolpack/opt/nvidia/nsight-systems-cli/2026.3.1/bin/nsys \
   && test ! -e /opt/toolpack/usr/local/bin/bm \
   && test ! -e /opt/toolpack/usr/local/store/binman \
+  && test ! -e /opt/toolpack/usr/local/profile \
   && /opt/toolpack/usr/local/bin/radare2 -v \
   && /opt/toolpack/usr/local/bin/rizin -v \
-  # && /opt/toolpack/usr/local/profile/clang-tools/bin/clang-format --version \
-  # && /opt/toolpack/usr/local/profile/nodejs/bin/node --version \
-  # && /opt/toolpack/usr/local/profile/protobuf/bin/protoc --version \
-  # && /opt/toolpack/usr/local/profile/python/bin/python3 --version \
   && test -x /opt/toolpack/home/x/.local/opt/java/tools/bin/ghidra \
   && test -x /opt/toolpack/home/x/.local/opt/java/tools/envs/ghidra/payload/ghidraRun \
   && test ! -e /opt/toolpack/usr/local/bin/uv \
