@@ -4,7 +4,7 @@ set -xeuo pipefail
 userdel ubuntu -r || echo "ignore userdel failed"
 
 usermod --lock root
-useradd --no-create-home --uid 5230 --user-group --shell /usr/local/bin/zsh x
+useradd --no-create-home --uid 5230 --user-group --shell /usr/local/store/zsh/bin/zsh x
 passwd -d x
 usermod -aG sudo x
 

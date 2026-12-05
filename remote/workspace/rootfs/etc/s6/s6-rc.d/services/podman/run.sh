@@ -42,14 +42,14 @@ printf 'Using %s storage for /opt/podman/data\n' "$storage_driver"
 
 if [ "${1-}" = "--stop-all" ]; then
   shift
-  exec /usr/local/bin/_podman \
+  exec /usr/local/store/podman5-rootless/bin/_podman \
     --tmpdir=/run/user/5230/podman/libpod \
     --network-config-dir=/opt/podman/network \
     --default-mounts-file=/etc/containers/mounts.conf \
     stop --all "$@"
 fi
 
-exec /usr/local/bin/_podman \
+exec /usr/local/store/podman5-rootless/bin/_podman \
   --tmpdir=/run/user/5230/podman/libpod \
   --network-config-dir=/opt/podman/network \
   --default-mounts-file=/etc/containers/mounts.conf \

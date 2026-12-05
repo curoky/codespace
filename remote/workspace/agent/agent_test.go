@@ -125,6 +125,20 @@ func TestCommandTimeout(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestInstalledCredentialCommands(t *testing.T) {
+	worker := setupAgent(t, nil)
+	executable(t, filepath.Join(worker.home, ".local/opt/t3code/t3"),
+		"#!/usr/bin/env bash\nprintf '%s\\n' '{\"credential\":\"fixture-code\"}'\n")
+	executable(t, filepath.Join(worker.home, ".local/opt/csecret/csecret.sh"),
+		"#!/usr/bin/env bash\nprintf '%s\\n' 'fixture-password'\n")
+	pairing, err := worker.pairT3(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, "fixture-code", pairing.Credential)
+	connection, err := worker.paseoPassword(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, "fixture-password", connection.Password)
+}
+
 func TestT3PairingKeepsCommandOutputOutOfErrors(t *testing.T) {
 	worker := setupAgent(t, nil)
 	worker.bootstrap(t.Context())
@@ -132,7 +146,7 @@ func TestT3PairingKeepsCommandOutputOutOfErrors(t *testing.T) {
 		"printf 'sensitive' >&2; printf 'sensitive'; exit 1",
 		"printf '{\"credential\":\"sensitive\",bad}'",
 	} {
-		executable(t, filepath.Join(worker.home, ".local/bin/t3"), "#!/usr/bin/env bash\n"+script+"\n")
+		executable(t, filepath.Join(worker.home, ".local/opt/t3code/t3"), "#!/usr/bin/env bash\n"+script+"\n")
 		response := httptest.NewRecorder()
 		worker.handler().ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/t3code/pair", nil))
 		require.Equal(t, 500, response.Code)
@@ -151,7 +165,7 @@ func TestPaseoPasswordRequiresReadyAndKeepsOutputOutOfErrors(t *testing.T) {
 		"printf 'sensitive' >&2; printf 'sensitive'; exit 1",
 		"printf '   \\n'",
 	} {
-		executable(t, filepath.Join(worker.home, ".local/bin/csecret"), "#!/usr/bin/env bash\n"+script+"\n")
+		executable(t, filepath.Join(worker.home, ".local/opt/csecret/csecret.sh"), "#!/usr/bin/env bash\n"+script+"\n")
 		response = httptest.NewRecorder()
 		worker.handler().ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/paseo/connection", nil))
 		require.Equal(t, 500, response.Code)

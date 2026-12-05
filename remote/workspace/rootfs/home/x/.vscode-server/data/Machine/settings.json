@@ -2,7 +2,7 @@
   "[cpp]": {
     "editor.tabSize": 2
   },
-  "C_Cpp.clang_format_path": "/home/x/.local/opt/llvm/llvm23/bin/clang-format",
+  "C_Cpp.clang_format_path": "/opt/toolpack/usr/local/store/clang-tools-23/bin/clang-format-23",
   "C_Cpp.codeAnalysis.maxConcurrentThreads": 32,
   "C_Cpp.codeAnalysis.maxMemory": 50000,
   "C_Cpp.intelliSense.maxCachedProcesses": 120,
@@ -13,7 +13,7 @@
   "C_Cpp.maxConcurrentThreads": 32,
   "C_Cpp.maxMemory": 50000,
   "chat.permissions.default": "autoApprove",
-  "clang-format.executable": "/home/x/.local/opt/llvm/llvm23/bin/clang-format",
+  "clang-format.executable": "/opt/toolpack/usr/local/store/clang-tools-23/bin/clang-format-23",
   "cmake.cmakePath": "/usr/local/store/cmake/bin/cmake",
   "cmake.ctestPath": "/usr/local/store/cmake/bin/ctest",
   "files.insertFinalNewline": false,
@@ -25,18 +25,18 @@
   "git.autofetch": true,
   "git.path": "/usr/local/store/git/bin/git",
   "go.alternateTools": {
-    "dlv": "/opt/toolpack/usr/local/profile/go/bin/dlv",
+    "dlv": "/opt/toolpack/usr/local/store/delve/bin/dlv",
     "go": "/home/x/.local/opt/go/go1.27/bin/go",
     "gofmt": "/home/x/.local/opt/go/go1.27/bin/gofmt",
-    "gofumpt": "/opt/toolpack/usr/local/profile/go/bin/gofumpt",
-    "goimports": "/opt/toolpack/usr/local/profile/go/bin/goimports",
-    "golangci-lint": "/opt/toolpack/usr/local/profile/go/bin/golangci-lint",
-    "golangci-lint-v2": "/opt/toolpack/usr/local/profile/go/bin/golangci-lint",
-    "gopls": "/opt/toolpack/usr/local/profile/go/bin/gopls",
-    "gotests": "/opt/toolpack/usr/local/profile/go/bin/gotests",
-    "impl": "/opt/toolpack/usr/local/profile/go/bin/impl",
-    "revive": "/opt/toolpack/usr/local/profile/go/bin/revive",
-    "staticcheck": "/opt/toolpack/usr/local/profile/go/bin/staticcheck"
+    "gofumpt": "/opt/toolpack/usr/local/store/gofumpt/bin/gofumpt",
+    "goimports": "/opt/toolpack/usr/local/store/gotools/bin/goimports",
+    "golangci-lint": "/opt/toolpack/usr/local/store/golangci-lint/bin/golangci-lint",
+    "golangci-lint-v2": "/opt/toolpack/usr/local/store/golangci-lint/bin/golangci-lint",
+    "gopls": "/opt/toolpack/usr/local/store/gopls/bin/gopls",
+    "gotests": "/opt/toolpack/usr/local/store/gotests/bin/gotests",
+    "impl": "/opt/toolpack/usr/local/store/impl/bin/impl",
+    "revive": "/opt/toolpack/usr/local/store/revive/bin/revive",
+    "staticcheck": "/opt/toolpack/usr/local/store/go-tools/bin/staticcheck"
   },
   "java.configuration.runtimes": [
     {
@@ -71,7 +71,7 @@
   "ruff.interpreter": [
     "/home/x/.local/opt/uv/bin/python3.15"
   ],
-  "shellcheck.executablePath": "/usr/local/bin/shellcheck",
+  "shellcheck.executablePath": "/usr/local/store/shellcheck/bin/shellcheck",
   "terminal.integrated.defaultProfile.linux": "zsh",
   "terminal.integrated.profiles.linux": {
     "bash": {
@@ -79,7 +79,7 @@
       "path": "bash"
     },
     "zsh": {
-      "path": "/usr/local/bin/zsh"
+      "path": "/usr/local/store/zsh/bin/zsh"
     }
   },
   "typescript.npm": "/home/x/.local/opt/node/nodejs26/bin/npm",
