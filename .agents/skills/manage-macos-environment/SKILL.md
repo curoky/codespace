@@ -42,7 +42,9 @@ executable 已安装且用户 LaunchAgent 已启动。executable 缺失或源码
 目标命令不属于安装/启动前置依赖，缺失或执行失败只跳过本次事件；不识别命令文件
 类型或判断业务结果，不为验证执行业务命令或模拟系统事件。后续真实事件可能产生
 配置命令自身的外部副作用。
-全量不包含 LLVM、首次认证或可选 Atuin Server。
+全量不包含 LLVM、首次认证或可选 Atuin Server。单独启用 Atuin Server 前，先在本机
+`~/.config/atuin/server.toml`（权限 `0600`）设置 `db_uri`，不把部署值写入 checkout。
+私有 SSH Host 定义放在本机 `~/.ssh/config.d/*.conf`。
 
 ## 认证与验证
 
