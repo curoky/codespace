@@ -25,18 +25,18 @@
   "git.autofetch": true,
   "git.path": "/usr/local/store/git/bin/git",
   "go.alternateTools": {
-    "dlv": "/usr/local/profile/go/bin/dlv",
+    "dlv": "/opt/toolpack/usr/local/profile/go/bin/dlv",
     "go": "/home/x/.local/opt/go/go1.27/bin/go",
     "gofmt": "/home/x/.local/opt/go/go1.27/bin/gofmt",
-    "gofumpt": "/usr/local/profile/go/bin/gofumpt",
-    "goimports": "/usr/local/profile/go/bin/goimports",
-    "golangci-lint": "/usr/local/profile/go/bin/golangci-lint",
-    "golangci-lint-v2": "/usr/local/profile/go/bin/golangci-lint",
-    "gopls": "/usr/local/profile/go/bin/gopls",
-    "gotests": "/usr/local/profile/go/bin/gotests",
-    "impl": "/usr/local/profile/go/bin/impl",
-    "revive": "/usr/local/profile/go/bin/revive",
-    "staticcheck": "/usr/local/profile/go/bin/staticcheck"
+    "gofumpt": "/opt/toolpack/usr/local/profile/go/bin/gofumpt",
+    "goimports": "/opt/toolpack/usr/local/profile/go/bin/goimports",
+    "golangci-lint": "/opt/toolpack/usr/local/profile/go/bin/golangci-lint",
+    "golangci-lint-v2": "/opt/toolpack/usr/local/profile/go/bin/golangci-lint",
+    "gopls": "/opt/toolpack/usr/local/profile/go/bin/gopls",
+    "gotests": "/opt/toolpack/usr/local/profile/go/bin/gotests",
+    "impl": "/opt/toolpack/usr/local/profile/go/bin/impl",
+    "revive": "/opt/toolpack/usr/local/profile/go/bin/revive",
+    "staticcheck": "/opt/toolpack/usr/local/profile/go/bin/staticcheck"
   },
   "java.configuration.runtimes": [
     {

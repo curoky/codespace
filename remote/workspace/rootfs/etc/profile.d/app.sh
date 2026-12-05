@@ -70,15 +70,15 @@ add_path_linux /opt/toolpack/usr/local/bin
 # go
 add_path "$HOME/go/bin"
 add_path "$HOME/.local/opt/go/go1.27/bin"
-add_path_linux /usr/local/profile/go/bin
+add_path_linux /opt/toolpack/usr/local/profile/go/bin
 add_path_darwin "$HOME/.local/profile/go/bin"
 
 # llvm
 add_path_linux "$HOME/.local/opt/llvm/llvm23/bin"
-add_path_linux /usr/local/profile/clang-tools/bin
+add_path_linux /opt/toolpack/usr/local/profile/clang-tools/bin
 
 # protobuf
-add_path_linux /usr/local/profile/protobuf/bin
+add_path_linux /opt/toolpack/usr/local/profile/protobuf/bin
 
 # java
 export JAVA_HOME="$HOME/.local/opt/java/openjdk27"
@@ -107,7 +107,7 @@ add_path_linux "$HOME/.local/state/nix/profiles/profile/bin"
 # cuda
 export_linux CUDA_HOME=/usr/local/cuda
 add_path_linux /usr/local/cuda/bin
-add_path_linux /opt/nvidia/nsight-systems-cli/2026.3.1/bin
+add_path_linux /opt/toolpack/opt/nvidia/nsight-systems-cli/2026.3.1/bin
 export_linux LD_LIBRARY_PATH=/usr/local/cuda/lib64
 
 # kerberos
