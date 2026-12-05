@@ -5,10 +5,10 @@ fdmove -c 2 1
 
 s6-setuidgid x
 s6-env HOME=/home/x
-backtick -i -n ATUIN_USERNAME { /home/x/.local/opt/csecret/csecret.sh get atuin_username }
+backtick -i -n ATUIN_USERNAME { /opt/csecret/csecret.sh get atuin_username }
 importas -u ATUIN_USERNAME ATUIN_USERNAME
-backtick -i -n ATUIN_PASSWORD { /home/x/.local/opt/csecret/csecret.sh get atuin_password }
-backtick -i -n ATUIN_ENCRYPTION_KEY { /home/x/.local/opt/csecret/csecret.sh get atuin_encryption_key }
+backtick -i -n ATUIN_PASSWORD { /opt/csecret/csecret.sh get atuin_password }
+backtick -i -n ATUIN_ENCRYPTION_KEY { /opt/csecret/csecret.sh get atuin_encryption_key }
 
 if
 {

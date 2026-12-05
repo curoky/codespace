@@ -31,6 +31,7 @@ type agentStatus struct {
 type workspaceAgent struct {
 	sources                  []repositorySource
 	openPath, home, checkout string
+	csecretPath              string
 	mu                       sync.Mutex
 	current                  agentStatus
 	providerReady            chan struct{}
@@ -40,7 +41,8 @@ type workspaceAgent struct {
 func newAgent(sources []repositorySource, openPath, home, checkout string) *workspaceAgent {
 	return &workspaceAgent{
 		sources: sources, openPath: openPath, home: home, checkout: checkout,
-		current: agentStatus{State: "starting"}, providerReady: make(chan struct{}),
+		csecretPath: "/opt/csecret/csecret.sh",
+		current:     agentStatus{State: "starting"}, providerReady: make(chan struct{}),
 	}
 }
 
@@ -183,8 +185,7 @@ type paseoConnection struct {
 }
 
 func (agent *workspaceAgent) paseoPassword(ctx context.Context) (paseoConnection, error) {
-	output, err := agent.run(ctx, 20*time.Second, filepath.Join(agent.home, ".local/opt/csecret/csecret.sh"),
-		"get", "paseo_password")
+	output, err := agent.run(ctx, 20*time.Second, agent.csecretPath, "get", "paseo_password")
 	if err != nil {
 		// csecret output may contain the password; do not expose the runner error.
 		return paseoConnection{}, fmt.Errorf("cannot read Paseo password; check csecret")

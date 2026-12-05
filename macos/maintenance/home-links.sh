@@ -52,7 +52,6 @@ copy_home_path() {
 }
 
 install -d -m 0700 "$HOME/.ssh" "$HOME/.ssh/codespace" "$HOME/.ssh/codespace/workspaces"
-link_home_path "$workspace_home" .ssh/workspace_login_key_ed25519 .ssh/codespace/workspace_login_key_ed25519
 link_home_path "$workspace_home" .ssh/known_hosts .ssh/codespace/known_hosts
 
 # Native writes mix defaults with credentials or machine state; copies isolate the source.

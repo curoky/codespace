@@ -46,6 +46,9 @@ executable 已安装且用户 LaunchAgent 已启动。executable 缺失或源码
 
 ## 认证与验证
 
+首次连接 Workspace、登录私钥缺失或轮换后，确认 csecret 可解密，再在 Home 装配后运行
+[`workspace-ssh.sh`](../../../macos/maintenance/workspace-ssh.sh)。
+
 安装/升级 Codex 后，若已有 LLMBox 配置或 csecret 输入齐全，以 `codex -p llmbox` 做最小
 推理验证；只在 helper/profile/auth 缺失且输入齐全时运行 `codex-llmbox.sh` 恢复。
 不重写正常配置或隐式首次登录；恢复会覆盖本机凭据，需要保留的刷新结果先按

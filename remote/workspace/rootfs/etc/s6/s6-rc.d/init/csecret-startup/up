@@ -6,4 +6,4 @@ if { bash /etc/s6/s6-rc.d/init/csecret-startup/apply-hosts.sh }
 s6-setuidgid x
 s6-env HOME=/home/x
 cd /home/x
-/home/x/.local/opt/csecret/csecret.sh run startup.sh
+/opt/csecret/csecret.sh run startup.sh

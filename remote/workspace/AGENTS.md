@@ -24,6 +24,8 @@
 - [s6](rootfs/etc/s6/s6-rc.d/) 管理常驻进程，监听默认 loopback。依赖挂载的进程须声明
   readiness 前置条件；Paseo/T3 等待 Workspace filesystem，不依赖私有工具安装。
   两者共享专用 Codex Home，只挂载会话/数据库子目录，不遮蔽镜像配置和技能。
+- sshd 使用共享 Ed25519 主机身份，须有 `codespace_workspace_key` 才能启动；能读取该口令的
+  用户也能解密主机密钥。镜像不包含客户端密文或私钥明文。
 - `codex-llmbox-init` 通过加密启动脚本的 `--llmbox` 入口发布 profile/auth，是 Paseo/T3 的
   就绪前置条件，与私有工具安装独立。root 密码由 csecret 提供，保留发行版的 setuid su 和
   静态 sudo 可用的密码 hash。

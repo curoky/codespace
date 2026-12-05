@@ -74,6 +74,55 @@ write_startup() {
   assert_store_rejected
 }
 
+@test "csecret authenticates standalone files before replacing the 0600 output" {
+  local input="$BATS_TEST_TMPDIR/standalone input" encrypted="$BATS_TEST_TMPDIR/standalone.gpg"
+  local destination="$BATS_TEST_TMPDIR/standalone output" mode
+  printf 'fixture\000bytes\n' >"$input"
+  "$csecret" encrypt-file "$input" "$encrypted"
+  "$csecret" decrypt-file "$encrypted" "$destination"
+  cmp "$input" "$destination"
+  if [[ "$OSTYPE" == darwin* ]]; then
+    mode="$(stat -f %Lp "$destination")"
+  else
+    mode="$(stat -c %a "$destination")"
+  fi
+  [ "$mode" = 600 ]
+
+  truncate_ciphertext "$encrypted"
+  run --separate-stderr "$csecret" decrypt-file "$encrypted" "$destination"
+  [ "$status" -ne 0 ]
+  [ -z "$output" ]
+  cmp "$input" "$destination"
+}
+
+@test "Workspace SSH update installs only its login key and preserves it if decryption fails" {
+  local repo="$BATS_TEST_TMPDIR/checkout" identity=workspace_login_key_ed25519
+  local staged="$BATS_TEST_TMPDIR/fixture-key" target="$HOME/.ssh/codespace/$identity"
+  local source="$repo/remote/workspace/rootfs/home/x/.ssh/$identity" mode
+  mkdir -p "$repo/macos/maintenance" "$repo/tools/csecret" "$(dirname "$source")" "$(dirname "$target")"
+  cp "$BATS_TEST_DIRNAME/../maintenance/workspace-ssh.sh" "$repo/macos/maintenance/"
+  cp "$csecret" "$repo/tools/csecret/csecret.sh"
+  ssh-keygen -q -t ed25519 -N '' -f "$staged"
+  "$csecret" encrypt-file "$staged" "$source.gpg"
+  ln -s "$source" "$target"
+
+  "$repo/macos/maintenance/workspace-ssh.sh"
+  [ ! -L "$target" ]
+  [ ! -e "$source" ]
+  cmp "$staged" "$target"
+  if [[ "$OSTYPE" == darwin* ]]; then
+    mode="$(stat -f %Lp "$target")"
+  else
+    mode="$(stat -c %a "$target")"
+  fi
+  [ "$mode" = 600 ]
+
+  truncate_ciphertext "$source.gpg"
+  run "$repo/macos/maintenance/workspace-ssh.sh"
+  [ "$status" -ne 0 ]
+  cmp "$staged" "$target"
+}
+
 @test "csecret round-trips and runs an authenticated Bash script from ciphertext alone" {
   write_startup
   "$csecret" encrypt startup.sh

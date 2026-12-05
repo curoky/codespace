@@ -1,11 +1,12 @@
 ---
 name: use-secrets
-description: 使用 csecret 读取个人凭据；用户明确要求维护时更新加密的 JSON 或 Workspace 启动脚本。
+description: 使用 csecret 读取个人凭据；用户明确要求维护时更新加密的 JSON、启动脚本或独立密文。
 ---
 
 # Use Secrets
 
-- 日常用 `csecret get KEY`，输出原始 value，不追加换行；不读取维护明文或展示真实凭据。
+- 日常用 `/opt/csecret/csecret.sh get KEY`（Workspace）或 `~/.local/bin/csecret get KEY`
+  （macOS）。输出原始 value，不追加换行；不读取维护明文或展示真实凭据。
   Linux key 来自 `/run/secrets/codespace_workspace_key`；macOS 来自
   `~/.config/codespace/config.yaml` 的 `secrets.codespace_workspace_key`，缺失时停止。
 - 仅用户明确要求维护时，在仓库的 `tools/csecret/`
@@ -16,8 +17,12 @@ description: 使用 csecret 读取个人凭据；用户明确要求维护时更�
   `startup.sh.gpg`。重建后由 `csecret-startup` 在容器和 WSL 启动时以 `x` 在 `/home/x` 执行。
   `--hosts` 模式只输出逐行的 blackhole 域名，由 root helper 校验并向 `/etc/hosts` 追加缺失的映射。
   脚本不依赖交互式 profile，须可重复运行，且不得向 s6 日志输出凭据。
-- macOS 的 Home 装配提供 `~/.local/bin/csecret get KEY`；
-  Linux 密文更新后须重建 image 或同步副本，Codespace token 更新后须重启控制面。
+- Linux 密文更新后须重建 image 或同步副本，Codespace token 更新后须重启控制面。
+- SSH 轮换：在仓库外生成 Ed25519 密钥，用 `tools/csecret/csecret.sh encrypt-file INPUT OUTPUT`
+  更新 Workspace rootfs 中的 `etc/ssh/ssh_host_ed25519_key.gpg` 和
+  `home/x/.ssh/workspace_login_key_ed25519.gpg`。核对 `known_hosts` 的 `codespace` 条目匹配主机公钥，
+  `etc/ssh/authorized_keys/x` 匹配登录公钥，清理临时明文。轮换时协调所有 Workspace 重建与
+  macOS 登录私钥更新；两端未同步时严格校验会拒绝连接。
 - LLMBox 重新 login 后，将 `~/.codex/llmbox.auth.json` 的 `access_token` 和
   `expires_at`（UTC RFC3339）一起回存。Workspace 从 `startup.sh` 的 `--llmbox`
   入口发布 profile/auth；更新 `init_llmbox` 中的值后重新加密 `startup.sh.gpg` 并同步，

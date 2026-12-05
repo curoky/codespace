@@ -4,10 +4,10 @@ export LC_ALL=C
 
 readonly marker='# codespace hosts-blackhole'
 
-# The encrypted script and csecret are user-owned. Bound the data before reading it as root.
+# Run the decrypted startup script as x and bound its output before using it as root.
 # The sentinel preserves trailing newlines for the byte limit.
 hosts=$(/usr/local/bin/s6-setuidgid x /usr/local/bin/s6-env HOME=/home/x \
-  /home/x/.local/opt/csecret/csecret.sh run startup.sh --hosts | head -c 16385 && printf '.')
+  /opt/csecret/csecret.sh run startup.sh --hosts | head -c 16385 && printf '.')
 if ((${#hosts} > 16385)); then
   printf 'error: csecret startup hostname list is too large\n' >&2
   exit 1

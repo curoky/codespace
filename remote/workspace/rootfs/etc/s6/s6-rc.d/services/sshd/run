@@ -3,6 +3,8 @@
 redirfd -w 1 /var/log/s6.sshd.log
 fdmove -c 2 1
 
+if { bash /etc/s6/s6-rc.d/services/sshd/prepare.sh }
+
 s6-notifyoncheck -d -n 0 -w 200 -t 2000 -T 60000
   -c "s6-tcpclient -H -l localhost -t 1 127.0.0.1 22 true"
 exec sshd -D -e
