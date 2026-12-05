@@ -24,8 +24,9 @@
 - [s6](rootfs/etc/s6/s6-rc.d/) 管理常驻进程，监听默认 loopback。依赖挂载的进程须声明
   readiness 前置条件；Paseo/T3 等待 Workspace filesystem，不依赖私有工具安装。
   两者共享专用 Codex Home，只挂载会话/数据库子目录，不遮蔽镜像配置和技能。
-- LLMBox 初始化直接覆盖 profile/auth，失败可能留下部分写入；root 密码由 csecret 提供，
-  保留发行版的 setuid su 和静态 sudo 可用的密码 hash。
+- `codex-llmbox-init` 通过加密启动脚本的 `--llmbox` 入口发布 profile/auth，是 Paseo/T3 的
+  就绪前置条件，与私有工具安装独立。root 密码由 csecret 提供，保留发行版的 setuid su 和
+  静态 sudo 可用的密码 hash。
 - 容器和 WSL 在 `home-init` 后以 `x` 执行 csecret 启动脚本，提供 hosts blackhole 名单并
   安装私有工具（含 Trae CLI）。root 只校验脚本输出的域名并更新 `/etc/hosts`；其他服务不依赖
   该任务就绪。维护入口见

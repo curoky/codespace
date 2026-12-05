@@ -18,7 +18,9 @@ description: 使用 csecret 读取个人凭据；用户明确要求维护时更�
   脚本不依赖交互式 profile，须可重复运行，且不得向 s6 日志输出凭据。
 - macOS 的 Home 装配提供 `~/.local/bin/csecret get KEY`；
   Linux 密文更新后须重建 image 或同步副本，Codespace token 更新后须重启控制面。
-- LLMBox 从 `~/.codex/llmbox.auth.json` 提取 `access_token` 和 `expires_at`（UTC RFC3339），
-  分别写入 `llmbox_access_token` 和 `llmbox_expires_at`，一起更新。
-  不存完整 JSON，不把凭据放进命令参数。
-  `codex-llmbox-init` 每次启动从安装密文组装 auth；重新 login 后须回存并同步，否则重启恢复旧凭据。
+- LLMBox 重新 login 后，将 `~/.codex/llmbox.auth.json` 的 `access_token` 和
+  `expires_at`（UTC RFC3339）一起回存。Workspace 从 `startup.sh` 的 `--llmbox`
+  入口发布 profile/auth；更新 `init_llmbox` 中的值后重新加密 `startup.sh.gpg` 并同步，
+  否则重启会恢复旧凭据。macOS 维护流程仍从 JSON 密文读取 `llmbox_access_token` 和
+  `llmbox_expires_at`，两边都使用新凭据时须分别更新。
+  不存完整 auth JSON，不把凭据放进命令参数。
