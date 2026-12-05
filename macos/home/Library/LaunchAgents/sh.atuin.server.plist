@@ -25,8 +25,9 @@
     <string>8002</string>
     <key>ATUIN_OPEN_REGISTRATION</key>
     <string>false</string>
-    <key>ATUIN_DB_URI</key>
-    <string>postgresql://postgres.PROJECT_REF:[YOUR-PASSWORD]@db-pooler.example.invalid:5432/postgres</string>
+    <!-- Keep db_uri in the local server.toml, outside this checkout. -->
+    <key>ATUIN_CONFIG_DIR</key>
+    <string>/Users/x/.config/atuin</string>
   </dict>
   <key>StandardOutPath</key>
   <string>/tmp/atuin.server.log</string>
