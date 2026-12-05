@@ -259,7 +259,7 @@ COPY --link --chown=5230:5230 --from=stage_t3code /home/x/.local/opt/t3code /hom
 COPY --link --chown=5230:5230 --from=stage_go /home/x/.local/opt/go /home/x/.local/opt/go
 COPY --link --chown=5230:5230 --from=stage_rust /home/x/.local/opt/rust /home/x/.local/opt/rust
 COPY --link --chown=5230:5230 --from=stage_java /home/x/.local/opt/java /home/x/.local/opt/java
-COPY --link --chown=5230:5230 --from=stage_workspace_tools /out/codex-llmbox /home/x/.local/opt/stage_codex_llmbox/bin/codex-llmbox
+COPY --link --chown=5230:5230 --from=stage_workspace_tools /out/codex-llmbox /home/x/.local/opt/codex-llmbox/bin/codex-llmbox
 COPY --link --chown=5230:5230 tools/csecret/ /home/x/.local/opt/csecret/
 
 USER root
