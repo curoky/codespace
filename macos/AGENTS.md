@@ -12,9 +12,8 @@
   只放平台专属配置。优先原生读取；需装配发现入口时由 [home-links.sh](maintenance/home-links.sh) 链接，
   混写凭据或本机状态的文件按声明复制。写入链接可回写 checkout；重新装配会替换声明目标
   （含已存在的目录或本机副本），不清理父目录或自动迁移撤销项。
-- Home 装配提供 SSH client 配置、登录 key 和 csecret；private key 保持 0600，动态 SSH route
-  归 [Control Plane](../control/AGENTS.md)。GUI/LaunchAgent 不继承交互 Shell 的工具环境，
-  plist 不展开 Shell 路径。
+- Home 装配提供 SSH 配置与主机信任，不解密登录私钥；动态 SSH route 归
+  [Control](../control/AGENTS.md)。GUI/LaunchAgent 不继承交互 Shell 环境，plist 不展开路径。
 - 安装、装配、登录和服务启用单独执行，脚本不互调。完整 Homebrew 收敛会清理未声明软件；
   失败保留现场，不做整套回滚。改 CLI binding 时重装对应工具，不以 PATH 切换替代。
   安装器接口读 [node-tool](../tools/node-tool/AGENTS.md) / [java-tool](../tools/java-tool/AGENTS.md)，

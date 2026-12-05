@@ -39,8 +39,21 @@ jobs:
             }
             Write-Host "Default WSL user: $user"
 
-            # Wait for the unmodified WSL boot to start sshd. Probe inside the
-            # distro so a Windows SSH listener cannot satisfy the check.
+            # Exercise csecret and the real sshd job without personal credentials.
+            $prepareSsh = @'
+          set -euo pipefail
+          export PATH=/usr/local/bin:/usr/local/sbin:/usr/local/libexec:/usr/bin:/usr/sbin:/bin:/sbin
+          umask 077
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          ssh-keygen -q -t ed25519 -N '' -f "$work/host"
+          install -d -m 0700 /run/secrets
+          head -c 32 /dev/urandom | base64 > /run/secrets/codespace_workspace_key
+          /opt/csecret/csecret.sh encrypt-file "$work/host" /etc/ssh/ssh_host_ed25519_key.gpg
+          '@
+            wsl.exe --distribution $distro --user root --cd / --exec bash -c $prepareSsh
+
+            # Probe inside the distro so a Windows SSH listener cannot satisfy the check.
             $checkSsh = 'until /usr/local/bin/ssh-keyscan -T 2 -t ed25519 127.0.0.1 2>/dev/null; do sleep 2; done'
             try {
               wsl.exe --distribution $distro --cd / --exec timeout 120 bash -c $checkSsh

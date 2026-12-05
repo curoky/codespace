@@ -12,6 +12,8 @@ setup() {
   printf 'private-token\n' >"$BATS_TEST_TMPDIR/private"
   ln -s "$BATS_TEST_TMPDIR/private" "$HOME/.npmrc"
   printf 'user-skill\n' >"$HOME/.codex/skills/manage-software/keep"
+  mkdir -p "$HOME/.ssh/codespace"
+  printf 'local-identity\n' >"$HOME/.ssh/codespace/workspace_login_key_ed25519"
   cp "$WORKSPACE_HOME/.npmrc" "$BATS_TEST_TMPDIR/source"
 
   local _
@@ -22,7 +24,8 @@ setup() {
     [ "$HOME/.bazelrc" -ef "$WORKSPACE_HOME/.bazelrc" ]
     [ "$HOME/.ssh/config" -ef "$MACOS_DIR/home/.ssh/config" ]
     [ "$HOME/.ssh/codespace/known_hosts" -ef "$WORKSPACE_HOME/.ssh/known_hosts" ]
-    [ "$HOME/.ssh/codespace/workspace_login_key_ed25519" -ef "$WORKSPACE_HOME/.ssh/workspace_login_key_ed25519" ]
+    [ ! -L "$HOME/.ssh/codespace/workspace_login_key_ed25519" ]
+    [ "$(<"$HOME/.ssh/codespace/workspace_login_key_ed25519")" = local-identity ]
     [ "$HOME/.local/bin/csecret" -ef "$MACOS_DIR/../tools/csecret/csecret.sh" ]
     [ -x "$HOME/.local/bin/csecret" ]
     [ ! -L "$HOME/.npmrc" ]

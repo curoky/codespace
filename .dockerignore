@@ -11,9 +11,13 @@
 # macOS cruft
 **/.DS_Store
 
-# Host-only Workspace login credential is never an image build input.
+# Prevent local copies of SSH credentials from entering the image.
 /remote/workspace/rootfs/home/x/.ssh/workspace_login_key_ed25519
 /remote/workspace/rootfs/home/x/.ssh/workspace_login_key_ed25519.pub
+/remote/workspace/rootfs/home/x/.ssh/workspace_login_key_ed25519.gpg
+/remote/workspace/rootfs/home/x/.ssh/authorized_keys
+/remote/workspace/rootfs/etc/ssh/*_key
+/remote/workspace/rootfs/etc/ssh/*_key.pub
 
 # Only the csecret CLI and its encrypted data belong in images.
 /tools/csecret/*

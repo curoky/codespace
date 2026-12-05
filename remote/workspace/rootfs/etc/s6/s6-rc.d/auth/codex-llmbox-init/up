@@ -4,4 +4,4 @@ redirfd -w 1 /var/log/s6.codex-llmbox-init.log
 fdmove -c 2 1
 s6-setuidgid x
 s6-env HOME=/home/x
-/home/x/.local/opt/csecret/csecret.sh run startup.sh --llmbox
+/opt/csecret/csecret.sh run startup.sh --llmbox

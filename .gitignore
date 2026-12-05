@@ -23,3 +23,10 @@ dist/
 # Keep accidental in-repository copies of the private deployment configuration out of Git.
 /config.yaml
 /control/config.yaml
+
+# Workspace SSH credentials are provisioned at runtime, never in the rootfs source.
+/remote/workspace/rootfs/etc/ssh/*_key
+/remote/workspace/rootfs/etc/ssh/*_key.pub
+/remote/workspace/rootfs/home/x/.ssh/authorized_keys
+/remote/workspace/rootfs/home/x/.ssh/workspace_login_key_ed25519
+/remote/workspace/rootfs/home/x/.ssh/workspace_login_key_ed25519.pub

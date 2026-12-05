@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 
-# Personal encrypted JSON store and startup script; Bash 3.2+, GnuPG with OCB, jq; macOS also requires yq.
+# Personal encrypted files and JSON store; Bash 3.2+, GnuPG with OCB, jq; macOS also requires yq.
 
 check_arguments() {
-  local usage='Usage: csecret {get KEY|encrypt [startup.sh]|decrypt [startup.sh]|run startup.sh [ARG ...]}'
+  local usage='Usage: csecret {get KEY|encrypt [startup.sh]|decrypt [startup.sh]|run startup.sh [ARG ...]|encrypt-file INPUT OUTPUT|decrypt-file INPUT OUTPUT}'
   case "${1:-}" in
     -h | --help)
       printf '%s\n' "$usage"
@@ -17,6 +17,9 @@ check_arguments() {
       ;;
     run)
       [[ $# -ge 2 && $2 == startup.sh ]] && return
+      ;;
+    encrypt-file | decrypt-file)
+      [[ $# == 3 ]] && return
       ;;
   esac
   printf '%s\n' "$usage" >&2
@@ -53,10 +56,20 @@ run_gpg() {
 write_atomically() {
   local target="$1" action="$2"
   shift 2
+  if [[ -d "$target" ]]; then
+    printf 'error: csecret output is a directory\n' >&2
+    return 1
+  fi
   temporary="$(mktemp "$target.XXXXXX")"
   "$action" --yes --output "$temporary" "$@"
   mv -- "$temporary" "$target"
   temporary=
+}
+
+encrypt_file() {
+  # A fixed S2K count avoids starting gpg-agent for passphrase calibration.
+  run_gpg --force-ocb --cipher-algo AES256 --s2k-digest-algo SHA512 --s2k-count 65011712 \
+    --symmetric "$@"
 }
 
 decrypt_file() {
@@ -121,12 +134,16 @@ main() (
         printf 'error: cannot read startup.sh or it is not valid Bash\n' >&2
         exit 1
       fi
-      # A fixed S2K count avoids starting gpg-agent for passphrase calibration.
-      write_atomically "$ciphertext" run_gpg --force-ocb --cipher-algo AES256 \
-        --s2k-digest-algo SHA512 --s2k-count 65011712 --symmetric "$plaintext"
+      write_atomically "$ciphertext" encrypt_file -- "$plaintext"
       ;;
     decrypt)
       write_atomically "$plaintext" decrypt_file "$ciphertext"
+      ;;
+    encrypt-file)
+      write_atomically "$3" encrypt_file -- "$2"
+      ;;
+    decrypt-file)
+      write_atomically "$3" decrypt_file -- "$2"
       ;;
     run)
       # GPG may write plaintext before reporting an authentication failure.

@@ -235,6 +235,11 @@ COPY --link --chown=5230:5230 remote/workspace/rootfs/home/x/ /home/x/
 
 COPY --link --from=stage_sb /usr/local /usr/local
 
+# sshd and the unprivileged jobs share this root-owned installation.
+COPY --link tools/csecret/ /opt/csecret/
+RUN chmod 0755 /opt/csecret /opt/csecret/csecret.sh \
+  && chmod 0644 /opt/csecret/secrets.json.gpg /opt/csecret/startup.sh.gpg
+
 # Configure only rootfs and standalone tools; later SDK layers stay lazy on cache hits.
 RUN --mount=type=bind,source=remote/workspace/scripts/configure-system.sh,target=/tmp/configure-system.sh \
   --mount=type=bind,source=remote/runtime/s6/install-s6.sh,target=/tmp/install-s6.sh \
@@ -260,8 +265,6 @@ COPY --link --chown=5230:5230 --from=stage_go /home/x/.local/opt/go /home/x/.loc
 COPY --link --chown=5230:5230 --from=stage_rust /home/x/.local/opt/rust /home/x/.local/opt/rust
 COPY --link --chown=5230:5230 --from=stage_java /home/x/.local/opt/java /home/x/.local/opt/java
 COPY --link --chown=5230:5230 --from=stage_workspace_tools /out/codex-llmbox /home/x/.local/opt/codex-llmbox/bin/codex-llmbox
-COPY --link --chown=5230:5230 \
-  tools/csecret/csecret.sh tools/csecret/secrets.json.gpg tools/csecret/startup.sh.gpg /home/x/.local/opt/csecret/
 
 USER root
 ENTRYPOINT ["/etc/s6/init/bin/init"]

@@ -8,6 +8,6 @@ set -euo pipefail
 # shellcheck source-path=SCRIPTDIR source=../../../../profile.d/app.sh
 source /etc/profile.d/app.sh
 
-PASEO_PASSWORD="$(/home/x/.local/opt/csecret/csecret.sh get paseo_password)"
+PASEO_PASSWORD="$(/opt/csecret/csecret.sh get paseo_password)"
 export PASEO_PASSWORD
 exec /home/x/.local/opt/node/tools/bin/paseo daemon run

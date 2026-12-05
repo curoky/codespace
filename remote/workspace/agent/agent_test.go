@@ -28,7 +28,9 @@ func setupAgent(t *testing.T, sources []repositorySource) *workspaceAgent {
 	executable(t, checkout, "#!/usr/bin/env bash\nexit 0\n")
 	require.NoError(t, os.MkdirAll(filepath.Join(home, ".ssh"), 0700))
 	require.NoError(t, os.WriteFile(filepath.Join(home, ".ssh/git_deploy_key_ed25519.pub"), []byte("ssh-ed25519 PUBLIC\n"), 0600))
-	return newAgent(sources, filepath.Join(home, "open path"), home, checkout)
+	agent := newAgent(sources, filepath.Join(home, "open path"), home, checkout)
+	agent.csecretPath = filepath.Join(home, "csecret.sh")
+	return agent
 }
 
 func TestProviderWaitCancellation(t *testing.T) {
@@ -129,7 +131,7 @@ func TestInstalledCredentialCommands(t *testing.T) {
 	worker := setupAgent(t, nil)
 	executable(t, filepath.Join(worker.home, ".local/opt/t3code/t3"),
 		"#!/usr/bin/env bash\nprintf '%s\\n' '{\"credential\":\"fixture-code\"}'\n")
-	executable(t, filepath.Join(worker.home, ".local/opt/csecret/csecret.sh"),
+	executable(t, worker.csecretPath,
 		"#!/usr/bin/env bash\nprintf '%s\\n' 'fixture-password'\n")
 	pairing, err := worker.pairT3(t.Context())
 	require.NoError(t, err)
@@ -165,7 +167,7 @@ func TestPaseoPasswordRequiresReadyAndKeepsOutputOutOfErrors(t *testing.T) {
 		"printf 'sensitive' >&2; printf 'sensitive'; exit 1",
 		"printf '   \\n'",
 	} {
-		executable(t, filepath.Join(worker.home, ".local/opt/csecret/csecret.sh"), "#!/usr/bin/env bash\n"+script+"\n")
+		executable(t, worker.csecretPath, "#!/usr/bin/env bash\n"+script+"\n")
 		response = httptest.NewRecorder()
 		worker.handler().ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/paseo/connection", nil))
 		require.Equal(t, 500, response.Code)

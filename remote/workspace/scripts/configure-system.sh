@@ -20,5 +20,6 @@ rm -f /usr/local/bin/su /usr/local/sbin/su
 
 install -d -o 5230 -g 5230 -m 0700 /opt/secret
 chmod 0700 /home/x/.ssh
-chmod 0600 /etc/ssh/ssh_host_*_key
+chmod 0755 /etc/ssh/authorized_keys
+chmod 0644 /etc/ssh/authorized_keys/x
 chmod 0440 /etc/sudoers

@@ -19,10 +19,10 @@
   仅在 idle-timeout 未生效时，以导入发行版的 Windows 用户运行
   [setup-keepalive.ps1](setup-keepalive.ps1)。它注册并立即启动仅在该用户登录期间运行的
   Scheduled Task；启动失败可能保留已注册的任务。
+- WSL 不自动注入 csecret key；SSH 需要 `/run/secrets/codespace_workspace_key`，本地 shell 不需要。
 
 ## Validation
 
 手动运行 [Validate WSL](../.github/workflows/validate-wsl.yaml)，从 GHCR 拉取触发时已发布的
-rootfs，在 GitHub-hosted Windows runner 导入 WSL 2，验证默认用户为 `x` 且 s6 启动的
-SSH 可完成握手。该 workflow 不等待发布，需要时可在发布后重跑。
+rootfs，验证 WSL 2 默认用户 `x` 及使用临时密钥的 SSH 握手；该 workflow 不等待发布。
 仍需在实际 Windows 环境关闭全部终端后，验证 distribution 持续运行并接受 SSH 连接。
