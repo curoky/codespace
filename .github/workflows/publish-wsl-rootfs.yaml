@@ -20,7 +20,7 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
@@ -40,7 +40,7 @@ jobs:
           docker pull --platform linux/amd64 "$image"
           windows/export-wsl.sh "$image" codespace-amd64.wsl
 
-      - uses: oras-project/setup-oras@v2.0.4
+      - uses: oras-project/setup-oras@v2
         with:
           version: 1.4.0
 

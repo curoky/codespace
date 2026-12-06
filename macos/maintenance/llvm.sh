@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-version="23.1.2"
-expected_sha256="d7c26fc6177e42842e2d1ffaad31aec057c56a924392b1a23d830abe2c5d53b1"
+# Newer 23.1 releases do not ship this macOS ARM64 archive.
+version="23.1.5"
+expected_sha256="aba592b4a15e8f90c634c5367b51ec8418b8bcd2829865db331a17dc9418dcff"
 destination="$HOME/.local/opt/llvm/llvm${version}"
 marker="$destination/.codespace-version"
 

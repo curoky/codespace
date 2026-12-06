@@ -11,7 +11,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
-      - uses: oras-project/setup-oras@v2.0.4
+      - uses: oras-project/setup-oras@v2
         with:
           version: 1.4.0
 

@@ -40,7 +40,7 @@ setopt HIST_FIND_NO_DUPS HIST_SAVE_NO_DUPS
 typeset -U fpath FPATH
 fpath=(
   "$HOME/workspace/codespace/remote/workspace/rootfs/home/x/.local/share/zsh/site-functions"
-  "$RUSTUP_HOME/toolchains/1.100.0-aarch64-apple-darwin/share/zsh/site-functions"
+  "$RUSTUP_HOME/toolchains/1.100.1-aarch64-apple-darwin/share/zsh/site-functions"
   "$ZSH/custom/plugins/zsh-completions/src"
   "${fpath[@]}"
 )
