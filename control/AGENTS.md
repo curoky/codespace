@@ -9,6 +9,8 @@ HTTP 只监听 loopback；operation、inventory 和转发属于单进程，不�
 ## Key Contracts
 
 - [Config](src/control/config.py) 将声明合并为部署 spec，不修改已加载数据；Host 输入只进入最终 spec。
+  只读取同项目目录的 `config.yaml.gpg`，由 [csecret](../tools/csecret/AGENTS.md)
+  完整认证后在内存解析；同目录的 `config.yaml` 仅供编辑，不入 Git，修改后须重新加密并重启。
   [Resource](src/control/resources.py) 统一派生容器名、标签与 operation/API identity。
 - [Operations](src/control/operations.py) 按资源互斥。后台工作先校验、占位；删除错误传回 HTTP，
   失败记录可查。Web 只投影最新 inventory，不实时查 Host 或把故障显示为空。

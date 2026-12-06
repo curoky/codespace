@@ -3,20 +3,32 @@
 setup() {
   bats_require_minimum_version 1.5.0
   export HOME="$BATS_TEST_TMPDIR/home"
-  mkdir -p "$HOME/.config/codespace" "$BATS_TEST_TMPDIR/gpg"
+  repo="$BATS_TEST_TMPDIR/checkout"
+  csecret_dir="$repo/tools/csecret"
+  mkdir -p "$HOME/.local/bin" "$repo/control" "$csecret_dir" "$BATS_TEST_TMPDIR/gpg"
   chmod 700 "$BATS_TEST_TMPDIR/gpg"
-  printf '%s\n' 'secrets:' '  codespace_workspace_key: fixture-passphrase' >"$HOME/.config/codespace/config.yaml"
 
   # Use the same disposable macOS-style key source on Linux.
   # shellcheck disable=SC2329 # Invoked by the csecret child shell.
   uname() { printf '%s\n' Darwin; }
-  export -f uname
-  csecret="$BATS_TEST_TMPDIR/csecret.sh"
-  plaintext="$BATS_TEST_TMPDIR/secrets.json"
+  # shellcheck disable=SC2329 # Invoked by the csecret child shell.
+  security() {
+    [[ $# == 6 && "$1" == find-generic-password && "$2" == -a && "$3" == "$(id -un)" &&
+    "$4" == -s && "$5" == codespace.config && "$6" == -w ]] || return 1
+    printf '%s\n' fixture-config-passphrase
+  }
+  export -f uname security
+  csecret="$HOME/.local/bin/csecret"
+  config="$repo/control/config.yaml.gpg"
+  config_source="$BATS_TEST_TMPDIR/config.yaml"
+  plaintext="$csecret_dir/secrets.json"
   ciphertext="$plaintext.gpg"
-  startup="$BATS_TEST_TMPDIR/startup.sh"
+  startup="$csecret_dir/startup.sh"
   marker="$HOME/startup-ran"
-  cp "$BATS_TEST_DIRNAME/../../tools/csecret/csecret.sh" "$csecret"
+  cp "$BATS_TEST_DIRNAME/../../tools/csecret/csecret.sh" "$csecret_dir/"
+  ln -s "$csecret_dir/csecret.sh" "$csecret"
+  printf '%s\n' '# fixture' 'secrets:' '  codespace_workspace_key: fixture-passphrase' '' >"$config_source"
+  "$csecret" encrypt-config "$config_source" "$config"
   printf '%s\n' '{"fixture":"fixture-value\n"}' >"$plaintext"
 }
 
@@ -44,6 +56,54 @@ truncate_ciphertext() {
 write_startup() {
   # shellcheck disable=SC2016 # HOME belongs to the fixture script's runtime.
   printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" startup-ok >"$HOME/startup-ran"' >"$startup"
+}
+
+@test "csecret authenticates the entire config before streaming it byte for byte" {
+  "$csecret" decrypt-config "$config" >"$BATS_TEST_TMPDIR/decrypted.yaml"
+  cmp "$config_source" "$BATS_TEST_TMPDIR/decrypted.yaml"
+  [ ! -e "${config%.gpg}" ]
+
+  "$csecret" encrypt
+  truncate_ciphertext "$config"
+  cp "$config_source" "${config%.gpg}"
+  run --separate-stderr "$csecret" decrypt-config "$config"
+  [ "$status" -ne 0 ]
+  [ -z "$output" ]
+  run --separate-stderr "$csecret" get fixture
+  [ "$status" -ne 0 ]
+  [ -z "$output" ]
+}
+
+@test "csecret writes an authenticated config editing copy atomically with mode 0600" {
+  local draft="${config%.gpg}" mode
+  "$csecret" decrypt-config "$config" "$draft"
+  cmp "$config_source" "$draft"
+  if [[ "$OSTYPE" == darwin* ]]; then
+    mode="$(stat -f %Lp "$draft")"
+  else
+    mode="$(stat -c %a "$draft")"
+  fi
+  [ "$mode" = 600 ]
+
+  truncate_ciphertext "$config"
+  run --separate-stderr "$csecret" decrypt-config "$config" "$draft"
+  [ "$status" -ne 0 ]
+  [ -z "$output" ]
+  cmp "$config_source" "$draft"
+}
+
+@test "csecret needs the Keychain key for config and Workspace credentials" {
+  "$csecret" encrypt
+  # shellcheck disable=SC2329 # Invoked by the csecret child shell.
+  security() { return 1; }
+  export -f security
+  run --separate-stderr "$csecret" decrypt-config "$config"
+  [ "$status" -ne 0 ]
+  [ -z "$output" ]
+  [[ "$stderr" == *'macOS Keychain'* ]]
+  run --separate-stderr "$csecret" get fixture
+  [ "$status" -ne 0 ]
+  [ -z "$output" ]
 }
 
 @test "csecret round-trips OCB ciphertext and get preserves the value byte for byte" {
@@ -96,12 +156,11 @@ write_startup() {
 }
 
 @test "Workspace SSH update installs only its login key and preserves it if decryption fails" {
-  local repo="$BATS_TEST_TMPDIR/checkout" identity=workspace_login_key_ed25519
+  local identity=workspace_login_key_ed25519
   local staged="$BATS_TEST_TMPDIR/fixture-key" target="$HOME/.ssh/codespace/$identity"
   local source="$repo/remote/workspace/rootfs/home/x/.ssh/$identity" mode
-  mkdir -p "$repo/macos/maintenance" "$repo/tools/csecret" "$(dirname "$source")" "$(dirname "$target")"
+  mkdir -p "$repo/macos/maintenance" "$(dirname "$source")" "$(dirname "$target")"
   cp "$BATS_TEST_DIRNAME/../maintenance/workspace-ssh.sh" "$repo/macos/maintenance/"
-  cp "$csecret" "$repo/tools/csecret/csecret.sh"
   ssh-keygen -q -t ed25519 -N '' -f "$staged"
   "$csecret" encrypt-file "$staged" "$source.gpg"
   ln -s "$source" "$target"

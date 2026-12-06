@@ -1,4 +1,5 @@
-# Use ~/.config/codespace/config.yaml for the private configuration.
+# From control/: csecret decrypt-config config.yaml.gpg config.yaml
+# After editing config.yaml: csecret encrypt-config config.yaml config.yaml.gpg
 # Use the default Podman bridge network with DNS enabled for container-name resolution.
 hosts:
   cpu1:

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 
-# Personal encrypted files and JSON store; Bash 3.2+, GnuPG with OCB, jq; macOS also requires yq.
+# Personal encrypted files and JSON store; Bash 3.2+, GnuPG with OCB, jq; macOS also uses Keychain and yq.
 
 check_arguments() {
-  local usage='Usage: csecret {get KEY|encrypt [startup.sh]|decrypt [startup.sh]|run startup.sh [ARG ...]|encrypt-file INPUT OUTPUT|decrypt-file INPUT OUTPUT}'
+  local usage='Usage: csecret {get KEY|encrypt [startup.sh]|decrypt [startup.sh]|run startup.sh [ARG ...]|encrypt-file INPUT OUTPUT|decrypt-file INPUT OUTPUT|encrypt-config INPUT OUTPUT|decrypt-config INPUT [OUTPUT]}'
   case "${1:-}" in
     -h | --help)
       printf '%s\n' "$usage"
@@ -18,12 +18,29 @@ check_arguments() {
     run)
       [[ $# -ge 2 && $2 == startup.sh ]] && return
       ;;
-    encrypt-file | decrypt-file)
+    encrypt-file | decrypt-file | encrypt-config)
       [[ $# == 3 ]] && return
+      ;;
+    decrypt-config)
+      [[ $# == 2 || $# == 3 ]] && return
       ;;
   esac
   printf '%s\n' "$usage" >&2
   exit 2
+}
+
+read_config_passphrase() {
+  if [[ "$(uname -s)" != Darwin ]]; then
+    printf 'error: Codespace config encryption requires macOS Keychain\n' >&2
+    return 1
+  fi
+  local key
+  if ! key="$(security find-generic-password -a "$(id -un)" -s codespace.config -w 2>/dev/null)" ||
+    [[ -z "$key" ]]; then
+    printf 'error: cannot read codespace.config from macOS Keychain\n' >&2
+    return 1
+  fi
+  printf '%s' "$key"
 }
 
 read_passphrase() {
@@ -32,11 +49,11 @@ read_passphrase() {
       cat /run/secrets/codespace_workspace_key
       ;;
     Darwin)
-      if ! yq eval-all --yaml-fix-merge-anchor-to-spec -e -r '
+      if ! decrypt_config "$directory/../../control/config.yaml.gpg" | yq eval-all --yaml-fix-merge-anchor-to-spec -e -r '
         [.] | select(length == 1) | .[0].secrets.codespace_workspace_key |
           explode(.) | select(tag == "!!str") | select(trim != "")
-      ' "$HOME/.config/codespace/config.yaml" 2>/dev/null; then
-        printf 'error: cannot read codespace_workspace_key from Codespace config\n' >&2
+      ' - 2>/dev/null; then
+        printf 'error: cannot read codespace_workspace_key from encrypted Codespace config\n' >&2
         return 1
       fi
       ;;
@@ -92,6 +109,14 @@ decrypt_file() {
   fi
 }
 
+decrypt_config() {
+  local passphrase encoded
+  passphrase="$(read_config_passphrase)" || return
+  # Buffer in memory without Bash stripping trailing newlines or NUL bytes.
+  encoded="$(decrypt_file --output - -- "$1" | base64)" || return
+  printf '%s' "$encoded" | base64 --decode
+}
+
 # shellcheck disable=SC2329 # Invoked by the EXIT trap in main.
 cleanup() {
   [[ -z "$temporary" ]] || rm -f -- "$temporary"
@@ -115,10 +140,27 @@ main() (
     plaintext="$directory/$2"
   fi
   local ciphertext="$plaintext.gpg"
-  passphrase="$(read_passphrase)"
   trap 'cleanup' EXIT
   gpg_home="$(mktemp -d)"
 
+  case "$1" in
+    encrypt-config)
+      passphrase="$(read_config_passphrase)"
+      write_atomically "$3" encrypt_file -- "$2"
+      return
+      ;;
+    decrypt-config)
+      if [[ $# == 3 ]]; then
+        passphrase="$(read_config_passphrase)"
+        write_atomically "$3" decrypt_file -- "$2"
+      else
+        decrypt_config "$2"
+      fi
+      return
+      ;;
+  esac
+
+  passphrase="$(read_passphrase)"
   case "$1" in
     get)
       # Do not release a value until GPG has authenticated the complete store.

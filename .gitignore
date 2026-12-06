@@ -20,9 +20,10 @@ node_modules/
 *.wsl
 dist/
 
-# Keep accidental in-repository copies of the private deployment configuration out of Git.
+# Keep the private deployment editing copy and its atomic-write files out of Git.
 /config.yaml
 /control/config.yaml
+/control/config.yaml.??????
 
 # Workspace SSH credentials are provisioned at runtime, never in the rootfs source.
 /remote/workspace/rootfs/etc/ssh/*_key
