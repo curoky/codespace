@@ -26,8 +26,8 @@ RUN /out/bin/bm --prefix /tmp/uv install --no-link uv \
 FROM docker.io/debian:13 AS stage_llvm
 RUN apt-get update -y \
   && apt-get install -y --no-install-recommends libatomic1 libncurses6 patchelf xz-utils
-ADD --checksum=sha256:bd4d1c434ff69ef06d19e7934c04708da677e5f2eb51f5bcf052ab91818f0094 \
-  https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.6/LLVM-23.1.6-Linux-X64.tar.xz \
+ADD --checksum=sha256:18d3b71c62d87d2593e10fb8043b2c7484f3467fd2628c0055ff4629bfe48d78 \
+  https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/LLVM-23.1.7-Linux-X64.tar.xz \
   /tmp/llvm.tar.xz
 
 # Match the CPython ABI required by liblldb, independently of stage_python.
@@ -36,7 +36,7 @@ ADD --checksum=sha256:5fb0ad8fb10728de5e0edc7d70b816263cbeed6760cea9d0bcd9846fd2
   /tmp/lldb-python.tar.gz
 
 # Ship only the native C++ toolchain. LLDB resolves its bundled dependencies from lib/.
-RUN sdk=/opt/toolpack/home/x/.local/opt/llvm/llvm23.1.6 \
+RUN sdk=/opt/toolpack/home/x/.local/opt/llvm/llvm23.1.7 \
   && mkdir -p "$sdk" \
   && tar -xJf /tmp/llvm.tar.xz -C "$sdk" --strip-components=1 --no-same-owner \
     --wildcards --anchored --no-wildcards-match-slash \
@@ -76,9 +76,9 @@ ENV UV_TOOL_DIR=/opt/toolpack/home/x/.local/opt/uv/tools \
 RUN apt-get update -y \
   && apt-get install -y --no-install-recommends ca-certificates \
   && uv python install --no-bin 3.9.25 3.10.22 3.11.18 3.12.16 3.13.18 3.14.10 3.15.2 \
-  && uv tool install tensorboard==2.21.0 \
+  && uv tool install tensorboard==2.22.0 \
     --python /opt/toolpack/home/x/.local/opt/uv/python/cpython-3.12.16-linux-x86_64-gnu/bin/python3.12 \
-    --with tensorboard-plugin-profile==2.24.2 --with "setuptools==81.0.0"
+    --with tensorboard-plugin-profile==2.24.2 --with "setuptools==84.2.1"
 
 # ----------------------------------- Java -----------------------------------
 FROM docker.io/golang:1.27.4 AS stage_java_tool
@@ -108,9 +108,9 @@ ENV HOME=/home/x
 COPY --from=stage_java_tool /out/bin/java-tool /usr/local/bin/java-tool
 ARG PREFER_IPV6=false
 RUN java-tool \
-    install ghidra@12.1.4 \
-    https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.1.4_build/ghidra_12.1.4_PUBLIC_20260921.zip \
-    --checksum sha256:ddac49f903da9d5bac833e5cc79395098b9c33cfd3279be5f31bd00387d2d4db \
+    install ghidra@12.2 \
+    https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.2_build/ghidra_12.2_PUBLIC_20261016.zip \
+    --checksum sha256:2c2cd776db3c1f6a097ba418922378ac3649cadd5e844a6f5f088ae628a7be67 \
     --root /opt/toolpack/home/x/.local/opt/java/tools \
     --extract --type zip --prefer-ipv6="$PREFER_IPV6" \
     --executable ghidra=ghidraRun --executable-dir ghidra-=support
