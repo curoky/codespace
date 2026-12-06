@@ -13,6 +13,17 @@
         "kimi-k2.5"
       ],
       "modelOrder": []
+    },
+    "antigravity": {
+      "hiddenModels": [
+        "claude-sonnet-5-5",
+        "claude-opus-5-5",
+        "gemini-pro-orchestrator-argon",
+        "gemini-pro-orchestrator",
+        "gemini-pro-orchestrator-neon",
+        "gemini-4-hydrogen"
+      ],
+      "modelOrder": []
     }
   },
   "defaultAutoPull": true,
