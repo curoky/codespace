@@ -38,7 +38,7 @@ Host 本地镜像，不查 registry 或另加 Web cache。Inventory 可按实际
   不影响 `tunnel_remote_ports` 的继承。每个映射只能匹配该 Project 在该 Host 上的一个实际
   TCP publication；匹配的是 Host 端口而非容器 `target`。要跨重建保持地址，须在
   `container.ports` 中固定 `published`。映射有歧义或固定端口被占用时报错，不换号。
-  其他转发仍从 `40000-40099` 随机分配，跳过所有已配置的固定端口。
+  其他转发仍从 `40000-40999` 随机分配，跳过所有已配置的固定端口。
 - 同一进程内，同一 container ID、远端 endpoint 和 SSH options 重连保留本地端口；
   重连失败不释放 reservation。Host 各自持有会话和转发表；端口锁不跨 SSH I/O，只有新会话
   认证因 GSSAPI 跳板而串行。

@@ -420,7 +420,7 @@ def test_tcp_forward_reuses_serializes_and_rebuilds_connections(
         with ThreadPoolExecutor(max_workers=4) as executor:
             ports = list(executor.map(lambda _: connect(), range(4)))
         assert len(set(ports)) == 1
-        assert 40000 <= ports[0] <= 40099
+        assert 40000 <= ports[0] <= 40999
         assert len(processes) == 2
         command = commands[1]
         assert command[-1] == "workspace"
@@ -857,7 +857,7 @@ def test_published_listener_only_retries_verified_bind_collisions(
             assert (
                 40000
                 <= transport.forward_published_port("home", publication, connection_id="c")
-                <= 40099
+                <= 40999
             )
             assert attempts == 2
         else:
@@ -908,7 +908,7 @@ def test_tcp_forwards_isolate_ports_workspaces_and_hosts(
     assert all(process.terminated for process in processes)
 
 
-@pytest.mark.parametrize("available", [{40000, 40099}, {40099}, set()])
+@pytest.mark.parametrize("available", [{40000, 40999}, {40999}, set()])
 def test_tcp_port_pool_skips_occupied_ports_and_reports_exhaustion(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, available: set[int]
 ) -> None:
@@ -945,11 +945,11 @@ def test_tcp_port_pool_skips_occupied_ports_and_reports_exhaustion(
                 == expected
             )
         with pytest.raises(
-            TransportError, match="No available local SSH tunnel port in 40000-40099"
+            TransportError, match="No available local SSH tunnel port in 40000-40999"
         ):
             transport.forward_tcp("other", "other", port=8006, connection_id="extra")
         assert len(processes) == (2 if available else 1)
-        assert set(attempts) == set(range(40000, 40100))
+        assert set(attempts) == set(range(40000, 41000))
         assert not any(process.terminated for process in processes)
     finally:
         transport.close()

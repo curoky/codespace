@@ -22,7 +22,7 @@ from control.host.spec import PublishedPort
 _PODMAN_SOCKET = "/run/podman/podman.sock"
 _DEFAULT_RUNTIME_PARENT = Path("/tmp")  # noqa: S108 - short parent; mkdtemp creates mode 0700
 _CLIENT_TIMEOUT = 60.0
-_PORTS = range(40000, 40100)
+_PORTS = range(40000, 41000)
 
 type _Endpoint = tuple[str, str, int]
 type _Workspace = tuple[str, str, tuple[str, ...]]
