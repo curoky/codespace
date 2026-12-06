@@ -11,4 +11,4 @@
 - 包或公开命令冲突即失败，不支持覆盖或并发写入；准备失败保留旧安装，发布后 launcher 失败可能留下不完整安装。
 
 运行 `go -C tools test -race ./java-tool`；binding 和搬迁用原生 Coursier 与真实 payload 验证，
-覆盖受影响的 macOS、Workspace 或 [Toolpack](../../remote/workspace/toolpack/AGENTS.md) 入口。
+覆盖受影响的 macOS、Workspace 或 [Toolpack](../../remote/workspace/AGENTS.md#toolpack) 入口。

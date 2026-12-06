@@ -1,53 +1,52 @@
-# Workspace Platform
+# Workspace
 
 ## Scope
 
-交互式开发[主镜像](Dockerfile)，不依赖可选 [Toolpack](toolpack/AGENTS.md) 即可运行。
-实例编排归 [Control Plane](../../control/AGENTS.md)，容器协议读 [Agent](agent/AGENTS.md)。
-[Home rootfs](rootfs/home/x/) 是共享配置基线，不是运行态备份；修改默认值联动
-[macOS 分发](../../macos/AGENTS.md)。Shell 默认环境读 [app.sh](rootfs/etc/profile.d/app.sh)。
+维护交互式开发镜像、共享 Home 基线及容器和 WSL 启动。实例部署归
+[Control Plane](../../control/AGENTS.md)，仓库初始化与容器接口归 [Workspace Agent](agent/AGENTS.md)。
 
-## Image & Runtime
+## Key Contracts
 
-- 基础工具、rules/skills 和 s6 graph 在构建期装配。Toolpack 链接可悬空。
-  系统配置和 graph 在大型 SDK 的独立 `COPY --link` 层之前完成，避免热构建重新解包。
-- Go SDK、Go 辅助工具、版本化 `clang-format` 和 Protobuf 不依赖 Toolpack；LLVM C++ SDK
-  仍由 Toolpack 提供。
-- 浏览器由项目管理，不进基础镜像。Playwright 项目用锁定版本执行
-  `pnpm exec playwright install --only-shell chromium`，保持默认 headless Chromium
-  （不设 `channel`）；Linux 运行库由项目的测试环境提供。镜像的 `xvfb-run` 用于
-  其他需要 X11 的测试，默认 headless 测试不用它。
-- 系统 rootfs 和 root 服务命令保持 root-owned。持久挂载只初始化根目录，不递归改属主或清数据；
-  `home-init` 的递归调整限于 IDE 目录。开发用户只能观察 supervision，不得访问 control/event。
-- Rootless Podman 不与 Host rootful Podman 共用 storage；
-  保留 subordinate IDs、setuid helper 和 pids 设置。
-- [s6](rootfs/etc/s6/s6-rc.d/) 管理常驻进程，监听默认 loopback。依赖挂载的进程须声明
-  readiness 前置条件；Paseo/T3 等待 Workspace filesystem，不依赖私有工具安装。
-  两者共享专用 Codex Home，只挂载会话/数据库子目录，不遮蔽镜像配置和技能。
-- sshd 使用共享 Ed25519 主机身份，须有 `codespace_workspace_key` 才能启动；能读取该口令的
-  用户也能解密主机密钥。镜像不包含客户端密文或私钥明文。
-- `codex-llmbox-init` 通过加密启动脚本的 `--llmbox` 入口发布 profile/auth，是 Paseo/T3 的
-  就绪前置条件，与私有工具安装独立。root 密码由 csecret 提供，保留发行版的 setuid su 和
-  静态 sudo 可用的密码 hash。
-- 容器和 WSL 在 `home-init` 后以 `x` 执行 csecret 启动脚本，提供 hosts blackhole 名单并
-  安装私有工具（含 Trae CLI）。root 只校验脚本输出的域名并更新 `/etc/hosts`；其他服务不依赖
-  该任务就绪。维护入口见
-  [use-secrets](rootfs/home/x/.codex/skills/use-secrets/SKILL.md)。
-- [pull-sources](rootfs/opt/codespace/bin/pull-sources) 只 fast-forward 干净 checkout，
-  不执行 hooks 或覆盖用户文件。仅 fetch 限时，不中断本地写入。
+- **配置与数据**：[Home rootfs](rootfs/home/x/) 是配置基线，不是运行态备份；改共享默认值核对
+  [macOS 分发](../../macos/AGENTS.md)。持久挂载不清数据，`home-init` 只递归调整 IDE 目录属主。
+  Paseo/T3 共用专用 Codex Home，只挂载会话与数据库子目录，不遮蔽镜像中的配置和技能。
+- **权限**：系统 rootfs 和 root 服务命令保持 root-owned；容器内 `x` 可观察 s6 状态，不得访问
+  control/event。Rootless Podman 不与 Host Podman 共用 storage，保留 subordinate IDs、setuid helper
+  和 pids 设置。
+- **凭据**：sshd 缺 `codespace_workspace_key` 不启动；持有该 key 即可解密共享主机密钥。
+  镜像不分发客户端密文或私钥明文。启用 root 密码时由 csecret 注入，保留发行版的 setuid `su`
+  和静态 `sudo` 可用的密码 hash。凭据和轮换流程见 [use-secrets](rootfs/home/x/.codex/skills/use-secrets/SKILL.md)。
 
-## WSL Runtime
+## Main Flows
 
-同一镜像在容器中以 s6 为 PID 1 启动 `default` bundle；WSL 由 Microsoft `/init`
-按 [wsl.conf](rootfs/etc/wsl.conf) 调用 boot helper，从同一份编译好的 graph 启动
-[wsl bundle](rootfs/etc/s6/s6-rc.d/bundles/wsl/)。WSL 不经过控制面编排；核对 bundle
-成员时须同时检查传递依赖，以及它们需要的 secret、mount 和 environment。
-导出及导入流程见 [Windows](../../windows/AGENTS.md)。
+- **启动**：容器由 s6 PID 1 启动 `default`；WSL 保留 Microsoft `/init`，由
+  [boot helper](rootfs/opt/wsl/boot.sh) 从同一份构建期 graph 启动 `wsl`，不经控制面注入配置。
+  改 bundle 时同时核对传递依赖及所需的 secret、挂载和环境输入。
+- **服务就绪**：挂载就绪依赖写入 [s6 graph](rootfs/etc/s6/s6-rc.d/)。Paseo/T3 等待工作区挂载和
+  LLMBox profile/auth，不等待私有工具安装。私有启动脚本以 `x` 执行；root helper 校验域名后才更新 `/etc/hosts`。
+- **仓库更新**：[pull-sources](rootfs/opt/codespace/bin/pull-sources) 只 fast-forward 干净的 checkout，
+  不执行 hooks 或覆盖用户文件；只给 fetch 设超时。
+
+## Architecture
+
+[Dockerfile](Dockerfile) 装配主镜像及启动 graph；Shell 环境从 [app.sh](rootfs/etc/profile.d/app.sh)
+定位。发布矩阵由 [Bake](docker-bake.hcl) 定义。
+
+### Toolpack
+
+[Toolpack](toolpack/Dockerfile) 独立构建，按需只读挂载到 `/opt/toolpack`，不运行服务。
+主镜像必须能在无此挂载时启动。构建时直接按最终路径安装，不搬迁 virtualenv、不改绑 runtime，
+也不带入构建工具。Binman launcher 和 store 一起分发，Java CLI 复用主镜像 JDK。
+LLVM 不带完整 SDK 或 sysroot；LLDB 自带 CPython，升级 LLVM 时核对 ABI。
 
 ## Validation
 
-[build.sh](build.sh) 构建最终 `workspace`，验证无 Toolpack 启动。改共享 s6 联动
-[runtime consumers](../runtime/s6/AGENTS.md)；服务行为变化验证认证、readiness、停止和状态，
-AI 入口检查实际模型权限，T3 加查 policy/PTY。发布变动核对 [Bake](docker-bake.hcl) 的
-`--print` 与 [主镜像 workflow](../../.github/workflows/publish-workspace-container-images.yaml)。
-WSL 导入、启动与 SSH 必须在 [Windows](../../windows/AGENTS.md) 验证。
+- **主镜像与服务**：用 [build.sh](build.sh) 构建，验证无 Toolpack 启动。改服务行为时检查实际启停、
+  认证、readiness 和状态；AI 入口加查模型权限，T3 加查 policy/PTY。改[共享 s6](../runtime/s6/) 时，
+  也构建受影响的 [Service 镜像](../../.github/workflows/publish-service-container-images.yaml)，验证 graph 和启停。
+- **Toolpack**：用 `build.sh --toolpack` 构建，检查实际挂载、权限及 runtime 绑定。LLVM 用兼容的
+  sysroot 和 linker 实际编译；仅 IPv6 的构建环境可传 `--build-arg PREFER_IPV6=true` 给 Coursier。
+- **WSL**：在 [Windows](../../windows/AGENTS.md) 验证导入、启动与 SSH。
+- **发布**：核对 Bake `--print` 和受影响的
+  [主镜像](../../.github/workflows/publish-workspace-container-images.yaml) 或
+  [Toolpack](../../.github/workflows/publish-workspace-toolpack-image.yaml) workflow。

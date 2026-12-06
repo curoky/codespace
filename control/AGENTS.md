@@ -18,7 +18,8 @@ HTTP 只监听 loopback；operation、inventory 和转发属于单进程，不�
   应用地址取实际 publication 和转发。容器间按名称访问需共享开启 DNS 的 Podman 网络，
   可用默认 bridge 或预建命名网络；控制面不代建网络，也不把 DNS 可用视作隔离或服务 ready。
 - 控制面负责 placement、挂载和凭据，镜像负责进程与内部依赖。Host rootful Podman socket
-  只授予 [Image Maintenance](../remote/support/image-maintenance/AGENTS.md)，不作为通用挂载。
+  只授予 [Image Maintenance](../remote/support/image-maintenance/rootfs/etc/supercronic/crontab)，
+  不作为通用挂载。
 
 ## Lifecycle & Side Effects
 
