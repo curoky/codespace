@@ -130,12 +130,58 @@ def test_service_tunnel_remote_ports_preserve_explicit_publications(config: Conf
     ]
 
 
-def test_load_config_rejects_non_mapping(tmp_path: Path) -> None:
-    path = tmp_path / "config.yaml"
-    path.write_text("- invalid\n", encoding="utf-8")
+def test_load_config_uses_project_yaml_independently_of_home_and_cwd(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    control_dir = Path(__file__).resolve().parents[1]
+    content = (control_dir / "config.example.yaml").read_bytes()
+    expected = load_config(control_dir / "config.example.yaml")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
 
-    with pytest.raises(ValueError, match="must be a mapping"):
+    def read_bytes(path: Path) -> bytes:
+        assert path == control_dir / "config.yaml"
+        return content
+
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+
+    assert load_config() == expected
+
+
+def test_load_config_requires_plaintext_even_when_ciphertext_and_home_config_exist(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    control_dir = tmp_path / "control"
+    control_dir.mkdir()
+    (control_dir / "config.yaml.gpg").write_bytes(b"ciphertext")
+    home_config = tmp_path / ".config/codespace/config.yaml"
+    home_config.parent.mkdir(parents=True)
+    example = Path(__file__).resolve().parents[1] / "config.example.yaml"
+    home_config.write_bytes(example.read_bytes())
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    with pytest.raises(FileNotFoundError):
+        load_config(control_dir / "config.yaml")
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"- invalid\n",
+        b"private-data: [\n",
+        (
+            b"hosts: {}\nproject_defaults:\n  container:\n    image: 123\n"
+            b"secrets:\n  key: private-data\n"
+        ),
+    ],
+)
+def test_load_config_hides_invalid_yaml_and_schema_content(tmp_path: Path, content: bytes) -> None:
+    path = tmp_path / "config.yaml"
+    path.write_bytes(content)
+
+    with pytest.raises(ValueError, match="invalid Codespace config") as exc:
         load_config(path)
+    assert "private-data" not in str(exc.value)
 
 
 @pytest.mark.parametrize(

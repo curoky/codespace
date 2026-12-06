@@ -37,7 +37,7 @@ from control.workspaces import (
     workspace_path,
 )
 
-CONFIG_PATH = Path.home() / ".config/codespace/config.yaml"
+CONFIG_PATH = Path(__file__).resolve().parents[2] / "config.yaml"
 
 type TcpPort = Annotated[StrictInt, Field(ge=1, le=65535)]
 type RemoteTunnelPorts = list[TcpPort]
@@ -272,9 +272,11 @@ class Config(FrozenModel):
 
 
 def load_config(path: Path = CONFIG_PATH) -> Config:
-    """Read and validate the one canonical YAML configuration file."""
-    with path.open("rb") as config_file:
-        raw = yaml.safe_load(config_file)
-    if not isinstance(raw, dict):
-        raise ValueError(f"config {path.resolve()} must be a mapping")
-    return Config.model_validate(raw)
+    """Read and validate the YAML configuration beside the control project."""
+    try:
+        raw = yaml.safe_load(path.read_bytes())
+        if not isinstance(raw, dict):
+            raise ValueError("config must be a mapping")
+        return Config.model_validate(raw)
+    except ValueError, yaml.YAMLError:
+        raise ValueError(f"invalid Codespace config {path}; check YAML and schema") from None
