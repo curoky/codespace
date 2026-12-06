@@ -46,12 +46,11 @@ Workspace 的 Home 配置是开发基线，随镜像发布，macOS 从本机 che
 | macOS | [Screen Task](macos/apps/screen-task/AGENTS.md) | 在亮屏或解锁时执行配置的任务。 |
 | Windows | [开发环境](windows/AGENTS.md) | 管理 WSL rootfs 导出、本机导入和 keep-alive。 |
 | Control | [Control Plane](control/AGENTS.md) | 管理远端实例与访问入口；Web 编排独立的生命周期、库存与访问模块，底层共用 Host 适配器。 |
-| Remote / Workspace | [Workspace](remote/workspace/AGENTS.md) | 主力开发镜像、工具链和共享 Home 基线。 |
+| Remote / Workspace | [Workspace](remote/workspace/AGENTS.md) | 主力开发镜像、共享 Home 基线、工具链和按需挂载的 [Toolpack](remote/workspace/AGENTS.md#toolpack)。 |
 | Remote / Workspace | [Workspace Agent](remote/workspace/agent/AGENTS.md) | 容器内的仓库初始化、Git 状态和应用连接凭据接口。 |
-| Remote / Workspace | [Toolpack](remote/workspace/toolpack/AGENTS.md) | 独立构建、按需挂载的只读开发工具。 |
-| Remote / Runtime | [s6](remote/runtime/s6/AGENTS.md) | 为 Workspace 和 Service 提供共享的容器启动与进程监督。 |
+| Remote / Runtime | [s6](remote/runtime/s6/) | 为 Workspace 和 Service 提供共享的容器启动与进程监督。 |
 | Remote / Support | [Credential Share](remote/support/credential-share/) | 通过 WebDAV 向 Workspace 提供共享凭据目录。 |
-| Remote / Support | [Image Maintenance](remote/support/image-maintenance/AGENTS.md) | 预拉取镜像并清理 Host Podman 中的悬空镜像。 |
+| Remote / Support | [Image Maintenance](remote/support/image-maintenance/) | 预拉取镜像并清理 Host Podman 中的悬空镜像。 |
 | Remote / Applications | [Chatbox](remote/applications/chatbox/) | 构建并托管 Chatbox 的 Web 界面。 |
 | Remote / Applications | [SGLang Service](remote/applications/sglang/) | 可由控制面部署的 SGLang 推理服务。 |
 | Remote / Applications | [vLLM Service](remote/applications/vllm/) | 可由控制面部署的 vLLM 推理服务。 |
