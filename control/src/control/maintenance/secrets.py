@@ -12,7 +12,9 @@ from rich.console import Console
 from rich.table import Column, Table
 
 from control.config import CONFIG_PATH, load_config
+from control.credentials import load_workspace_key
 from control.host.transport import PodmanTransport
+from control.workspaces import WORKSPACE_KEY_SECRET
 
 _CLIENT_TIMEOUT = 30 * 60.0
 
@@ -38,11 +40,20 @@ def sync(
     """Inspect and optionally create or replace configured secrets."""
     target = console or Console()
     config = load_config(config_path)
-    if not config.secrets:
-        target.print("No secrets declared in config; nothing to sync.")
+    values = {name: value.encode() for name, value in config.secrets.items()}
+    if any(
+        secret.source == WORKSPACE_KEY_SECRET
+        for project_id, project in config.projects.items()
+        for host in project.hosts
+        for secret in config.resolved_project_container(project_id, host).secrets
+    ):
+        values[WORKSPACE_KEY_SECRET] = load_workspace_key().encode()
+    if not values:
+        target.print("No secrets to sync.")
         return
 
     hosts = sorted(config.hosts)
+    names = sorted(values)
     with (
         closing(PodmanTransport(hosts, client_timeout=_CLIENT_TIMEOUT)) as transport,
         ThreadPoolExecutor() as executor,
@@ -51,7 +62,7 @@ def sync(
         def scan_host(host: str) -> list[tuple[str, str, Action]]:
             client = transport.client(host)
             scanned: list[tuple[str, str, Action]] = []
-            for name in sorted(config.secrets):
+            for name in names:
                 action: Action = "replace" if client.secrets.exists(name) else "create"
                 scanned.append((host, name, action))
             return scanned
@@ -74,7 +85,7 @@ def sync(
                     client = transport.client(host)
                     if action == "replace":
                         client.secrets.remove(name)
-                    client.secrets.create(name, config.secrets[name].encode())
+                    client.secrets.create(name, values[name])
 
             list(executor.map(apply_host, plans))
 

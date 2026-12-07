@@ -1,26 +1,40 @@
-"""Load provider credentials from the checkout's plaintext JSON store."""
+"""Load credentials from the checkout's plaintext JSON store."""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
-from control.workspaces import GitProvider
+from control.workspaces import WORKSPACE_KEY_SECRET, GitProvider
 
 SECRETS_PATH = Path(__file__).resolve().parents[3] / "tools/csecret/secrets.json"
 
 
-def load_tokens() -> dict[GitProvider, str]:
-    """Read the canonical provider keys once without exposing secret content."""
+def _load_store() -> dict[str, object]:
     try:
         store = json.loads(SECRETS_PATH.read_text(encoding="utf-8"))
         if not isinstance(store, dict):
             raise ValueError("secrets must be an object")
+        return store
     except OSError, UnicodeError, ValueError:
         raise RuntimeError(
             f"cannot load Codespace secrets {SECRETS_PATH}; check JSON file"
         ) from None
 
+
+def load_workspace_key() -> str:
+    """Read the key used to provision the Workspace Podman secret."""
+    key = _load_store().get(WORKSPACE_KEY_SECRET)
+    if not isinstance(key, str) or not key.strip() or "\0" in key:
+        raise RuntimeError(
+            f"cannot load Workspace key from secrets.json key {WORKSPACE_KEY_SECRET!r}"
+        )
+    return key
+
+
+def load_tokens() -> dict[GitProvider, str]:
+    """Read the canonical provider keys once without exposing secret content."""
+    store = _load_store()
     providers: tuple[GitProvider, ...] = ("github", "gitlab")
     tokens: dict[GitProvider, str] = {}
     for provider in providers:

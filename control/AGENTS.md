@@ -34,7 +34,9 @@ HTTP 只监听 loopback；operation、inventory 和转发属于单进程，不�
   普通 remove 保留数据，只有显式 purge 才删除数据。
 - [Maintenance](src/control/maintenance/) 默认 dry-run，先发现全部目标并输出计划，显式 apply 才执行；
   discovery 可能初始化 data root。Prune 只动可证实受管且不再 active 的对象。
-  Toolpack sync 按实际 pull digest 更新 payload 与 marker；secret sync 替换同名 Host secret 时先删再建。
+  Toolpack sync 按实际 pull digest 更新 payload 与 marker。`task secrets:sync` 在有 Workspace
+  声明挂载 `codespace_workspace_key` 时，从本次 checkout 的 `tools/csecret/secrets.json` 读取该值；
+  其他待同步的 Host secret 仍在部署配置中声明。替换同名 Host secret 时先删再建。
   跨 Host 操作不构成事务。
 
 ## Architecture

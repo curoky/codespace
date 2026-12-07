@@ -25,8 +25,9 @@ description: 使用 csecret 读取个人凭据；用户明确要求维护时更�
   `hosts-init` 将原 `/etc/hosts` 备份为 `/etc/hosts.bk`，再追加 `hosts.txt` 的内容，不去重。
   `hosts.txt` 可以只包含要追加的映射。`extra-init` 不等待 hosts 更新，以 `x` 执行自己的脚本。
   启动脚本加密前用 `bash -n` 校验，不依赖交互式 profile，须可重复运行，且不得向 s6 日志输出凭据。
-- Linux 密文更新后须重建 image 或同步副本。控制面读取本地 `tools/csecret/secrets.json`，
-  更新 provider token 后须重启。首次准备控制面配置时，按 checkout 中
+- Linux 密文更新后须重建 image 或同步副本。控制面读取本地 `tools/csecret/secrets.json`：
+  更新 provider token 后须重启；向 Host 分发 Workspace key 使用 `task secrets:sync`，
+  默认仅预览，应用须加 `-- --apply`。首次准备控制面配置时，按 checkout 中
   `control/config.example.yaml` 的命令用 macOS Keychain 解密
   `control/config.yaml.gpg`，不入 Git。
 - SSH 轮换：在仓库外生成 Ed25519 密钥，用 `encrypt-file FILE` 加密后只将密文写入
