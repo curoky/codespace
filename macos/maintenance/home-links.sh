@@ -82,6 +82,11 @@ link_home_path "$workspace_home" ".config/ruff/ruff.toml"
 link_home_path "$workspace_home" ".config/mypy/config"
 # Keep Atuin's native discovery consistent across Shell, launchd and explicit login.
 link_home_path "$workspace_home" ".atuin/config.toml"
+# Atuin creates its key at the configured key_path, but not the parent directory.
+(
+  umask 077
+  mkdir -p "$HOME/.config/atuin"
+)
 link_home_path "$workspace_home" ".config/bat/config"
 link_home_path "$workspace_home" ".config/nixpkgs/config.nix"
 link_home_path "$macos_home" ".config/nix/nix.conf"
