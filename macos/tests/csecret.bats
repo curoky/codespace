@@ -12,8 +12,8 @@ setup() {
 
   # shellcheck disable=SC2329 # Invoked by the csecret child shell.
   security() {
-    [[ $# == 6 && "$1" == find-generic-password && "$2" == -a && "$3" == "$(id -un)" &&
-    "$4" == -s && "$5" == codespace.config && "$6" == -w ]] || return 1
+    [[ $# == 6 && "$1" == find-generic-password && "$2" == -a ]] || return 1
+    [[ "$3" == "$(id -un)" && "$4" == -s && "$5" == codespace.config && "$6" == -w ]] || return 1
     printf '%s\n' fixture-config-passphrase
   }
   export -f security

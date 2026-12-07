@@ -44,6 +44,21 @@ setup() {
   done
 }
 
+@test "home links prepare Atuin's key directory without writing or replacing the key" {
+  local key_dir="$HOME/.config/atuin"
+
+  run "$MACOS_DIR/maintenance/home-links.sh"
+  [ "$status" -eq 0 ]
+  [ "$HOME/.atuin/config.toml" -ef "$WORKSPACE_HOME/.atuin/config.toml" ]
+  [ -d "$key_dir" ]
+  [ ! -e "$key_dir/key" ]
+  printf 'local-key\n' >"$key_dir/key"
+
+  run "$MACOS_DIR/maintenance/home-links.sh"
+  [ "$status" -eq 0 ]
+  [ "$(<"$key_dir/key")" = local-key ]
+}
+
 @test "Atuin login reads credentials from the fixed checkout without a Home launcher" {
   local cli="$HOME/workspace/codespace/tools/csecret/csecret.sh"
   mkdir -p "$(dirname "$cli")"
