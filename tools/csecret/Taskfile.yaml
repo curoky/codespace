@@ -1,0 +1,8 @@
+version: '3'
+
+tasks:
+  decrypt:
+    desc: 将 secrets.json.gpg 解密到同目录的 secrets.json
+    silent: true
+    cmds:
+      - ./csecret.sh decrypt-file secrets.json.gpg

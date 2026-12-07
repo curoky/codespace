@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-csecret="$HOME/.local/bin/csecret"
+csecret="$HOME/workspace/codespace/tools/csecret/csecret.sh"
 username="$("$csecret" get atuin_username)"
 password="$("$csecret" get atuin_password)"
 key="$("$csecret" get atuin_encryption_key)"

@@ -20,6 +20,8 @@ Workspace 的 Home 配置是开发基线，随镜像发布，macOS 从本机 che
 - **跨平台布局**：Linux Workspace 与 macOS 尽可能对齐软件安装方式、相对于 Home 的
   安装与配置路径，以及 `PATH` 等环境变量所指向的目录。自管工具使用 `$HOME/.local/opt`，
   系统软件保留平台原生包管理方式。
+- **macOS 仓库路径**：Codespace checkout 固定在 `~/workspace/codespace`。macOS 调用方用明确的相对
+  或绝对路径执行 [csecret.sh](tools/csecret/csecret.sh)，不依赖 `PATH` 或 Home 软链接。
 - **配置优先**：工具的持久默认值优先写入原生配置文件，不用环境变量重复声明。
   无等价配置入口、必要的进程输入及平台例外按
   [maintain-tool-config](.agents/skills/maintain-tool-config/SKILL.md) 处理。

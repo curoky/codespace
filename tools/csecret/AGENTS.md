@@ -2,23 +2,26 @@
 
 ## Scope
 
-[离线 secret CLI](csecret.sh) 维护 JSON、Workspace 启动脚本和独立密文。
+[离线 secret CLI](csecret.sh) 只读查询加密 JSON，也可加解密独立文件。
 维护流程见 [use-secrets](../../remote/workspace/rootfs/home/x/.codex/skills/use-secrets/SKILL.md)。
 
 ## Key Contracts
 
-- csecret 条目使用小写 snake_case，前缀按所属项目或工具命名；不改变 Podman 注入的 secret 名称。
+- KV 运行时只有 `get KEY`。条目为字符串，使用小写 snake_case 和项目或工具前缀。
+- 优先读进程环境变量 `CODESPACE_WORKSPACE_KEY`；Workspace 安装版
+  `/opt/csecret/csecret.sh` 其次读取 Podman 挂载的 `/run/secrets/codespace_workspace_key`。
+  最后读取脚本真实路径旁的 `secret.json` 中的 `codespace_workspace_key`。
+  该 JSON 不链接到 Home，不入 Git 或镜像。
 - 只读写 GnuPG AES-256-OCB（AEAD）密文；macOS 与 Workspace 的 GnuPG 都须支持 OCB。
 - key 只经内存/stdin 传给 GPG；`get` 认证完整密文后才输出值，不落地明文。明文和 key 不入 Git 或镜像。
-- macOS 用当前登录用户的 Keychain 条目 `codespace.config` 保存独立的配置密钥。
-  `encrypt-config INPUT OUTPUT` 加密整份配置，`decrypt-config INPUT [OUTPUT]` 仅在完整认证后
-  输出到 stdout 或写入指定文件。macOS 与控制面从同一 checkout 的 `control/config.yaml` 取 Workspace key；
-  Workspace key 用于其他 csecret 密文和 Podman secret，不与配置密钥共用。
-  已有配置密文须保留匹配的 Keychain 密钥。
-- 文件输出经验证后以 `0600` 原子替换目标；encrypt 不清理源明文。
-- `run startup.sh` 只执行完整认证的 Bash，不读取维护明文。运行用的临时明文不出私有目录，命令退出时清理。
-- macOS 读仓库来源；Workspace 直接运行 root 管理的 `/opt/csecret/csecret.sh`，
-  与镜像内的密文同目录。凭据发布、认证与续期归消费者。
+- `encrypt-file FILE` 在原文件旁生成 `FILE.gpg`，不删除明文。
+  `decrypt-file FILE.gpg [OUTPUT|-]` 默认写回同目录，也可指定目的文件或 stdout。
+  只有完整认证后才发布明文；文件输出以 `0600` 原子替换目标。
+- 人工加解密控制面配置时，通过 `--keychain codespace.config` 使用当前 macOS 登录用户的独立
+  Keychain 条目，不共享 Workspace key。控制面运行时只读取本地明文，不调用 csecret。
+- 文件密文归消费者目录；凭据发布、执行和续期归消费者。macOS 直接执行 checkout 中的 `csecret.sh`。
+- Workspace 内部调用直接执行 `/opt/csecret/csecret.sh`；交互式 Shell 通过
+  [app.sh](../../remote/workspace/rootfs/etc/profile.d/app.sh) 加入 `/opt/csecret`，使用 `csecret.sh`。
 
 用 [csecret Bats 测试](../../macos/tests/csecret.bats)的非敏感数据验证原生 GPG 与实际 CLI，
 不读取或输出个人凭据做测试。

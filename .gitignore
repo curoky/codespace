@@ -1,33 +1,46 @@
-# Python
+# Local and build artifacts
+.DS_Store
+*.log
+*.wsl
+dist/
+
+# Tool caches and dependencies
+.venv/
 __pycache__/
 *.py[cod]
-.venv/
-
-# Test / coverage
 .coverage
 .coverage.*
 htmlcov/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
-
-# JavaScript
 node_modules/
 
-# OS / local artifacts
-.DS_Store
-*.log
-*.wsl
-dist/
+# Private configuration and editing copies (including backups and atomic writes)
+/*config.yaml*
+/control/*config.yaml*
+!/control/config.yaml.gpg
+/tools/csecret/*secret.json*
+/tools/csecret/*secrets.json*
+/tools/csecret/*startup.sh*
+!/tools/csecret/secrets.json.gpg
 
-# Keep the private deployment plaintext and its atomic-write files out of Git.
-/config.yaml
-/control/config.yaml
-/control/config.yaml.??????
+# Workspace s6 payloads: track only the canonical ciphertext
+/remote/workspace/rootfs/etc/s6/s6-rc.d/auth/codex-llmbox-init/*llmbox-init.sh*
+!/remote/workspace/rootfs/etc/s6/s6-rc.d/auth/codex-llmbox-init/llmbox-init.sh.gpg
+/remote/workspace/rootfs/etc/s6/s6-rc.d/init/extra-init/*extra-init.sh*
+!/remote/workspace/rootfs/etc/s6/s6-rc.d/init/extra-init/extra-init.sh.gpg
+/remote/workspace/rootfs/etc/s6/s6-rc.d/init/hosts-init/*hosts.txt*
+!/remote/workspace/rootfs/etc/s6/s6-rc.d/init/hosts-init/hosts.txt.gpg
 
-# Workspace SSH credentials are provisioned at runtime, never in the rootfs source.
-/remote/workspace/rootfs/etc/ssh/*_key
-/remote/workspace/rootfs/etc/ssh/*_key.pub
-/remote/workspace/rootfs/home/x/.ssh/authorized_keys
-/remote/workspace/rootfs/home/x/.ssh/workspace_login_key_ed25519
-/remote/workspace/rootfs/home/x/.ssh/workspace_login_key_ed25519.pub
+# Retired s6 jobs may still contain local drafts
+/remote/workspace/rootfs/etc/s6/s6-rc.d/init/csecret-startup/
+/remote/workspace/rootfs/etc/s6/s6-rc.d/init/startup-files-decrypt/
+/remote/workspace/rootfs/etc/s6/s6-rc.d/init/workspace-startup/
+
+# Workspace SSH editing copies; the client ciphertext is for macOS
+/remote/workspace/rootfs/etc/ssh/*ssh_host_*_key*
+!/remote/workspace/rootfs/etc/ssh/ssh_host_ed25519_key.gpg
+/remote/workspace/rootfs/home/x/.ssh/*authorized_keys*
+/remote/workspace/rootfs/home/x/.ssh/*workspace_login_key_ed25519*
+!/remote/workspace/rootfs/home/x/.ssh/workspace_login_key_ed25519.gpg

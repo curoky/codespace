@@ -4,7 +4,6 @@ set -euo pipefail
 macos_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 macos_home="$macos_dir/home"
 workspace_home="$(cd "$macos_dir/../remote/workspace/rootfs/home/x" && pwd -P)"
-credentials_dir="$(cd "$macos_dir/../tools/csecret" && pwd -P)"
 
 link_path() {
   local source="$1"
@@ -74,7 +73,6 @@ done
 
 link_home_path "$macos_home" ".gitconfig"
 link_home_path "$macos_home" ".ssh/config"
-link_home_path "$credentials_dir" csecret.sh .local/bin/csecret 0755
 
 link_home_path "$macos_home" ".zshrc"
 link_home_path "$macos_home" ".config/homebrew/brew.env"

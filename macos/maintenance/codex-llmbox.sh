@@ -4,7 +4,7 @@ umask 077
 
 repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 workspace="$repository_root/remote/workspace"
-csecret="$HOME/.local/bin/csecret"
+csecret="$repository_root/tools/csecret/csecret.sh"
 helper_root="$HOME/.local/opt/codex-llmbox"
 codex_home="$HOME/.codex"
 

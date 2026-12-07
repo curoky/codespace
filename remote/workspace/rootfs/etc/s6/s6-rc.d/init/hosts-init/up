@@ -1,0 +1,10 @@
+redirfd -w 1 /var/log/s6.hosts-init.log
+fdmove -c 2 1
+cd /etc/s6/s6-rc.d/init/hosts-init
+bash -ec "
+  rm -f hosts.txt
+  /opt/csecret/csecret.sh decrypt-file hosts.txt.gpg
+  umask 077
+  cp -T --remove-destination /etc/hosts /etc/hosts.bk
+  { echo; cat hosts.txt; } >> /etc/hosts
+"

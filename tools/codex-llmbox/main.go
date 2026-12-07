@@ -29,7 +29,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		}
 		codexDir := filepath.Join(home, ".codex")
 		if cmd.Name() == "login" {
-			csecret := filepath.Join(home, ".local", "bin", "csecret")
+			csecret := filepath.Join(home, "workspace", "codespace", "tools", "csecret", "csecret.sh")
 			if runtime.GOOS == "linux" {
 				csecret = "/opt/csecret/csecret.sh"
 			}
