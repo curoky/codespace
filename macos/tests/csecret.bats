@@ -11,14 +11,12 @@ setup() {
   chmod 700 "$BATS_TEST_TMPDIR/gpg"
 
   # shellcheck disable=SC2329 # Invoked by the csecret child shell.
-  security() {
-    [[ $# == 6 && "$1" == find-generic-password && "$2" == -a ]] || return 1
-    [[ "$3" == "$(id -un)" && "$4" == -s && "$5" == codespace.config && "$6" == -w ]] || return 1
-    printf '%s\n' fixture-config-passphrase
-  }
-  export -f security
-  unset CODESPACE_WORKSPACE_KEY
+  uname() { printf '%s\n' "$CSECRET_TEST_OS"; }
+  export -f uname
+  export CSECRET_TEST_OS=Darwin
   csecret="$csecret_dir/csecret.sh"
+  workspace_csecret="$csecret_dir/csecret-workspace.sh"
+  workspace_key="$BATS_TEST_TMPDIR/workspace-key"
   config_source="$repo/control/config.yaml"
   config="$config_source.gpg"
   plaintext="$csecret_dir/secrets.json"
@@ -30,6 +28,10 @@ setup() {
   marker="$HOME/startup-ran"
   s6_dir="$BATS_TEST_DIRNAME/../../remote/workspace/rootfs/etc/s6/s6-rc.d"
   cp "$BATS_TEST_DIRNAME/../../tools/csecret/"{csecret.sh,Taskfile.yaml} "$csecret_dir/"
+  # Redirect the fixed mount path only in the fixture, without creating a system secret.
+  sed "s|/run/secrets/codespace_workspace_key|$workspace_key|g" "$csecret" >"$workspace_csecret"
+  chmod +x "$workspace_csecret"
+  printf '%s\n' fixture-passphrase >"$workspace_key"
   printf '%s\n' '# fixture' 'hosts:' '  fixture: {}' '' >"$config_source"
   printf '%s\n' '{"codespace_workspace_key":"fixture-passphrase","fixture":"fixture-value\n","empty":""}' >"$plaintext"
 }
@@ -42,8 +44,8 @@ assert_store_rejected() {
   run --separate-stderr "$csecret" get fixture
   [ "$status" -ne 0 ]
   [ -z "$output" ]
-  rm "$plaintext"
-  run --separate-stderr env CODESPACE_WORKSPACE_KEY=fixture-passphrase "$csecret" decrypt-file "$ciphertext"
+  mv "$plaintext" "$BATS_TEST_TMPDIR/expected"
+  run --separate-stderr env CSECRET_TEST_OS=Linux "$workspace_csecret" decrypt-file "$ciphertext"
   [ "$status" -ne 0 ]
   [ ! -e "$plaintext" ]
 }
@@ -70,10 +72,10 @@ require_workspace_job_tools() {
 
 run_workspace_job() {
   # Use fixture paths and the test user instead of modifying system files or switching users.
-  execlineb -Pc "$(sed \
+  CSECRET_TEST_OS=Linux execlineb -Pc "$(sed \
     -e "s|/var/log/|$BATS_TEST_TMPDIR/|g" \
     -e "s|/etc/s6/s6-rc.d/|$jobs/|g" \
-    -e "s|/opt/csecret/csecret.sh|$csecret|g" \
+    -e "s|/opt/csecret/csecret.sh|$workspace_csecret|g" \
     -e "s|/etc/hosts|$hosts|g" \
     -e "s|^cd /home/x$|cd $HOME|" \
     -e "s|chgrp x |chgrp $(id -g) |" \
@@ -91,59 +93,37 @@ mode_of() {
 }
 
 @test "csecret authenticates the entire config before streaming it byte for byte" {
-  "$csecret" --keychain codespace.config encrypt-file "$config_source"
+  "$csecret" encrypt-file "$config_source"
   mv "$config_source" "$BATS_TEST_TMPDIR/expected.yaml"
-  CODESPACE_WORKSPACE_KEY=unrelated-passphrase \
-    "$csecret" --keychain codespace.config decrypt-file "$config" - >"$BATS_TEST_TMPDIR/decrypted.yaml"
+  "$csecret" decrypt-file "$config" - >"$BATS_TEST_TMPDIR/decrypted.yaml"
   cmp "$BATS_TEST_TMPDIR/expected.yaml" "$BATS_TEST_TMPDIR/decrypted.yaml"
   [ ! -e "$config_source" ]
 
   truncate_ciphertext "$config"
-  run --separate-stderr "$csecret" --keychain codespace.config decrypt-file "$config" -
+  run --separate-stderr "$csecret" decrypt-file "$config" -
   [ "$status" -ne 0 ]
   [ -z "$output" ]
 }
 
 @test "csecret writes an authenticated config editing copy atomically with mode 0600" {
-  local draft="$BATS_TEST_TMPDIR/config-draft.yaml" mode
-  "$csecret" --keychain codespace.config encrypt-file "$config_source"
-  "$csecret" --keychain codespace.config decrypt-file "$config" "$draft"
+  local draft="$BATS_TEST_TMPDIR/config-draft.yaml"
+  "$csecret" encrypt-file "$config_source"
+  "$csecret" decrypt-file "$config" "$draft"
   cmp "$config_source" "$draft"
-  if [[ "$OSTYPE" == darwin* ]]; then
-    mode="$(stat -f %Lp "$draft")"
-  else
-    mode="$(stat -c %a "$draft")"
-  fi
-  [ "$mode" = 600 ]
+  [ "$(mode_of "$draft")" = 600 ]
 
   truncate_ciphertext "$config"
-  run --separate-stderr "$csecret" --keychain codespace.config decrypt-file "$config" "$draft"
+  run --separate-stderr "$csecret" decrypt-file "$config" "$draft"
   [ "$status" -ne 0 ]
   [ -z "$output" ]
   cmp "$config_source" "$draft"
-}
-
-@test "csecret never falls back to the Workspace key when Keychain is requested" {
-  "$csecret" encrypt-file "$config_source"
-  # shellcheck disable=SC2329 # Invoked by the csecret child shell.
-  security() { return 1; }
-  export -f security
-  run --separate-stderr env CODESPACE_WORKSPACE_KEY=fixture-passphrase \
-    "$csecret" --keychain codespace.config decrypt-file "$config" -
-  [ "$status" -ne 0 ]
-  [ -z "$output" ]
-  [[ "$stderr" == *'macOS Keychain'* ]]
 }
 
 @test "csecret round-trips OCB ciphertext and get preserves the value byte for byte" {
   "$csecret" encrypt-file "$plaintext"
-  mv "$plaintext" "$BATS_TEST_TMPDIR/expected"
-  CODESPACE_WORKSPACE_KEY=fixture-passphrase "$csecret" get fixture >"$BATS_TEST_TMPDIR/value"
+  "$csecret" get fixture >"$BATS_TEST_TMPDIR/value"
   cmp "$BATS_TEST_TMPDIR/value" <(printf 'fixture-value\n')
-  [ ! -e "$plaintext" ]
-  CODESPACE_WORKSPACE_KEY=fixture-passphrase "$csecret" decrypt-file "$ciphertext"
-  cmp "$plaintext" "$BATS_TEST_TMPDIR/expected"
-  run "$csecret" get empty
+  run --separate-stderr "$csecret" get empty
   [ "$status" -eq 0 ]
   [ -z "$output" ]
   run --separate-stderr "$csecret" get missing
@@ -151,20 +131,56 @@ mode_of() {
   [ -z "$output" ]
 }
 
-@test "csecret gives the environment priority and needs no key or store in HOME" {
+@test "macOS csecret uses only the JSON beside the real script path" {
   "$csecret" encrypt-file "$plaintext"
-  run --separate-stderr env CODESPACE_WORKSPACE_KEY=wrong-passphrase "$csecret" get fixture
-  [ "$status" -ne 0 ]
-  [ -z "$output" ]
-
-  rm "$plaintext"
-  run env CODESPACE_WORKSPACE_KEY=fixture-passphrase "$csecret" get fixture
+  ln -s "$csecret" "$HOME/csecret.sh"
+  cd "$HOME"
+  run --separate-stderr env CODESPACE_WORKSPACE_KEY=wrong-passphrase ./csecret.sh get fixture
   [ "$status" -eq 0 ]
   [ "$output" = fixture-value ]
-  run --separate-stderr "$csecret" get fixture
+
+  rm "$plaintext"
+  run --separate-stderr env CODESPACE_WORKSPACE_KEY=fixture-passphrase ./csecret.sh get fixture
   [ "$status" -ne 0 ]
   [ -z "$output" ]
   [[ "$stderr" == *"$plaintext"* ]]
+}
+
+@test "Workspace csecret uses only the mounted key" {
+  "$csecret" encrypt-file "$plaintext"
+  printf '%s\n' '{"codespace_workspace_key":"wrong-passphrase"}' >"$plaintext"
+  run --separate-stderr env CSECRET_TEST_OS=Linux CODESPACE_WORKSPACE_KEY=wrong-passphrase \
+    "$workspace_csecret" get fixture
+  [ "$status" -eq 0 ]
+  [ "$output" = fixture-value ]
+
+  rm "$workspace_key"
+  printf '%s\n' '{"codespace_workspace_key":"fixture-passphrase"}' >"$plaintext"
+  run --separate-stderr env CSECRET_TEST_OS=Linux CODESPACE_WORKSPACE_KEY=fixture-passphrase \
+    "$workspace_csecret" get fixture
+  [ "$status" -ne 0 ]
+  [ -z "$output" ]
+  [[ "$stderr" == *"$workspace_key"* ]]
+}
+
+@test "csecret rejects malformed keys without using a valid first line" {
+  "$csecret" encrypt-file "$plaintext"
+  local key
+  for key in 'fixture-passphrase\nwrong' 'fixture-passphrase\n' 'fixture-passphrase\r' 'fixture-passphrase\u0000wrong'; do
+    printf '{"codespace_workspace_key":"%s"}\n' "$key" >"$plaintext"
+    run --separate-stderr "$csecret" get fixture
+    [ "$status" -ne 0 ]
+    [ -z "$output" ]
+    [[ "$stderr" == *"$plaintext"* ]]
+  done
+
+  for key in 'fixture-passphrase\nwrong' 'fixture-passphrase\n\n' 'fixture-passphrase\r\n' 'fixture-passphrase\000wrong'; do
+    printf '%b' "$key" >"$workspace_key"
+    run --separate-stderr env CSECRET_TEST_OS=Linux "$workspace_csecret" get fixture
+    [ "$status" -ne 0 ]
+    [ -z "$output" ]
+    [[ "$stderr" == *"$workspace_key"* ]]
+  done
 }
 
 @test "csecret get rejects a non-string value and has no KV write API" {
@@ -181,8 +197,8 @@ mode_of() {
   cp "$plaintext" "$BATS_TEST_TMPDIR/expected"
   task --dir "$csecret_dir" encrypt
   "$csecret" decrypt-file "$ciphertext" - | cmp "$BATS_TEST_TMPDIR/expected" -
-  rm "$plaintext"
-  CODESPACE_WORKSPACE_KEY=fixture-passphrase task --dir "$csecret_dir" decrypt
+  printf '%s\n' '{"codespace_workspace_key":"fixture-passphrase"}' >"$plaintext"
+  task --dir "$csecret_dir" decrypt
   cmp "$plaintext" "$BATS_TEST_TMPDIR/expected"
   [ "$(mode_of "$plaintext")" = 600 ]
 

@@ -4,16 +4,14 @@
 
 usage() {
   local name="${0##*/}"
-  printf 'Usage: %s get KEY\n       %s [--keychain SERVICE] encrypt-file FILE\n       %s [--keychain SERVICE] decrypt-file FILE.gpg [OUTPUT|-]\n' \
+  printf 'Usage: %s get KEY\n       %s encrypt-file FILE\n       %s decrypt-file FILE.gpg [OUTPUT|-]\n' \
     "$name" "$name" "$name"
 }
 
 check_arguments() {
-  local keychain_service="$1"
-  shift
   case "${1:-}" in
     get)
-      [[ -z "$keychain_service" && $# == 2 && -n "$2" ]] && return
+      [[ $# == 2 && -n "$2" ]] && return
       ;;
     encrypt-file)
       [[ $# == 2 && -n "$2" && "$2" != - && "$2" != *.gpg ]] && return
@@ -27,24 +25,31 @@ check_arguments() {
 }
 
 read_passphrase() {
-  local directory="$1" keychain_service="$2" key="${CODESPACE_WORKSPACE_KEY:-}"
-  if [[ -n "$keychain_service" ]]; then
-    if ! key="$(security find-generic-password -a "$(id -un)" -s "$keychain_service" -w 2>/dev/null)" ||
-      [[ -z "$key" ]]; then
-      printf 'error: cannot read %s from macOS Keychain\n' "$keychain_service" >&2
+  local directory="$1" key='' source
+  case "$(uname -s)" in
+    Darwin)
+      source="$directory/secrets.json"
+      key="$(jq -ers '
+        select(length == 1) | .[0].codespace_workspace_key
+        | select(type == "string" and index("\u0000") == null and index("\n") == null)
+      ' "$source" 2>/dev/null)" || key=''
+      ;;
+    Linux)
+      source=/run/secrets/codespace_workspace_key
+      # Read through EOF without silently dropping NUL bytes or extra newlines.
+      if IFS= read -r -d '' key 2>/dev/null <"$source"; then
+        key=''
+      fi
+      key="${key%$'\n'}"
+      ;;
+    *)
+      printf 'error: csecret requires macOS or Linux\n' >&2
       return 1
-    fi
-  else
-    if [[ -z "$key" && "$directory" == /opt/csecret && -r /run/secrets/codespace_workspace_key ]]; then
-      key="$(</run/secrets/codespace_workspace_key)" || return
-    fi
-    if [[ -z "$key" ]] && ! key="$(jq -ers '
-      select(length == 1) | .[0].codespace_workspace_key
-      | select(type == "string" and length > 0 and index("\u0000") == null)
-    ' "$directory/secrets.json" 2>/dev/null)"; then
-      printf 'error: set CODESPACE_WORKSPACE_KEY or add codespace_workspace_key to %s/secrets.json\n' "$directory" >&2
-      return 1
-    fi
+      ;;
+  esac
+  if [[ "$key" != *[![:space:]]* || "$key" == *$'\n'* || "$key" == *$'\r'* ]]; then
+    printf 'error: expected a non-blank single-line codespace_workspace_key in %s\n' "$source" >&2
+    return 1
   fi
   printf '%s' "$key"
 }
@@ -122,21 +127,11 @@ main() (
     usage
     return
   fi
-  local keychain_service=''
-  if [[ "${1:-}" == --keychain ]]; then
-    if [[ $# -lt 3 || -z "$2" ]]; then
-      usage >&2
-      exit 2
-    fi
-    keychain_service="$2"
-    shift 2
-  fi
-  check_arguments "$keychain_service" "$@"
+  check_arguments "$@"
 
   local directory passphrase gpg_home
   directory="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")"
-  passphrase="$(read_passphrase "$directory" "$keychain_service")"
-  unset CODESPACE_WORKSPACE_KEY
+  passphrase="$(read_passphrase "$directory")"
   gpg_home="$(mktemp -d)"
   trap 'rm -rf -- "$gpg_home"' EXIT
 

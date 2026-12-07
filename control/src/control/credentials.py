@@ -25,7 +25,7 @@ def _load_store() -> dict[str, object]:
 def load_workspace_key() -> str:
     """Read the key used to provision the Workspace Podman secret."""
     key = _load_store().get(WORKSPACE_KEY_SECRET)
-    if not isinstance(key, str) or not key.strip() or "\0" in key:
+    if not isinstance(key, str) or not key.strip() or any(c in key for c in "\0\r\n"):
         raise RuntimeError(
             f"cannot load Workspace key from secrets.json key {WORKSPACE_KEY_SECRET!r}"
         )
