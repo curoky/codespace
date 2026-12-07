@@ -47,8 +47,8 @@ jobs:
           work=$(mktemp -d /etc/ssh/.csecret-test.XXXXXX)
           trap 'rm -rf -- "$work"' EXIT
           ssh-keygen -q -t ed25519 -N '' -f "$work/ssh_host_ed25519_key"
-          head -c 32 /dev/urandom | base64 | jq -R '{codespace_workspace_key: .}' > "$work/secret.json"
-          install -o root -g x -m 0640 "$work/secret.json" /opt/csecret/secret.json
+          head -c 32 /dev/urandom | base64 | jq -R '{codespace_workspace_key: .}' > "$work/secrets.json"
+          install -o root -g x -m 0640 "$work/secrets.json" /opt/csecret/secrets.json
           /opt/csecret/csecret.sh encrypt-file "$work/ssh_host_ed25519_key"
           mv "$work/ssh_host_ed25519_key.gpg" /etc/ssh/ssh_host_ed25519_key.gpg
           '@

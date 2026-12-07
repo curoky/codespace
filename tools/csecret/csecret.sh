@@ -41,8 +41,8 @@ read_passphrase() {
     if [[ -z "$key" ]] && ! key="$(jq -ers '
       select(length == 1) | .[0].codespace_workspace_key
       | select(type == "string" and length > 0 and index("\u0000") == null)
-    ' "$directory/secret.json" 2>/dev/null)"; then
-      printf 'error: set CODESPACE_WORKSPACE_KEY or add codespace_workspace_key to %s/secret.json\n' "$directory" >&2
+    ' "$directory/secrets.json" 2>/dev/null)"; then
+      printf 'error: set CODESPACE_WORKSPACE_KEY or add codespace_workspace_key to %s/secrets.json\n' "$directory" >&2
       return 1
     fi
   fi

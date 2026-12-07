@@ -29,10 +29,9 @@ setup() {
   hosts="$BATS_TEST_TMPDIR/hosts"
   marker="$HOME/startup-ran"
   s6_dir="$BATS_TEST_DIRNAME/../../remote/workspace/rootfs/etc/s6/s6-rc.d"
-  cp "$BATS_TEST_DIRNAME/../../tools/csecret/csecret.sh" "$csecret_dir/"
-  printf '%s\n' '{"codespace_workspace_key":"fixture-passphrase"}' >"$csecret_dir/secret.json"
+  cp "$BATS_TEST_DIRNAME/../../tools/csecret/"{csecret.sh,Taskfile.yaml} "$csecret_dir/"
   printf '%s\n' '# fixture' 'secrets:' '  codespace_workspace_key: fixture-passphrase' '' >"$config_source"
-  printf '%s\n' '{"fixture":"fixture-value\n","empty":""}' >"$plaintext"
+  printf '%s\n' '{"codespace_workspace_key":"fixture-passphrase","fixture":"fixture-value\n","empty":""}' >"$plaintext"
 }
 
 fixture_gpg() {
@@ -44,7 +43,7 @@ assert_store_rejected() {
   [ "$status" -ne 0 ]
   [ -z "$output" ]
   rm "$plaintext"
-  run --separate-stderr "$csecret" decrypt-file "$ciphertext"
+  run --separate-stderr env CODESPACE_WORKSPACE_KEY=fixture-passphrase "$csecret" decrypt-file "$ciphertext"
   [ "$status" -ne 0 ]
   [ ! -e "$plaintext" ]
 }
@@ -139,10 +138,10 @@ mode_of() {
 @test "csecret round-trips OCB ciphertext and get preserves the value byte for byte" {
   "$csecret" encrypt-file "$plaintext"
   mv "$plaintext" "$BATS_TEST_TMPDIR/expected"
-  "$csecret" get fixture >"$BATS_TEST_TMPDIR/value"
+  CODESPACE_WORKSPACE_KEY=fixture-passphrase "$csecret" get fixture >"$BATS_TEST_TMPDIR/value"
   cmp "$BATS_TEST_TMPDIR/value" <(printf 'fixture-value\n')
   [ ! -e "$plaintext" ]
-  "$csecret" decrypt-file "$ciphertext"
+  CODESPACE_WORKSPACE_KEY=fixture-passphrase "$csecret" decrypt-file "$ciphertext"
   cmp "$plaintext" "$BATS_TEST_TMPDIR/expected"
   run "$csecret" get empty
   [ "$status" -eq 0 ]
@@ -158,24 +157,39 @@ mode_of() {
   [ "$status" -ne 0 ]
   [ -z "$output" ]
 
-  rm "$csecret_dir/secret.json"
+  rm "$plaintext"
   run env CODESPACE_WORKSPACE_KEY=fixture-passphrase "$csecret" get fixture
   [ "$status" -eq 0 ]
   [ "$output" = fixture-value ]
   run --separate-stderr "$csecret" get fixture
   [ "$status" -ne 0 ]
   [ -z "$output" ]
-  [[ "$stderr" == *"$csecret_dir/secret.json"* ]]
+  [[ "$stderr" == *"$plaintext"* ]]
 }
 
 @test "csecret get rejects a non-string value and has no KV write API" {
-  printf '{"fixture":123}\n' >"$plaintext"
+  printf '{"codespace_workspace_key":"fixture-passphrase","fixture":123}\n' >"$plaintext"
   "$csecret" encrypt-file "$plaintext"
   run --separate-stderr "$csecret" get fixture
   [ "$status" -ne 0 ]
   [ -z "$output" ]
   run "$csecret" set fixture other
   [ "$status" -eq 2 ]
+}
+
+@test "csecret maintenance keeps the key in the local store only" {
+  task --dir "$csecret_dir" encrypt
+  "$csecret" decrypt-file "$ciphertext" - | jq -e 'has("codespace_workspace_key") | not'
+  printf '%s\n' '{"codespace_workspace_key":"fixture-passphrase","fixture":"stale"}' >"$plaintext"
+  task --dir "$csecret_dir" decrypt
+  jq -e '.codespace_workspace_key == "fixture-passphrase" and .fixture == "fixture-value\n"' "$plaintext"
+  [ "$(mode_of "$plaintext")" = 600 ]
+
+  cp "$plaintext" "$BATS_TEST_TMPDIR/expected"
+  truncate_ciphertext "$ciphertext"
+  run task --dir "$csecret_dir" decrypt
+  [ "$status" -ne 0 ]
+  cmp "$plaintext" "$BATS_TEST_TMPDIR/expected"
 }
 
 @test "csecret rejects an unencrypted OpenPGP packet" {

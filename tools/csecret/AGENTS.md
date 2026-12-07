@@ -10,8 +10,9 @@
 - KV 运行时只有 `get KEY`。条目为字符串，使用小写 snake_case 和项目或工具前缀。
 - 优先读进程环境变量 `CODESPACE_WORKSPACE_KEY`；Workspace 安装版
   `/opt/csecret/csecret.sh` 其次读取 Podman 挂载的 `/run/secrets/codespace_workspace_key`。
-  最后读取脚本真实路径旁的 `secret.json` 中的 `codespace_workspace_key`。
+  最后读取脚本真实路径旁的 `secrets.json` 中的 `codespace_workspace_key`。
   该 JSON 不链接到 Home，不入 Git 或镜像。
+- `task decrypt` 保留本地 `codespace_workspace_key`；`task encrypt` 不把该字段写入密文。
 - 只读写 GnuPG AES-256-OCB（AEAD）密文；macOS 与 Workspace 的 GnuPG 都须支持 OCB。
 - key 只经内存/stdin 传给 GPG；`get` 认证完整密文后才输出值，不落地明文。明文和 key 不入 Git 或镜像。
 - `encrypt-file FILE` 在原文件旁生成 `FILE.gpg`，不删除明文。

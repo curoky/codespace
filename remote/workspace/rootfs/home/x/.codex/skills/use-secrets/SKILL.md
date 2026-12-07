@@ -9,11 +9,12 @@ description: 使用 csecret 读取个人凭据；用户明确要求维护时更�
   输出原始字符串，不追加换行；不读取维护明文或展示真实凭据。
   优先用进程环境里的 `CODESPACE_WORKSPACE_KEY`；标准 Workspace 的 `/opt/csecret/csecret.sh`
   其次直接读取 Podman secret 挂载。
-  其他场景在 `csecret.sh` 的真实路径旁配置本地 `secret.json`，字段为
-  `codespace_workspace_key`；macOS 路径为 checkout 的 `tools/csecret/secret.json`。
-  不把 key 文件放进 Home、Git 或镜像，不在日志或命令参数中传递真实凭据。
+  其他场景在 `csecret.sh` 的真实路径旁用本地 `secrets.json` 保存
+  `codespace_workspace_key`；macOS 路径为 checkout 的 `tools/csecret/secrets.json`。
+  不链接到 Home、不入 Git 或镜像，不在日志或命令参数中传递真实凭据。
 - 仅用户明确要求维护时，在仓库的 `tools/csecret/` 执行 `task decrypt`，编辑
-  `secrets.json`，再执行 `./csecret.sh encrypt-file secrets.json`。
+  `secrets.json`，再执行 `task encrypt`。首次没有本地明文时，用环境变量或 Workspace 挂载提供口令。
+  解密保留原有的本地口令字段，加密不将它写入密文。
   数据为平铺字符串对象，条目名用小写 snake_case，按所属项目或工具加前缀；只提交密文，不提交明文或 key。
 - 独立文件用 `csecret.sh decrypt-file FILE.gpg` 和 `csecret.sh encrypt-file FILE` 在原目录维护
   （macOS 直接指定仓库脚本的路径）。
