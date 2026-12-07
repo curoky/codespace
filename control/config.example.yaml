@@ -1,6 +1,7 @@
 # Control reads this checkout's control/config.yaml; decrypt it manually before starting.
-# From control/: ../tools/csecret/csecret.sh --keychain codespace.config decrypt-file config.yaml.gpg
-# After editing: restart control; ../tools/csecret/csecret.sh --keychain codespace.config encrypt-file config.yaml
+# On macOS, csecret uses codespace_workspace_key from tools/csecret/secrets.json.
+# From control/: ../tools/csecret/csecret.sh decrypt-file config.yaml.gpg
+# After editing: restart control; ../tools/csecret/csecret.sh encrypt-file config.yaml
 # Use the default Podman bridge network with DNS enabled for container-name resolution.
 hosts:
   cpu1:
@@ -86,20 +87,11 @@ project_defaults:
 
 projects:
   codespace:
-    # Optional: pin Mac ports for actual Host TCP publications (<published>@<host>).
-    # Set matching published ports under container.ports to keep them across rebuilds.
-    # tunnel_local_ports:
-    #   "48040@cpu1": 50010
-    #   "48040@h100": 50020
     source:
       - {type: github, repository: curoky/codespace}
     hosts: [cpu1, h100, cpu2]
     encrypted: false
     container:
-      # Fixed publications allow one Workspace using these ports per Host.
-      # ports:
-      #   - {target: 8030, host_ip: 0.0.0.0}
-      #   - {target: 8040, published: 48040, host_ip: 127.0.0.1}
       volumes:
         - ${RESOURCE_DATA}/workspace:/workspace
 
@@ -115,7 +107,15 @@ projects:
     encrypted: false
     source: [{type: github, repository: curoky/standalone-binaries}]
     hosts: [cpu1, h100]
+    # Map <published>@<host> to a fixed Mac port.
+    tunnel_local_ports:
+      "48040@cpu1": 50010
+      "48040@h100": 50020
     container:
+      # A fixed Host publication can only be used by one Workspace at a time on that Host.
+      ports:
+        - {target: 8030, host_ip: 127.0.0.1}
+        - {target: 8040, published: 48040, host_ip: 127.0.0.1}
       volumes:
         - ${RESOURCE_DATA}/workspace:/workspace
 
@@ -128,13 +128,19 @@ projects:
     hosts: [cpu1]
 
   private-repo:
-    source: [{ type: git, url: "git@git.example.com:team/private-repo" }]
+    source: [{type: git, url: "git@git.example.com:team/private-repo"}]
     hosts: [cpu1]
+    # Open the Workspace root instead of the default first checkout directory.
+    open_path: /workspace
     encrypted: false
     container:
       image: registry.example.com/base/dev-image:latest
       volumes:
         - ${RESOURCE_DATA}/workspace:/workspace
+
+  gitlab-repo:
+    source: [{type: gitlab, repository: example-group/example-project}]
+    hosts: [cpu1]
 
 services:
   image-maintenance:

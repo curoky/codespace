@@ -115,7 +115,9 @@ def test_sync_plans_all_hosts_before_applying_changes(
     assert stores["office"].writes == (creates if apply else [])
 
 
-@pytest.mark.parametrize("key", [None, False, "   ", "private\x00data"])
+@pytest.mark.parametrize(
+    "key", [None, False, "   ", "private\x00data", "private\rdata", "private\n"]
+)
 def test_sync_rejects_missing_or_invalid_json_key_before_contacting_hosts(
     config: Config,
     workspace_secrets: Path,

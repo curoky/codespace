@@ -51,6 +51,25 @@ def test_example_config_connects_image_consumers_to_their_dependencies() -> None
     }
 
 
+def test_example_config_matches_fixed_tunnels_to_host_publications() -> None:
+    config = load_config(Path(__file__).resolve().parents[1] / "config.example.yaml")
+    assert not config.projects["codespace"].tunnel_local_ports
+    assert all(
+        port.published is None
+        for port in config.resolved_project_container("codespace", "cpu1").ports
+    )
+
+    project = "standalone-binaries"
+    tunnels = config.projects[project].tunnel_local_ports
+    assert set(tunnels) == {f"48040@{host}" for host in config.projects[project].hosts}
+    for endpoint in tunnels:
+        published, host = endpoint.split("@")
+        assert any(
+            port.target == 8040 and port.published == int(published) and port.host_ip == "127.0.0.1"
+            for port in config.resolved_project_container(project, host).ports
+        )
+
+
 def test_tunnel_remote_ports_default_and_project_override(config: Config) -> None:
     data = config.model_dump()
     data["project_defaults"]["tunnel_remote_ports"] = [8005, 8080]

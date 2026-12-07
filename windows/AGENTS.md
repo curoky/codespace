@@ -19,8 +19,9 @@
   仅在 idle-timeout 未生效时，以导入发行版的 Windows 用户运行
   [setup-keepalive.ps1](setup-keepalive.ps1)。它注册并立即启动仅在该用户登录期间运行的
   Scheduled Task；启动失败可能保留已注册的任务。
-- WSL 不自动注入 csecret key；SSH 需要在 `/opt/csecret/secrets.json` 中配置
-  `codespace_workspace_key`，让 root 和 `x` 可读、不向其他用户开放；本地 shell 不需要。
+- WSL 不自动注入 csecret key；需要解密的服务启动前须将原始口令提供到
+  `/run/secrets/codespace_workspace_key`（`root:x`、`0640`）。若 `/run` 随启动清空，
+  须在启动时重新提供；本地 shell 不需要这份口令。
 
 ## Validation
 
