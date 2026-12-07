@@ -14,8 +14,8 @@ HTTP 只监听 loopback；operation、inventory 和转发属于单进程，不�
   [Resource](src/control/resources.py) 统一派生容器名、标签与 operation/API identity。
 - [Operations](src/control/operations.py) 按资源互斥。后台工作先校验、占位；删除错误传回 HTTP，
   失败记录可查。Web 只投影最新 inventory，不实时查 Host 或把故障显示为空。
-- 启动从 `~/.local/bin/csecret` 读取 provider token，仅存本机内存，不进 Web 或日志；
-  缺失即失败，更新后须重启。Workspace deploy private key 不离开容器。
+- 启动直接从本次 checkout 的 `tools/csecret/secrets.json` 读取 provider token，不依赖 csecret CLI；
+  明文不入 Git，token 不进 Web 或日志，缺失或无效即失败，更新后须重启。Workspace deploy private key 不离开容器。
 - Workspace SSH 只发布到 Host loopback；其他非 loopback publication 须明确认证和网络边界。
   应用地址取实际 publication 和转发。容器间按名称访问需共享开启 DNS 的 Podman 网络，
   可用默认 bridge 或预建命名网络；控制面不代建网络，也不把 DNS 可用视作隔离或服务 ready。

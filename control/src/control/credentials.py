@@ -1,34 +1,32 @@
-"""Resolve macOS provider credentials from the personal csecret store."""
+"""Load provider credentials from the checkout's plaintext JSON store."""
 
 from __future__ import annotations
 
-import subprocess
+import json
 from pathlib import Path
 
 from control.workspaces import GitProvider
 
+SECRETS_PATH = Path(__file__).resolve().parents[3] / "tools/csecret/secrets.json"
+
 
 def load_tokens() -> dict[GitProvider, str]:
-    """Read the canonical provider keys once without exposing command output."""
-    script = Path.home() / ".local/bin/csecret"
+    """Read the canonical provider keys once without exposing secret content."""
+    try:
+        store = json.loads(SECRETS_PATH.read_text(encoding="utf-8"))
+        if not isinstance(store, dict):
+            raise ValueError("secrets must be an object")
+    except OSError, UnicodeError, ValueError:
+        raise RuntimeError(
+            f"cannot load Codespace secrets {SECRETS_PATH}; check JSON file"
+        ) from None
+
     providers: tuple[GitProvider, ...] = ("github", "gitlab")
     tokens: dict[GitProvider, str] = {}
     for provider in providers:
         key = f"codespace_{provider}_token"
-        error = f"cannot load {provider} token from csecret key {key!r}"
-        try:
-            result = subprocess.run(  # noqa: S603
-                [str(script), "get", key],
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                timeout=30,
-                check=False,
-            )
-        except OSError, subprocess.TimeoutExpired, UnicodeError:
-            raise RuntimeError(error) from None
-        if result.returncode != 0 or not result.stdout.strip():
-            raise RuntimeError(error)
-        tokens[provider] = result.stdout
+        token = store.get(key)
+        if not isinstance(token, str) or not token.strip():
+            raise RuntimeError(f"cannot load {provider} token from secrets.json key {key!r}")
+        tokens[provider] = token
     return tokens

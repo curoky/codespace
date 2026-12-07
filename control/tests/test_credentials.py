@@ -1,8 +1,8 @@
-"""Credential loading failures must not expose captured plaintext."""
+"""Load checkout credentials without exposing plaintext on failures."""
 
 from __future__ import annotations
 
-import subprocess
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -14,76 +14,95 @@ from control.runtime import Runtime
 
 
 @pytest.fixture
-def csecret(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    monkeypatch.setenv("HOME", str(tmp_path))
-    executable = tmp_path / ".local/bin/csecret"
-    executable.parent.mkdir(parents=True)
-    executable.write_text(
-        "#!/bin/sh\n"
-        '[ "$1" = get ] || exit 2\n'
-        'case "$2" in\n'
-        "  codespace_github_token) printf 'fixture-github-token' ;;\n"
-        "  codespace_gitlab_token) printf 'fixture-gitlab-token' ;;\n"
-        "  *) printf 'private-output'; printf 'private-error' >&2; exit 1 ;;\n"
-        "esac\n"
+def secrets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    path = tmp_path / "secrets.json"
+    monkeypatch.setattr(credentials, "SECRETS_PATH", path)
+    path.write_text(
+        json.dumps(
+            {
+                "codespace_github_token": "fixture-github-token",
+                "codespace_gitlab_token": "fixture-gitlab-token",
+            }
+        ),
+        encoding="utf-8",
     )
-    executable.chmod(0o755)
-    return executable
+    return path
 
 
-def test_load_tokens_reads_canonical_keys(csecret: Path) -> None:
-    del csecret
+def test_load_tokens_reads_canonical_keys(secrets: Path) -> None:
+    del secrets
     assert credentials.load_tokens() == {
         "github": "fixture-github-token",
         "gitlab": "fixture-gitlab-token",
     }
 
 
-@pytest.mark.parametrize("output", ["", " \n", "private-output"])
-def test_failed_or_empty_credentials_do_not_expose_output(csecret: Path, output: str) -> None:
-    csecret.write_text(
-        "#!/bin/sh\n"
-        "printf '%s' '" + output + "'\n"
-        "printf 'private-error' >&2\n" + ("exit 1\n" if output == "private-output" else "")
-    )
+def test_load_tokens_uses_checkout_independently_of_home_and_cwd(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo_dir = Path(__file__).resolve().parents[2]
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+
+    def read_text(path: Path, *, encoding: str) -> str:
+        assert path == repo_dir / "tools/csecret/secrets.json"
+        assert encoding == "utf-8"
+        return '{"codespace_github_token": "github", "codespace_gitlab_token": "gitlab"}'
+
+    monkeypatch.setattr(Path, "read_text", read_text)
+    assert credentials.load_tokens() == {"github": "github", "gitlab": "gitlab"}
+
+
+@pytest.mark.parametrize("token", ["", " \n", None, 123, ["private-data"], {"key": "private-data"}])
+def test_invalid_credentials_do_not_expose_content(secrets: Path, token: object) -> None:
+    secrets.write_text(json.dumps({"codespace_github_token": token}), encoding="utf-8")
     with pytest.raises(RuntimeError) as error:
         credentials.load_tokens()
-    assert str(error.value) == "cannot load github token from csecret key 'codespace_github_token'"
+    assert str(error.value) == (
+        "cannot load github token from secrets.json key 'codespace_github_token'"
+    )
     assert error.value.__cause__ is None
-    assert "private-output" not in str(error.value)
-    assert "private-error" not in str(error.value)
+    assert "private-data" not in str(error.value)
 
 
-def test_missing_executable_fails(csecret: Path) -> None:
-    csecret.unlink()
-    with pytest.raises(RuntimeError, match="cannot load github token"):
+@pytest.mark.parametrize("content", [b'{"private-data":', b'["private-data"]', b"null", b"\xff"])
+def test_invalid_json_does_not_expose_content(secrets: Path, content: bytes) -> None:
+    secrets.write_bytes(content)
+    with pytest.raises(RuntimeError, match="cannot load Codespace secrets") as error:
+        credentials.load_tokens()
+    assert "private-data" not in str(error.value)
+    assert error.value.__cause__ is None
+
+
+def test_missing_plaintext_fails_even_when_ciphertext_exists(secrets: Path) -> None:
+    secrets.with_suffix(".json.gpg").write_bytes(b"ciphertext")
+    secrets.unlink()
+    with pytest.raises(RuntimeError, match="cannot load Codespace secrets"):
         credentials.load_tokens()
 
 
-def test_missing_gitlab_key_does_not_return_partial_credentials(csecret: Path) -> None:
-    csecret.write_text(
-        csecret.read_text().replace("codespace_gitlab_token)", "unavailable_gitlab_token)")
+def test_missing_gitlab_key_does_not_return_partial_credentials(secrets: Path) -> None:
+    secrets.write_text(
+        json.dumps({"codespace_github_token": "fixture-github-token"}), encoding="utf-8"
     )
     with pytest.raises(RuntimeError, match="cannot load gitlab token"):
         credentials.load_tokens()
 
 
-def test_timeout_does_not_expose_captured_output(monkeypatch: pytest.MonkeyPatch) -> None:
-    def timeout(*_args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
-        assert kwargs["timeout"] == 30
-        raise subprocess.TimeoutExpired(
-            "csecret", 30, output="private-output", stderr="private-error"
-        )
+def test_read_failure_does_not_expose_content(monkeypatch: pytest.MonkeyPatch) -> None:
+    def read_text(*_args: object, **_kwargs: object) -> str:
+        raise PermissionError("private-data")
 
-    monkeypatch.setattr(credentials.subprocess, "run", timeout)
+    monkeypatch.setattr(Path, "read_text", read_text)
     with pytest.raises(RuntimeError) as error:
         credentials.load_tokens()
-    assert str(error.value) == "cannot load github token from csecret key 'codespace_github_token'"
+    assert "cannot load Codespace secrets" in str(error.value)
+    assert "private-data" not in str(error.value)
     assert error.value.__cause__ is None
 
 
 def test_control_loads_before_opening_transport_and_keeps_values_out_of_config(
-    csecret: Path, monkeypatch: pytest.MonkeyPatch
+    secrets: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config = Config.model_validate(
         {
@@ -99,6 +118,6 @@ def test_control_loads_before_opening_transport_and_keeps_values_out_of_config(
         pytest.fail("transport must not open when credential resolution fails")
 
     monkeypatch.setattr("control.runtime.PodmanTransport", unexpected_transport)
-    csecret.unlink()
-    with pytest.raises(RuntimeError, match="cannot load github token"):
+    secrets.unlink()
+    with pytest.raises(RuntimeError, match="cannot load Codespace secrets"):
         Runtime(config)
