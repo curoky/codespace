@@ -1,5 +1,6 @@
+# Control reads this checkout's control/config.yaml; decrypt it manually before starting.
 # From control/: csecret decrypt-config config.yaml.gpg config.yaml
-# After editing config.yaml: csecret encrypt-config config.yaml config.yaml.gpg
+# After editing: restart control; csecret encrypt-config config.yaml config.yaml.gpg before committing.
 # Use the default Podman bridge network with DNS enabled for container-name resolution.
 hosts:
   cpu1:

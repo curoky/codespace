@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path, PurePosixPath
 from typing import Annotated
 
@@ -38,7 +37,7 @@ from control.workspaces import (
     workspace_path,
 )
 
-CONFIG_PATH = Path(__file__).resolve().parents[2] / "config.yaml.gpg"
+CONFIG_PATH = Path(__file__).resolve().parents[2] / "config.yaml"
 
 type TcpPort = Annotated[StrictInt, Field(ge=1, le=65535)]
 type RemoteTunnelPorts = list[TcpPort]
@@ -272,29 +271,12 @@ class Config(FrozenModel):
             )
 
 
-def parse_config(content: bytes) -> Config:
-    raw = yaml.safe_load(content)
-    if not isinstance(raw, dict):
-        raise ValueError("config must be a mapping")
-    return Config.model_validate(raw)
-
-
 def load_config(path: Path = CONFIG_PATH) -> Config:
-    """Authenticate and load the encrypted YAML configuration without a plaintext file."""
-    script = Path.home() / ".local/bin/csecret"
+    """Read and validate the YAML configuration beside the control project."""
     try:
-        decrypted = subprocess.run(  # noqa: S603
-            [str(script), "decrypt-config", str(path)],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            timeout=30,
-            check=True,
-        ).stdout
-    except OSError, subprocess.SubprocessError:
-        raise RuntimeError(
-            f"cannot decrypt Codespace config {path}; check csecret and the macOS Keychain"
-        ) from None
-    try:
-        return parse_config(decrypted)
+        raw = yaml.safe_load(path.read_bytes())
+        if not isinstance(raw, dict):
+            raise ValueError("config must be a mapping")
+        return Config.model_validate(raw)
     except ValueError, yaml.YAMLError:
         raise ValueError(f"invalid Codespace config {path}; check YAML and schema") from None

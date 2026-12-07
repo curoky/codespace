@@ -49,11 +49,11 @@ read_passphrase() {
       cat /run/secrets/codespace_workspace_key
       ;;
     Darwin)
-      if ! decrypt_config "$directory/../../control/config.yaml.gpg" | yq eval-all --yaml-fix-merge-anchor-to-spec -e -r '
+      if ! yq eval-all --yaml-fix-merge-anchor-to-spec -e -r '
         [.] | select(length == 1) | .[0].secrets.codespace_workspace_key |
           explode(.) | select(tag == "!!str") | select(trim != "")
-      ' - 2>/dev/null; then
-        printf 'error: cannot read codespace_workspace_key from encrypted Codespace config\n' >&2
+      ' "$directory/../../control/config.yaml" 2>/dev/null; then
+        printf 'error: cannot read codespace_workspace_key from control/config.yaml\n' >&2
         return 1
       fi
       ;;

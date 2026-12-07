@@ -7,12 +7,12 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from control.config import Config, load_config, parse_config
+from control.config import Config, load_config
 
 
 def test_example_config_connects_image_consumers_to_their_dependencies() -> None:
     control_dir = Path(__file__).resolve().parents[1]
-    config = parse_config((control_dir / "config.example.yaml").read_bytes())
+    config = load_config(control_dir / "config.example.yaml")
     workspace = config.workspace_spec("codespace", "h100", "default").container
     credentials = config.service_spec("credential-share", "h100")
     scheduler = config.service_spec("transcription-scheduler", "h100")
@@ -130,53 +130,57 @@ def test_service_tunnel_remote_ports_preserve_explicit_publications(config: Conf
     ]
 
 
-def test_parse_config_rejects_non_mapping() -> None:
-    with pytest.raises(ValueError, match="must be a mapping"):
-        parse_config(b"- invalid\n")
-
-
-@pytest.fixture
-def config_decryptor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def test_load_config_uses_project_yaml_independently_of_home_and_cwd(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    control_dir = Path(__file__).resolve().parents[1]
+    content = (control_dir / "config.example.yaml").read_bytes()
+    expected = load_config(control_dir / "config.example.yaml")
     monkeypatch.setenv("HOME", str(tmp_path))
-    csecret = tmp_path / ".local/bin/csecret"
-    csecret.parent.mkdir(parents=True)
-    csecret.touch(mode=0o700)
-    return csecret
+    monkeypatch.chdir(tmp_path)
+
+    def read_bytes(path: Path) -> bytes:
+        assert path == control_dir / "config.yaml"
+        return content
+
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+
+    assert load_config() == expected
 
 
-def test_load_config_passes_ciphertext_path_to_csecret(
-    tmp_path: Path, config_decryptor: Path
+def test_load_config_requires_plaintext_even_when_ciphertext_and_home_config_exist(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    path = tmp_path / "private config.yaml.gpg"
-    config_decryptor.write_text(
-        '#!/bin/sh\n[ "$1" = decrypt-config ] && [ "$#" -eq 2 ] && cat "$2"\n',
-        encoding="utf-8",
-    )
+    control_dir = tmp_path / "control"
+    control_dir.mkdir()
+    (control_dir / "config.yaml.gpg").write_bytes(b"ciphertext")
+    home_config = tmp_path / ".config/codespace/config.yaml"
+    home_config.parent.mkdir(parents=True)
     example = Path(__file__).resolve().parents[1] / "config.example.yaml"
-    path.write_bytes(example.read_bytes())
+    home_config.write_bytes(example.read_bytes())
+    monkeypatch.setenv("HOME", str(tmp_path))
 
-    assert load_config(path) == parse_config(example.read_bytes())
-
-
-def test_load_config_does_not_use_failed_csecret_output(
-    tmp_path: Path, config_decryptor: Path
-) -> None:
-    path = tmp_path / "config.yaml.gpg"
-    config_decryptor.write_text(
-        "#!/bin/sh\nprintf 'private-data\\n'\nprintf 'private-error\\n' >&2\nexit 1\n",
-        encoding="utf-8",
-    )
-
-    with pytest.raises(RuntimeError, match="cannot decrypt Codespace config") as exc:
-        load_config(path)
-    assert "private-" not in str(exc.value)
+    with pytest.raises(FileNotFoundError):
+        load_config(control_dir / "config.yaml")
 
 
-def test_load_config_hides_invalid_yaml_content(tmp_path: Path, config_decryptor: Path) -> None:
-    config_decryptor.write_text("#!/bin/sh\nprintf 'private-data: [\\n'\n", encoding="utf-8")
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"- invalid\n",
+        b"private-data: [\n",
+        (
+            b"hosts: {}\nproject_defaults:\n  container:\n    image: 123\n"
+            b"secrets:\n  key: private-data\n"
+        ),
+    ],
+)
+def test_load_config_hides_invalid_yaml_and_schema_content(tmp_path: Path, content: bytes) -> None:
+    path = tmp_path / "config.yaml"
+    path.write_bytes(content)
 
     with pytest.raises(ValueError, match="invalid Codespace config") as exc:
-        load_config(tmp_path / "config.yaml.gpg")
+        load_config(path)
     assert "private-data" not in str(exc.value)
 
 

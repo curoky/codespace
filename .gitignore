@@ -20,7 +20,7 @@ node_modules/
 *.wsl
 dist/
 
-# Keep the private deployment editing copy and its atomic-write files out of Git.
+# Keep the private deployment plaintext and its atomic-write files out of Git.
 /config.yaml
 /control/config.yaml
 /control/config.yaml.??????

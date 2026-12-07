@@ -8,7 +8,7 @@ description: 使用 csecret 读取个人凭据；用户明确要求维护时更�
 - 日常用 `/opt/csecret/csecret.sh get KEY`（Workspace）或 `~/.local/bin/csecret get KEY`
   （macOS）。输出原始 value，不追加换行；不读取维护明文或展示真实凭据。
   Linux key 来自 `/run/secrets/codespace_workspace_key`；macOS 来自
-  `~/.config/codespace/config.yaml` 的 `secrets.codespace_workspace_key`，缺失时停止。
+  同一 checkout 的 `control/config.yaml` 的 `secrets.codespace_workspace_key`，缺失时停止。
 - 仅用户明确要求维护时，在仓库的 `tools/csecret/`
   执行 `./csecret.sh decrypt`，编辑 `secrets.json`，再执行 `./csecret.sh encrypt`。
   数据为平铺字符串对象，条目名用小写 snake_case，按所属项目或工具加前缀；只提交密文，不提交明文或 key。

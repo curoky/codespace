@@ -21,6 +21,7 @@ setup() {
   csecret="$HOME/.local/bin/csecret"
   config="$repo/control/config.yaml.gpg"
   config_source="$BATS_TEST_TMPDIR/config.yaml"
+  config_plaintext="$repo/control/config.yaml"
   plaintext="$csecret_dir/secrets.json"
   ciphertext="$plaintext.gpg"
   startup="$csecret_dir/startup.sh"
@@ -29,6 +30,7 @@ setup() {
   ln -s "$csecret_dir/csecret.sh" "$csecret"
   printf '%s\n' '# fixture' 'secrets:' '  codespace_workspace_key: fixture-passphrase' '' >"$config_source"
   "$csecret" encrypt-config "$config_source" "$config"
+  cp "$config_source" "$config_plaintext"
   printf '%s\n' '{"fixture":"fixture-value\n"}' >"$plaintext"
 }
 
@@ -61,17 +63,16 @@ write_startup() {
 @test "csecret authenticates the entire config before streaming it byte for byte" {
   "$csecret" decrypt-config "$config" >"$BATS_TEST_TMPDIR/decrypted.yaml"
   cmp "$config_source" "$BATS_TEST_TMPDIR/decrypted.yaml"
-  [ ! -e "${config%.gpg}" ]
+  cmp "$config_source" "$config_plaintext"
 
   "$csecret" encrypt
   truncate_ciphertext "$config"
-  cp "$config_source" "${config%.gpg}"
   run --separate-stderr "$csecret" decrypt-config "$config"
   [ "$status" -ne 0 ]
   [ -z "$output" ]
   run --separate-stderr "$csecret" get fixture
-  [ "$status" -ne 0 ]
-  [ -z "$output" ]
+  [ "$status" -eq 0 ]
+  [ "$output" = fixture-value ]
 }
 
 @test "csecret writes an authenticated config editing copy atomically with mode 0600" {
@@ -92,7 +93,7 @@ write_startup() {
   cmp "$config_source" "$draft"
 }
 
-@test "csecret needs the Keychain key for config and Workspace credentials" {
+@test "csecret needs Keychain only for config encryption and decryption" {
   "$csecret" encrypt
   # shellcheck disable=SC2329 # Invoked by the csecret child shell.
   security() { return 1; }
@@ -102,8 +103,44 @@ write_startup() {
   [ -z "$output" ]
   [[ "$stderr" == *'macOS Keychain'* ]]
   run --separate-stderr "$csecret" get fixture
+  [ "$status" -eq 0 ]
+  [ "$output" = fixture-value ]
+}
+
+@test "csecret resolves the Workspace key from checkout independently of Home and cwd" {
+  "$csecret" encrypt
+  mkdir -p "$HOME/.config/codespace" "$BATS_TEST_TMPDIR/elsewhere"
+  printf '%s\n' 'secrets:' '  codespace_workspace_key: wrong-key' >"$HOME/.config/codespace/config.yaml"
+  cd "$BATS_TEST_TMPDIR/elsewhere"
+  run --separate-stderr "$csecret" get fixture
+  [ "$status" -eq 0 ]
+  [ "$output" = fixture-value ]
+
+  rm "$config_plaintext"
+  run --separate-stderr "$csecret" get fixture
   [ "$status" -ne 0 ]
   [ -z "$output" ]
+  [[ "$stderr" == *'control/config.yaml'* ]]
+}
+
+@test "csecret rejects invalid Workspace key config without exposing content" {
+  "$csecret" encrypt
+  local content
+  for content in \
+    'secrets: {codespace_workspace_key: null}' \
+    'secrets: {codespace_workspace_key: 123}' \
+    'secrets: {codespace_workspace_key: "  "}' \
+    'secrets: {codespace_workspace_key: private-data}
+---
+secrets: {codespace_workspace_key: private-data}' \
+    'secrets: {codespace_workspace_key: private-data, broken: [}'; do
+    printf '%s\n' "$content" >"$config_plaintext"
+    run --separate-stderr "$csecret" get fixture
+    [ "$status" -ne 0 ]
+    [ -z "$output" ]
+    [[ "$stderr" == *'control/config.yaml'* ]]
+    [[ "$stderr" != *private-data* ]]
+  done
 }
 
 @test "csecret round-trips OCB ciphertext and get preserves the value byte for byte" {
