@@ -26,8 +26,10 @@ setup() {
     [ "$HOME/.ssh/codespace/known_hosts" -ef "$WORKSPACE_HOME/.ssh/known_hosts" ]
     [ ! -L "$HOME/.ssh/codespace/workspace_login_key_ed25519" ]
     [ "$(<"$HOME/.ssh/codespace/workspace_login_key_ed25519")" = local-identity ]
-    [ "$HOME/.local/bin/csecret" -ef "$MACOS_DIR/../tools/csecret/csecret.sh" ]
-    [ -x "$HOME/.local/bin/csecret" ]
+    [ ! -e "$HOME/.local/bin/csecret" ]
+    [ ! -L "$HOME/.local/bin/csecret" ]
+    [ ! -e "$HOME/.local/bin/secret.json" ]
+    [ ! -L "$HOME/.local/bin/secret.json" ]
     [ ! -L "$HOME/.npmrc" ]
     cmp "$HOME/.npmrc" "$BATS_TEST_TMPDIR/source"
     [ "$(<"$BATS_TEST_TMPDIR/private")" = private-token ]
@@ -40,6 +42,28 @@ setup() {
     printf 'local-edit\n' >"$HOME/.npmrc"
     cmp "$WORKSPACE_HOME/.npmrc" "$BATS_TEST_TMPDIR/source"
   done
+}
+
+@test "Atuin login reads credentials from the fixed checkout without a Home launcher" {
+  local cli="$HOME/workspace/codespace/tools/csecret/csecret.sh"
+  mkdir -p "$(dirname "$cli")"
+  # shellcheck disable=SC2016 # Arguments belong to the fixture executable.
+  printf '%s\n' '#!/bin/sh' '[ "$1" = get ] || exit 1' 'case "$2" in' \
+    '  atuin_username) printf fixture-user ;;' \
+    '  atuin_password) printf fixture-password ;;' \
+    '  atuin_encryption_key) printf fixture-key ;;' \
+    '  *) exit 1 ;;' 'esac' >"$cli"
+  chmod 700 "$cli"
+
+  # shellcheck disable=SC2329 # Invoked by the maintenance script.
+  atuin() {
+    [[ "$*" == 'login --username fixture-user' &&
+      "$ATUIN_PASSWORD" == fixture-password && "$ATUIN_ENCRYPTION_KEY" == fixture-key ]]
+  }
+  export -f atuin
+
+  run "$MACOS_DIR/maintenance/atuin-login.sh"
+  [ "$status" -eq 0 ]
 }
 
 @test "T3's dedicated Codex home keeps local state and links the shared rules and skills" {

@@ -23,3 +23,7 @@ chmod 0700 /home/x/.ssh
 chmod 0755 /etc/ssh/authorized_keys
 chmod 0644 /etc/ssh/authorized_keys/x
 chmod 0440 /etc/sudoers
+chmod -R u=rwX,go=rX /opt/csecret
+
+# Let x reach its root-owned startup scripts, independent of checkout umask.
+chmod a+x /etc/s6 /etc/s6/s6-rc.d{,/init,/init/extra-init,/auth,/auth/codex-llmbox-init}

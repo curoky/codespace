@@ -43,7 +43,7 @@ jobs:
         run: |
           set -euo pipefail
           eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
-          brew install bats-core ffmpeg gnupg go-task jq shellcheck shfmt yq
+          brew install bats-core execline ffmpeg gnupg go-task jq shellcheck shfmt yq
           echo "${HOMEBREW_PREFIX}/bin" >>"${GITHUB_PATH}"
 
       - name: Sync locked dependencies

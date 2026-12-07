@@ -33,7 +33,8 @@ description: 安装、升级、修复或检查本项目 macOS 工具、Home 配�
 6. Screen Task 安装并启动：`task screen-task:install` → `task screen-task:enable`
 
 增量只补前置依赖，不重跑整条链；Atuin daemon/login 均先确认共享配置已装配，
-Atuin login 和 Codex LLMBox 使用 Home 装配提供的 `~/.local/bin/csecret`。
+Atuin login 和 Codex LLMBox 直接调用 checkout 中的 [csecret.sh](../../../tools/csecret/csecret.sh)，
+不依赖 Home 装配凭据入口。
 [Screen Task](../../../macos/apps/screen-task/AGENTS.md) 的默认维护目标是
 executable 已安装且用户 LaunchAgent 已启动。executable 缺失或源码变化时先执行
 `task screen-task:install`，随后 `task screen-task:enable` 装配并启动；仅服务未运行或

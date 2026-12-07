@@ -1,0 +1,13 @@
+#!/usr/local/bin/execlineb -P
+
+redirfd -w 1 /var/log/s6.extra-init.log
+fdmove -c 2 1
+define script /etc/s6/s6-rc.d/init/extra-init/extra-init.sh
+if { rm -f -- $script }
+if { /opt/csecret/csecret.sh decrypt-file ${script}.gpg }
+if { chgrp x $script }
+if { chmod 0640 $script }
+s6-setuidgid x
+s6-env HOME=/home/x
+cd /home/x
+bash $script

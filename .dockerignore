@@ -1,53 +1,58 @@
-# Repository metadata is not part of image inputs.
-.git
+# Repository metadata and local-only projects
+/.git
 /.trae
-
-# Local-only setup and deployment secrets are not image build inputs.
+/control
 /macos
 /windows
-/control
-/config.yaml
+/*config.yaml*
 
-# macOS cruft
+# Local and build artifacts
 **/.DS_Store
-
-# Prevent local copies of SSH credentials from entering the image.
-/remote/workspace/rootfs/home/x/.ssh/workspace_login_key_ed25519
-/remote/workspace/rootfs/home/x/.ssh/workspace_login_key_ed25519.pub
-/remote/workspace/rootfs/home/x/.ssh/workspace_login_key_ed25519.gpg
-/remote/workspace/rootfs/home/x/.ssh/authorized_keys
-/remote/workspace/rootfs/etc/ssh/*_key
-/remote/workspace/rootfs/etc/ssh/*_key.pub
-
-# Only the csecret CLI and its encrypted data belong in images.
-/tools/csecret/*
-!/tools/csecret/csecret.sh
-!/tools/csecret/secrets.json.gpg
-!/tools/csecret/startup.sh.gpg
-
-# Python virtualenvs & caches (regenerated in-image; ~170M of build context)
-.venv
-**/.venv
-**/__pycache__
-**/*.py[cod]
-.mypy_cache
-.pytest_cache
-.ruff_cache
-.coverage
-.coverage.*
-htmlcov
-
-# ASR weights and regression artifacts are never image inputs.
-remote/applications/transcription/models/*/weights
-remote/applications/transcription/regression
-
-# Node dependencies are never needed in image build contexts.
-**/node_modules
-
-# Build outputs & packages
-/tools/codex-llmbox/bin
 *.deb
 *.tar
 *.wsl
 Brewfile.lock.json
 tmp
+/tools/codex-llmbox/bin
+
+# Tool caches and dependencies
+**/.venv
+**/__pycache__
+**/*.py[cod]
+**/.coverage
+**/.coverage.*
+**/htmlcov
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/node_modules
+
+# ASR weights and regression artifacts are not image inputs
+/remote/applications/transcription/models/*/weights
+/remote/applications/transcription/regression
+
+# Only these files ship from tools/csecret; local keys and drafts never ship
+/tools/csecret/*
+!/tools/csecret/AGENTS.md
+!/tools/csecret/Taskfile.yaml
+!/tools/csecret/csecret.sh
+!/tools/csecret/secrets.json.gpg
+
+# Workspace s6 payloads: ship only the canonical ciphertext
+/remote/workspace/rootfs/etc/s6/s6-rc.d/auth/codex-llmbox-init/*llmbox-init.sh*
+!/remote/workspace/rootfs/etc/s6/s6-rc.d/auth/codex-llmbox-init/llmbox-init.sh.gpg
+/remote/workspace/rootfs/etc/s6/s6-rc.d/init/extra-init/*extra-init.sh*
+!/remote/workspace/rootfs/etc/s6/s6-rc.d/init/extra-init/extra-init.sh.gpg
+/remote/workspace/rootfs/etc/s6/s6-rc.d/init/hosts-init/*hosts.txt*
+!/remote/workspace/rootfs/etc/s6/s6-rc.d/init/hosts-init/hosts.txt.gpg
+
+# Exclude retired job directories entirely: s6-rc-compile expects a type in each directory
+/remote/workspace/rootfs/etc/s6/s6-rc.d/init/csecret-startup
+/remote/workspace/rootfs/etc/s6/s6-rc.d/init/startup-files-decrypt
+/remote/workspace/rootfs/etc/s6/s6-rc.d/init/workspace-startup
+
+# Workspace SSH: ship the host ciphertext, not the client key or editing copies
+/remote/workspace/rootfs/etc/ssh/*ssh_host_*_key*
+!/remote/workspace/rootfs/etc/ssh/ssh_host_ed25519_key.gpg
+/remote/workspace/rootfs/home/x/.ssh/*authorized_keys*
+/remote/workspace/rootfs/home/x/.ssh/*workspace_login_key_ed25519*

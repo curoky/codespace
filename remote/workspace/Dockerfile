@@ -232,13 +232,8 @@ COPY --link remote/runtime/s6/shared/services/ /etc/s6/s6-rc.d/services/
 COPY --link remote/workspace/rootfs/opt/ /opt/
 COPY --link remote/workspace/rootfs/usr/ /usr/
 COPY --link --chown=5230:5230 remote/workspace/rootfs/home/x/ /home/x/
-
 COPY --link --from=stage_sb /usr/local /usr/local
-
-# sshd and the unprivileged jobs share this root-owned installation.
 COPY --link tools/csecret/ /opt/csecret/
-RUN chmod 0755 /opt/csecret /opt/csecret/csecret.sh \
-  && chmod 0644 /opt/csecret/secrets.json.gpg /opt/csecret/startup.sh.gpg
 
 # Configure only rootfs and standalone tools; later SDK layers stay lazy on cache hits.
 RUN --mount=type=bind,source=remote/workspace/scripts/configure-system.sh,target=/tmp/configure-system.sh \
