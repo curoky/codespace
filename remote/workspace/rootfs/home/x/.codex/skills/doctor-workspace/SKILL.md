@@ -9,6 +9,9 @@ description: 对当前 Workspace 容器做无症状、只读优先的系统环�
 Workspace，不是当前 repository 的代码质量，也不是承载它的 Host。WSL 继承环境可检查，
 但须按实际 boot、挂载和服务合同判断，不套用受管 Workspace 的启动预期。
 
+要从 Codespace checkout 构建并验收候选镜像，用仓库级 `$test-workspace`；它可以在测试
+容器内复用本 skill 的只读探针，但整套 s6 启动、功能与停机验收仍由镜像测试负责。
+
 ## Boundaries
 
 - 默认只诊断，不安装/升级系统工具或 runtime，不修复、重启服务、修改配置/权限或清理

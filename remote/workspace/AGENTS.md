@@ -48,11 +48,12 @@ LLVM 不带完整 SDK 或 sysroot；LLDB 自带 CPython，升级 LLVM 时核对 
 
 ## Validation
 
-- **主镜像与服务**：用 [build.sh](build.sh) 构建，验证无 Toolpack 启动。改服务行为时检查实际启停、
-  认证、readiness 和状态；AI 入口加查模型权限，T3 加查 policy/PTY。改[共享 s6](../runtime/s6/) 时，
+- **主镜像与服务**：按 [test-workspace](../../.agents/skills/test-workspace/SKILL.md) 本地完整构建、
+  启动并验证无 Toolpack 的容器。改服务行为时检查实际启停、认证、readiness 和状态；
+  AI 入口加查模型权限，T3 加查 policy/PTY。改[共享 s6](../runtime/s6/) 时，
   也构建受影响的 [Service 镜像](../../.github/workflows/publish-service-container-images.yaml)，验证 graph 和启停。
-- **Toolpack**：用 `build.sh --toolpack` 构建，检查实际挂载、权限及 runtime 绑定。LLVM 用兼容的
-  sysroot 和 linker 实际编译；仅 IPv6 的构建环境可传 `--build-arg PREFER_IPV6=true` 给 Coursier。
+- **Toolpack**：按 [Toolpack 验证](../../.agents/skills/test-workspace/references/integration.md#toolpack)
+  本地构建并实际只读挂载，检查权限与 runtime 绑定。
 - **WSL**：在 [Windows](../../windows/AGENTS.md) 验证导入、启动与 SSH。
 - **发布**：核对 Bake `--print` 和受影响的
   [主镜像](../../.github/workflows/publish-workspace-container-images.yaml) 或
