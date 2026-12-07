@@ -14,8 +14,8 @@ description: 使用 csecret 读取个人凭据；用户明确要求维护时更�
   不链接到 Home、不入 Git 或镜像，不在日志或命令参数中传递真实凭据。
 - 仅用户明确要求维护时，在仓库的 `tools/csecret/` 执行 `task decrypt`，编辑
   `secrets.json`，再执行 `task encrypt`。首次没有本地明文时，用环境变量或 Workspace 挂载提供口令。
-  解密保留原有的本地口令字段，加密不将它写入密文。
-  数据为平铺字符串对象，条目名用小写 snake_case，按所属项目或工具加前缀；只提交密文，不提交明文或 key。
+  两个任务处理完整 JSON，包括 `codespace_workspace_key`；密文中的口令不能用来首次解锁自身。
+  数据为平铺字符串对象，条目名用小写 snake_case，按所属项目或工具加前缀；只提交密文，不提交明文。
 - 独立文件用 `csecret.sh decrypt-file FILE.gpg` 和 `csecret.sh encrypt-file FILE` 在原目录维护
   （macOS 直接指定仓库脚本的路径）。
   Workspace 启动密文按消费者放在 `remote/workspace/rootfs/etc/s6/s6-rc.d/` 下：

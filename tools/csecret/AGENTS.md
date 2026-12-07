@@ -12,9 +12,10 @@
   `/opt/csecret/csecret.sh` 其次读取 Podman 挂载的 `/run/secrets/codespace_workspace_key`。
   最后读取脚本真实路径旁的 `secrets.json` 中的 `codespace_workspace_key`。
   该 JSON 不链接到 Home，不入 Git 或镜像。
-- `task decrypt` 保留本地 `codespace_workspace_key`；`task encrypt` 不把该字段写入密文。
+- `task decrypt` 和 `task encrypt` 处理完整 JSON，包含 `codespace_workspace_key`。
+  首次没有本地明文时仍需从环境变量或 Workspace secret 挂载提供口令。
 - 只读写 GnuPG AES-256-OCB（AEAD）密文；macOS 与 Workspace 的 GnuPG 都须支持 OCB。
-- key 只经内存/stdin 传给 GPG；`get` 认证完整密文后才输出值，不落地明文。明文和 key 不入 Git 或镜像。
+- key 只经内存/stdin 传给 GPG；`get` 认证完整密文后才输出值，不落地明文。明文（含口令）不入 Git 或镜像。
 - `encrypt-file FILE` 在原文件旁生成 `FILE.gpg`，不删除明文。
   `decrypt-file FILE.gpg [OUTPUT|-]` 默认写回同目录，也可指定目的文件或 stdout。
   只有完整认证后才发布明文；文件输出以 `0600` 原子替换目标。

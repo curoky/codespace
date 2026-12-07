@@ -177,15 +177,15 @@ mode_of() {
   [ "$status" -eq 2 ]
 }
 
-@test "csecret maintenance keeps the key in the local store only" {
+@test "csecret maintenance round-trips the complete store including the Workspace key" {
+  cp "$plaintext" "$BATS_TEST_TMPDIR/expected"
   task --dir "$csecret_dir" encrypt
-  "$csecret" decrypt-file "$ciphertext" - | jq -e 'has("codespace_workspace_key") | not'
-  printf '%s\n' '{"codespace_workspace_key":"fixture-passphrase","fixture":"stale"}' >"$plaintext"
-  task --dir "$csecret_dir" decrypt
-  jq -e '.codespace_workspace_key == "fixture-passphrase" and .fixture == "fixture-value\n"' "$plaintext"
+  "$csecret" decrypt-file "$ciphertext" - | cmp "$BATS_TEST_TMPDIR/expected" -
+  rm "$plaintext"
+  CODESPACE_WORKSPACE_KEY=fixture-passphrase task --dir "$csecret_dir" decrypt
+  cmp "$plaintext" "$BATS_TEST_TMPDIR/expected"
   [ "$(mode_of "$plaintext")" = 600 ]
 
-  cp "$plaintext" "$BATS_TEST_TMPDIR/expected"
   truncate_ciphertext "$ciphertext"
   run task --dir "$csecret_dir" decrypt
   [ "$status" -ne 0 ]

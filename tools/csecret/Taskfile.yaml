@@ -2,36 +2,13 @@ version: '3'
 
 tasks:
   decrypt:
-    desc: 解密 secrets.json.gpg 并保留 secrets.json 中的本地解密口令
+    desc: 完整解密 secrets.json.gpg 到 secrets.json
     silent: true
     cmds:
-      - |
-        bash -eu <<'BASH'
-        umask 077
-        test ! -d secrets.json
-        work="$(mktemp -d .secrets.json.XXXXXX)"
-        trap 'rm -rf -- "$work"' EXIT
-        ./csecret.sh decrypt-file secrets.json.gpg "$work/decrypted.json"
-        local_store=/dev/null
-        if [ -f secrets.json ]; then local_store=secrets.json; fi
-        jq -e --slurpfile local "$local_store" '
-          del(.codespace_workspace_key)
-          + ($local[0] // {} | with_entries(select(.key == "codespace_workspace_key")))
-        ' "$work/decrypted.json" > "$work/secrets.json" 2>/dev/null
-        mv -- "$work/secrets.json" secrets.json
-        BASH
+      - ./csecret.sh decrypt-file secrets.json.gpg
 
   encrypt:
-    desc: 加密 secrets.json 中的凭据，不包含本地解密口令
+    desc: 完整加密 secrets.json 到 secrets.json.gpg
     silent: true
     cmds:
-      - |
-        bash -eu <<'BASH'
-        umask 077
-        test ! -d secrets.json.gpg
-        work="$(mktemp -d .secrets.json.XXXXXX)"
-        trap 'rm -rf -- "$work"' EXIT
-        jq -e 'del(.codespace_workspace_key)' secrets.json > "$work/secrets.json" 2>/dev/null
-        ./csecret.sh encrypt-file "$work/secrets.json"
-        mv -- "$work/secrets.json.gpg" secrets.json.gpg
-        BASH
+      - ./csecret.sh encrypt-file secrets.json
