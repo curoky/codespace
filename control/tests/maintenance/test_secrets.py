@@ -2,16 +2,33 @@
 
 from __future__ import annotations
 
+import json
 from io import StringIO
+from pathlib import Path
 from threading import Barrier
 
 import pytest
 from rich.console import Console
 
+from control import credentials
 from control.config import Config
 from control.maintenance import secrets
+from control.workspaces import WORKSPACE_KEY_SECRET
 
 from .conftest import TransportInstaller
+
+WORKSPACE_KEY_VALUE = "fixture-workspace-value"
+
+
+@pytest.fixture(autouse=True)
+def workspace_secrets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    path = tmp_path / "secrets.json"
+    path.write_text(
+        json.dumps({WORKSPACE_KEY_SECRET: WORKSPACE_KEY_VALUE, "unrelated_token": "private-data"}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(credentials, "SECRETS_PATH", path)
+    return path
 
 
 class FakeSecrets:
@@ -54,6 +71,7 @@ def test_sync_plans_all_hosts_before_applying_changes(
     configured = Config.model_validate(
         {**config.model_dump(), "secrets": {"api_token": "value", "new": "created"}}
     )
+    names = ["api_token", WORKSPACE_KEY_SECRET, "new"]
     stores = {
         "home": FakeSecrets({"api_token": b"old"}),
         "office": FakeSecrets(),
@@ -63,7 +81,7 @@ def test_sync_plans_all_hosts_before_applying_changes(
     create = FakeSecrets.create
 
     def create_after_plan(store: FakeSecrets, name: str, value: bytes) -> None:
-        assert all(item.inspected == ["api_token", "new"] for item in stores.values())
+        assert all(item.inspected == names for item in stores.values())
         assert "home" in stream.getvalue() and "office" in stream.getvalue()
         assert "Applied" not in stream.getvalue()
         create(store, name, value)
@@ -81,18 +99,61 @@ def test_sync_plans_all_hosts_before_applying_changes(
 
     assert all(client.closed for client in clients)
     assert options == {"hosts": ["home", "office"], "client_timeout": secrets._CLIENT_TIMEOUT}
-    assert stores["home"].values == (
-        {"api_token": b"value", "new": b"created"} if apply else {"api_token": b"old"}
-    )
-    assert stores["office"].values == ({"api_token": b"value", "new": b"created"} if apply else {})
+    synced = {
+        "api_token": b"value",
+        WORKSPACE_KEY_SECRET: WORKSPACE_KEY_VALUE.encode(),
+        "new": b"created",
+    }
+    assert stores["home"].values == (synced if apply else {"api_token": b"old"})
+    assert stores["office"].values == (synced if apply else {})
     assert ("Applied" if apply else "Dry run") in stream.getvalue()
-    assert all(store.inspected == ["api_token", "new"] for store in stores.values())
-    assert stores["home"].writes == (
-        [("remove", "api_token"), ("create", "api_token"), ("create", "new")] if apply else []
-    )
-    assert stores["office"].writes == (
-        [("create", "api_token"), ("create", "new")] if apply else []
-    )
+    assert WORKSPACE_KEY_VALUE not in stream.getvalue()
+    assert "unrelated_token" not in stream.getvalue()
+    assert all(store.inspected == names for store in stores.values())
+    creates = [("create", name) for name in names]
+    assert stores["home"].writes == ([("remove", "api_token"), *creates] if apply else [])
+    assert stores["office"].writes == (creates if apply else [])
+
+
+@pytest.mark.parametrize("key", [None, False, "   ", "private\x00data"])
+def test_sync_rejects_missing_or_invalid_json_key_before_contacting_hosts(
+    config: Config,
+    workspace_secrets: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    key: object,
+) -> None:
+    data = {} if key is None else {WORKSPACE_KEY_SECRET: key}
+    workspace_secrets.write_text(json.dumps(data), encoding="utf-8")
+    monkeypatch.setattr(secrets, "load_config", lambda _path: config)
+    monkeypatch.setenv("CODESPACE_WORKSPACE_KEY", "not-a-sync-source")
+
+    def unexpected_transport(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("invalid local secrets must be rejected before connecting to hosts")
+
+    monkeypatch.setattr(secrets, "PodmanTransport", unexpected_transport)
+    with pytest.raises(RuntimeError, match=rf"secrets\.json.*{WORKSPACE_KEY_SECRET}") as error:
+        secrets.sync(apply=True)
+    assert "private" not in str(error.value)
+
+
+def test_sync_without_workspace_mount_does_not_read_or_publish_workspace_key(
+    config: Config,
+    workspace_secrets: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    install_transport: TransportInstaller,
+) -> None:
+    data = config.model_dump()
+    data["project_defaults"]["container"]["secrets"] = []
+    data["secrets"] = {"api_token": "value"}
+    configured = Config.model_validate(data)
+    clients = {host: FakeClient(FakeSecrets()) for host in configured.hosts}
+    workspace_secrets.unlink()
+    monkeypatch.setattr(secrets, "load_config", lambda _path: configured)
+    install_transport(secrets, clients.__getitem__)
+
+    secrets.sync(apply=True, console=Console(file=StringIO()))
+
+    assert all(client.secrets.values == {"api_token": b"value"} for client in clients.values())
 
 
 @pytest.mark.parametrize("failure", ["connect", "inventory"])
@@ -136,8 +197,7 @@ def test_sync_scans_and_applies_hosts_concurrently(
     monkeypatch: pytest.MonkeyPatch,
     install_transport: TransportInstaller,
 ) -> None:
-    configured = Config.model_validate({**config.model_dump(), "secrets": {"token": "value"}})
-    clients = {host: FakeClient(FakeSecrets()) for host in configured.hosts}
+    clients = {host: FakeClient(FakeSecrets()) for host in config.hosts}
     scanned = Barrier(len(clients))
     applied = Barrier(len(clients))
 
@@ -147,16 +207,21 @@ def test_sync_scans_and_applies_hosts_concurrently(
         return False
 
     def create(self: FakeSecrets, name: str, value: bytes) -> None:
-        assert all(client.secrets.inspected == ["token"] for client in clients.values())
+        assert all(
+            client.secrets.inspected == [WORKSPACE_KEY_SECRET] for client in clients.values()
+        )
         applied.wait(timeout=5)
         self.values[name] = value
 
-    monkeypatch.setattr(secrets, "load_config", lambda _path: configured)
+    monkeypatch.setattr(secrets, "load_config", lambda _path: config)
     monkeypatch.setattr(FakeSecrets, "exists", exists)
     monkeypatch.setattr(FakeSecrets, "create", create)
     install_transport(secrets, clients.__getitem__)
 
     secrets.sync(apply=True, console=Console(file=StringIO()))
 
-    assert all(client.secrets.values == {"token": b"value"} for client in clients.values())
+    assert all(
+        client.secrets.values == {WORKSPACE_KEY_SECRET: WORKSPACE_KEY_VALUE.encode()}
+        for client in clients.values()
+    )
     assert all(client.closed for client in clients.values())

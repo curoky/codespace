@@ -1,4 +1,4 @@
-"""Single-file configuration schema and placement resolution."""
+"""Deployment configuration schema and placement resolution."""
 
 from __future__ import annotations
 
@@ -167,6 +167,8 @@ class Config(FrozenModel):
 
     @model_validator(mode="after")
     def _validate_contracts(self) -> Config:
+        if WORKSPACE_KEY_SECRET in self.secrets:
+            raise ValueError(f"store {WORKSPACE_KEY_SECRET!r} in tools/csecret/secrets.json")
         if self.project_defaults.container.image is None:
             raise ValueError("project_defaults.container.image is required")
         fixed_ports: set[int] = set()
@@ -191,10 +193,6 @@ class Config(FrozenModel):
                         f"encrypted project {project_id!r} must mount secret "
                         f"{WORKSPACE_KEY_SECRET!r} in container config"
                     )
-            if self.project_encrypted(project_id) and WORKSPACE_KEY_SECRET not in self.secrets:
-                raise ValueError(
-                    f"encrypted project {project_id!r} requires secret {WORKSPACE_KEY_SECRET!r}"
-                )
         for service_id, service in self.services.items():
             for host in service.hosts:
                 if host not in self.hosts:

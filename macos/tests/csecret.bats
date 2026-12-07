@@ -30,7 +30,7 @@ setup() {
   marker="$HOME/startup-ran"
   s6_dir="$BATS_TEST_DIRNAME/../../remote/workspace/rootfs/etc/s6/s6-rc.d"
   cp "$BATS_TEST_DIRNAME/../../tools/csecret/"{csecret.sh,Taskfile.yaml} "$csecret_dir/"
-  printf '%s\n' '# fixture' 'secrets:' '  codespace_workspace_key: fixture-passphrase' '' >"$config_source"
+  printf '%s\n' '# fixture' 'hosts:' '  fixture: {}' '' >"$config_source"
   printf '%s\n' '{"codespace_workspace_key":"fixture-passphrase","fixture":"fixture-value\n","empty":""}' >"$plaintext"
 }
 

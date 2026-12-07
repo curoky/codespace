@@ -386,28 +386,32 @@ def test_unknown_host_reference_is_rejected(config: Config) -> None:
         Config.model_validate(data)
 
 
-def test_encrypted_project_requires_syncable_key(config: Config) -> None:
+def test_encrypted_project_requires_workspace_key_mount(config: Config) -> None:
     data = config.model_dump()
     data["projects"]["codespace"]["encrypted"] = True
-    data["secrets"].pop("codespace_workspace_key")
+    data["projects"]["codespace"]["container"] = {"secrets": []}
 
-    with pytest.raises(ValidationError, match="codespace_workspace_key"):
+    with pytest.raises(ValidationError, match="must mount secret 'codespace_workspace_key'"):
         Config.model_validate(data)
 
-    data["secrets"]["codespace_workspace_key"] = "test-key"
-    data["projects"]["codespace"]["container"] = {
-        "secrets": [{"source": "codespace_workspace_key"}]
-    }
-    assert (
-        Config.model_validate(data).workspace_spec("codespace", "home", "default").encrypted is True
-    )
+
+def test_workspace_key_value_is_not_allowed_in_yaml(config: Config, tmp_path: Path) -> None:
+    data = config.model_dump()
+    data["secrets"]["codespace_workspace_key"] = "private-data"
+    with pytest.raises(ValidationError, match=r"secrets\.json"):
+        Config.model_validate(data)
+
+    path = tmp_path / "config.yaml"
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    with pytest.raises(ValueError, match="invalid Codespace config") as error:
+        load_config(path)
+    assert "private-data" not in str(error.value)
 
 
 def test_project_inherits_default_encryption(config: Config) -> None:
     data = config.model_dump()
     data["project_defaults"]["encrypted"] = True
     data["project_defaults"]["container"]["secrets"] = [{"source": "codespace_workspace_key"}]
-    data["secrets"]["codespace_workspace_key"] = "test-key"
 
     inherited = Config.model_validate(data)
     assert inherited.workspace_spec("codespace", "home", "default").encrypted is True

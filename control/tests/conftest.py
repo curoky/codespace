@@ -128,6 +128,5 @@ def config(monkeypatch: pytest.MonkeyPatch) -> Config:
                     },
                 },
             },
-            "secrets": {"codespace_workspace_key": "test-key"},
         }
     )
