@@ -38,8 +38,6 @@ installs:
     # - dprint
     - ethtool
     - exiftool
-    - eza
-    # - eza-ls
     - fd
     - ffmpeg
     - file
