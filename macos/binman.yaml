@@ -31,8 +31,6 @@ installs:
     # - docker-compose
     # - dprint
     - exiftool
-    - eza
-    # - eza-ls
     - fd
     - ffmpeg
     # - file

@@ -90,7 +90,6 @@ brew "git"
 # Optional Rust tools
 # brew "uv"
 # brew "ruff"
-# brew "eza"
 # brew "bat"
 # brew "atuin"
 # brew "fd"
