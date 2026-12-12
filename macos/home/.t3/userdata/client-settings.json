@@ -43,7 +43,7 @@
   "fontFamilyTerminal": "",
   "fontSmoothing": true,
   "onboardingCompletedAt": "2026-12-01T02:54:03.628Z",
-  "githubStarPromptDismissed": false,
+  "githubStarPromptDismissed": true,
   "persistComposerContextStrip": false,
   "favorites": [],
   "providerModelPreferences": {},
@@ -94,6 +94,16 @@
     }
   ],
   "voiceShortcutMode": "auto",
+  "readAloud": {
+    "provider": "off",
+    "environmentId": null,
+    "model": "",
+    "voice": "",
+    "speed": 1,
+    "language": "auto",
+    "skipCodeBlocks": true,
+    "backgroundPlayback": true
+  },
   "speechLanguage": "auto",
   "speechTranslateToEnglish": false,
   "speechCustomWords": [],
