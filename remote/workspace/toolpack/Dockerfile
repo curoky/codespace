@@ -81,7 +81,7 @@ RUN apt-get update -y \
     --with tensorboard-plugin-profile==2.24.2 --with "setuptools==84.2.1"
 
 # ----------------------------------- Java -----------------------------------
-FROM docker.io/golang:1.27.4 AS stage_java_tool
+FROM docker.io/golang:1.27.5 AS stage_java_tool
 WORKDIR /src
 COPY tools/go.mod tools/go.sum ./
 RUN go mod download

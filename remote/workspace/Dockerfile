@@ -61,15 +61,15 @@ RUN apt-get update -y \
 
 # ------------------------------------ Go ------------------------------------
 FROM docker.io/debian:13 AS stage_go
-ADD --checksum=sha256:7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840 \
-  https://go.dev/dl/go1.27.4.linux-amd64.tar.gz \
+ADD --checksum=sha256:174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 \
+  https://go.dev/dl/go1.27.5.linux-amd64.tar.gz \
   /tmp/go.tar.gz
-RUN mkdir -p /home/x/.local/opt/go/go1.27.4 \
-  && tar -xzf /tmp/go.tar.gz --strip-components=1 -C /home/x/.local/opt/go/go1.27.4 \
-  && ln -s go1.27.4 /home/x/.local/opt/go/go1.27
+RUN mkdir -p /home/x/.local/opt/go/go1.27.5 \
+  && tar -xzf /tmp/go.tar.gz --strip-components=1 -C /home/x/.local/opt/go/go1.27.5 \
+  && ln -s go1.27.5 /home/x/.local/opt/go/go1.27
 
 # --------------------------- Workspace executables --------------------------
-FROM docker.io/golang:1.27.4 AS stage_workspace_tools
+FROM docker.io/golang:1.27.5 AS stage_workspace_tools
 ENV CGO_ENABLED=0
 WORKDIR /src
 COPY tools/go.mod tools/go.sum ./
@@ -84,7 +84,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
   && go build -mod=readonly -trimpath -o /out/java-tool ./java-tool \
   && go build -mod=readonly -trimpath -o /out/codex-llmbox ./codex-llmbox
 
-FROM docker.io/golang:1.27.4 AS stage_workspace_agent
+FROM docker.io/golang:1.27.5 AS stage_workspace_agent
 ENV CGO_ENABLED=0
 WORKDIR /src
 COPY remote/workspace/agent/ ./
