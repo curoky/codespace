@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-version="1.27.4"
-expected_sha256="91a44a2b8a716600ad94a4f143e156116620db8828086a6e3602291be9bd0bb4"
+version="1.27.5"
+expected_sha256="fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0"
 destination="$HOME/.local/opt/go/go${version}"
 marker="$destination/.codespace-version"
 
