@@ -38,6 +38,8 @@
     ]
   },
   "projectSettingsFolded": true,
+  "providerDisplayNamesMigrated": true,
+  "githubStarPromptDismissed": true,
   "idleCompaction": "onReturn",
   "defaultThreadEnvMode": "local",
   "textGenerationModelSelection": {

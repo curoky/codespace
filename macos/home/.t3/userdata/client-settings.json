@@ -4,6 +4,7 @@
   "diffColorScheme": "red-green",
   "chatWidth": "wide",
   "htmlPreviewWidth": "chat",
+  "usageLimitsShowUsed": false,
   "effortDisplay": "label",
   "loadBalancingEnabled": false,
   "loadBalancingWeights": {},
@@ -43,8 +44,10 @@
   "fontFamilyTerminal": "",
   "fontSmoothing": true,
   "onboardingCompletedAt": "2026-12-01T02:54:03.628Z",
-  "githubStarPromptDismissed": false,
+  "githubStarPromptDismissed": true,
+  "labsWarningAccepted": false,
   "persistComposerContextStrip": false,
+  "sharedPanelWidth": false,
   "favorites": [],
   "providerModelPreferences": {},
   "pullRequestMergeMethodOverrides": {},
@@ -57,14 +60,18 @@
   "showSkillsInSlashMenu": true,
   "boringSidebarEnabled": true,
   "boringSidebarMultilineRows": true,
+  "threadPopoutWindowsEnabled": false,
   "toolCallVisibility": "showAll",
+  "openThreadsAtLastUserMessage": false,
   "screenReaderAnnouncements": "status",
   "screenReaderWindowTitle": false,
   "threadDetailsUsageEnabled": false,
   "threadDetailsItems": {},
   "threadDetailsOrder": [],
   "sidebarRowLayout": {},
+  "sidebarRowLayoutSetAt": "",
   "sidebarWorkingShelfEnabled": false,
+  "sidebarThreadGroupTint": false,
   "sidebarProjectGroupingMode": "separate",
   "sidebarProjectGroupingOverrides": {
     "68908552-ccec-42c1-8574-51e2d86773eb:/workspace/codespace": "separate"
@@ -94,6 +101,16 @@
     }
   ],
   "voiceShortcutMode": "auto",
+  "readAloud": {
+    "provider": "off",
+    "environmentId": null,
+    "model": "",
+    "voice": "",
+    "speed": 1,
+    "language": "auto",
+    "skipCodeBlocks": true,
+    "backgroundPlayback": true
+  },
   "speechLanguage": "auto",
   "speechTranslateToEnglish": false,
   "speechCustomWords": [],
@@ -116,5 +133,6 @@
   "snapShotFlash": true,
   "snapShotAnimations": true,
   "wordWrap": false,
+  "broadcastMode": false,
   "mathRenderingEnabled": true
 }
