@@ -56,6 +56,7 @@
     "codex": {
       "driver": "codex",
       "displayName": "Codex LLMBox",
+      "usageAccess": "denied",
       "config": {
         "binaryPath": "/opt/homebrew/bin/codex",
         "homePath": "~/.codex-profile-llmbox"
@@ -69,6 +70,7 @@
       "driver": "antigravity",
       "displayName": "Antigravity",
       "enabled": true,
+      "usageAccess": "allowed",
       "config": {
         "binaryPath": "/opt/homebrew/bin/agy"
       }
