@@ -7,6 +7,7 @@
         "driver": "codex",
         "displayName": "Codex LLMBox",
         "enabled": true,
+        "usageAccess": "denied",
         "config": {
           "binaryPath": "/nix/var/nix/profiles/default/bin/codex",
           "homePath": "/home/x/.codex-profile-llmbox"
