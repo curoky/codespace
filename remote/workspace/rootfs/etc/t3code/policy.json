@@ -19,6 +19,7 @@
         "driver": "antigravity",
         "displayName": "Antigravity",
         "enabled": true,
+        "usageAccess": "allowed",
         "config": {
           "binaryPath": "/nix/var/nix/profiles/default/bin/agy"
         }
