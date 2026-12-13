@@ -14,6 +14,18 @@
       },
       "locked": true
     },
+    "providerInstances.antigravity": {
+      "value": {
+        "driver": "antigravity",
+        "displayName": "Antigravity",
+        "enabled": true,
+        "usageAccess": "allowed",
+        "config": {
+          "binaryPath": "/nix/var/nix/profiles/default/bin/agy"
+        }
+      },
+      "locked": true
+    },
     "defaultModelSelection": {
       "value": {
         "instanceId": "codex",
@@ -33,9 +45,21 @@
       "value": false,
       "locked": true
     },
+    "enablePreviewTunnel": {
+      "value": true,
+      "locked": true
+    },
+    "enableProviderUpdateChecks": {
+      "value": false,
+      "locked": true
+    },
+    "defaultAutoPull": {
+      "value": true,
+      "locked": true
+    },
     "defaultThreadEnvMode": {
       "value": "worktree",
-      "locked": false
+      "locked": true
     },
     "worktreesDirectory": {
       "value": "/workspace/.t3-worktrees",
@@ -43,13 +67,15 @@
     },
     "worktreeCleanup": {
       "value": { "mode": "off" },
-      "locked": false
+      "locked": true
     }
   },
   "limits": {
+    "connect": false,
+    "linkedEnvironments": false,
     "telemetry": false,
     "providers": {
-      "allowedDrivers": ["codex"]
+      "allowedDrivers": ["codex", "antigravity"]
     },
     "updates": { "mode": "off" }
   }
