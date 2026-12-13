@@ -23,7 +23,7 @@ on:
       - '!remote/workspace/agent/AGENTS.md'
       - '!tools/**/AGENTS.md'
   schedule:
-    - cron: '0 2 1 * *'
+    - cron: '0 0 * * *' # 08:00 Asia/Shanghai
   workflow_dispatch:
     inputs:
       disable_docker_cache:
