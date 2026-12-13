@@ -179,8 +179,8 @@ RUN node-tool install defuddle@0.19.13 \
 
 # --------------------------------- T3 Code ----------------------------------
 FROM docker.io/debian:13 AS stage_t3code
-ADD --checksum=sha256:fa7dac81fc43fe23a0fca9aff1dfbbd3aee1c34de8081a5c3055246153ced0d2 \
-  https://github.com/pingdotgg/t3code/releases/download/v0.1.14/t3-0.1.14-linux-x64.tar.gz \
+ADD --checksum=sha256:f1ba7ef3a640126cfdffd328e2ddbc3d634aa251189889f10b2242a481d413ca \
+  https://github.com/pingdotgg/t3code/releases/download/v0.1.16/t3-0.1.16-linux-x64.tar.gz \
   /tmp/t3code.tar.gz
 RUN mkdir -p /home/x/.local/opt/t3code \
   && tar -xzf /tmp/t3code.tar.gz --strip-components=1 -C /home/x/.local/opt/t3code \

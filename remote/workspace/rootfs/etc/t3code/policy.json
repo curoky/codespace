@@ -33,9 +33,21 @@
       "value": false,
       "locked": true
     },
+    "enablePreviewTunnel": {
+      "value": true,
+      "locked": true
+    },
+    "enableProviderUpdateChecks": {
+      "value": false,
+      "locked": true
+    },
+    "defaultAutoPull": {
+      "value": true,
+      "locked": true
+    },
     "defaultThreadEnvMode": {
       "value": "worktree",
-      "locked": false
+      "locked": true
     },
     "worktreesDirectory": {
       "value": "/workspace/.t3-worktrees",
@@ -43,10 +55,12 @@
     },
     "worktreeCleanup": {
       "value": { "mode": "off" },
-      "locked": false
+      "locked": true
     }
   },
   "limits": {
+    "connect": false,
+    "linkedEnvironments": false,
     "telemetry": false,
     "providers": {
       "allowedDrivers": ["codex"]
