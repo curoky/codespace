@@ -14,6 +14,17 @@
       },
       "locked": true
     },
+    "providerInstances.antigravity": {
+      "value": {
+        "driver": "antigravity",
+        "displayName": "Antigravity",
+        "enabled": true,
+        "config": {
+          "binaryPath": "/nix/var/nix/profiles/default/bin/agy"
+        }
+      },
+      "locked": true
+    },
     "defaultModelSelection": {
       "value": {
         "instanceId": "codex",
@@ -63,7 +74,7 @@
     "linkedEnvironments": false,
     "telemetry": false,
     "providers": {
-      "allowedDrivers": ["codex"]
+      "allowedDrivers": ["codex", "antigravity"]
     },
     "updates": { "mode": "off" }
   }
