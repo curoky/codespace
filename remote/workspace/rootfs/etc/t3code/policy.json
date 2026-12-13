@@ -59,7 +59,7 @@
       "locked": true
     },
     "defaultThreadEnvMode": {
-      "value": "worktree",
+      "value": "local",
       "locked": true
     },
     "worktreesDirectory": {
