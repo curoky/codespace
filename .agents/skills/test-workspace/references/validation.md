@@ -131,6 +131,7 @@ Rust 这里验证实际 compiler，不以 doctor 的 toolchain metadata 代替�
 | `gocryptfs-workspace` | Smoke 检查 ready 和 `x` 读写；加密场景再用 `findmnt -T /workspace` 确认实际 FUSE 挂载，写读测试文件并验证停机。 |
 | `rclone-http`、`rclone-webdav` | Smoke。HTTP 读回见上；对 `127.0.0.1:8004/workspace/` 做 `PROPFIND`（`Depth: 0`），应返回 207。 |
 | `miniserve-logs` | Smoke。请求 `127.0.0.1:8008/` 检查 HTTP 成功，丢弃响应正文。 |
+| `atop` | Smoke。进程稳定、`/var/log/atop/atop_YYYYMMDD` 已生成且 `x` 可通过 `atop -r` / `atopsar` 读取，未启用内核 `acct`。 |
 | `supercronic` | Smoke。进程稳定且 crontab 可解析（`supercronic -test /etc/supercronic/crontab`）。改定时任务时另证实目标任务实际运行且成功，daemon 启动不代表任务执行。 |
 | `podman` | 本地探针：ready 后以 `x` 执行 `/opt/podman/bin/podman info --format '{{.Host.Security.Rootless}}'` 应为 `true`。运行相关改动再实际启停内层容器。若 `newuidmap` / `newgidmap` 报权限错误，核对 `/proc/1/{uid_map,gid_map}` 与 `/etc/sub{uid,gid}`，确认外层映射不足则记为环境阻塞，不改镜像 UID/GID 或改用 Host Podman。 |
 | `nixcache` | 需要 registry 可达。探测 `127.0.0.1:8009/nix-cache-info`，同时确认进程稳定；若启动失败，查 registry/DNS 与初始索引加载日志。 |
