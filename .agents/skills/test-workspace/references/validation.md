@@ -142,7 +142,8 @@ Rust 这里验证实际 compiler，不以 doctor 的 toolchain metadata 代替�
 | `colab-login` | 有授权输入时以 `x` 确认 `~/.local/share/python_keyring/keyring_pass.cfg` 权限为 `0600` 且非空，日志无凭据输出；联网验证可运行 `colab sessions` / `colab whoami` 检查实际 scope 与可用性。 |
 | `codex-llmbox-init` | 有 key 时以 `x` 确认消费者需要的 `~/.codex/llmbox.config.toml` 和 `llmbox.auth.json` 非空可读，不打印文件；模型授权另做实际调用。 |
 | `secret-mount` | 有 Credential Share 时确认 ready、`/opt/secret` 实为 FUSE 挂载、`x` 能限时访问挂载视图；空 WebDAV 只能证明挂载链路，不能证明真实凭据可用。 |
-| `sshd` | 无 key 时验证未就绪且日志指向缺 key；带 key 时用授权测试密钥与受信任主机公钥真实登录为 `x`，不关闭 host-key 校验。 |
+| `sshd` | 无 key 时验证未就绪且日志指向缺 key；带 key 时用授权测试密钥与受信任主机公钥真实登录为 `x`，确认 `s6.sshd.log` 记录来源地址和公钥指纹、服务重启不截断。 |
+| `sudo` | 用测试凭据通过 PTY 执行无害命令；以 root 确认 `/var/log/sudo/sudo.log` 含命令和会话 ID，并用 `sudoreplay -d /var/log/sudo/sudo-io` 列出和回放会话。直接以 `x` 读取，以及经 `8008`、`8007` 和 `8004` 请求审计文件，均不得成功。 |
 | `workspace-agent` | 通过 Unix socket `/run/codespace-control/agent.sock` 的 `GET /status` 检查 `state=ready`，只取状态字段。改 checkout/Git 行为时另用实际测试仓库，不注册生产 deploy key。 |
 | `paseo`、`t3code` | 分别请求 `127.0.0.1:8030/api/health`、`127.0.0.1:8040/`。HTTP 成功不表示登录、配对、模型权限或 PTY 可用；改到的能力用授权测试账号实测。 |
 

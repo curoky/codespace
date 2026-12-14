@@ -2,5 +2,10 @@ Defaults env_reset
 Defaults targetpw
 Defaults secure_path="/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin"
 
+# Command arguments and recorded I/O can contain secrets. Keep both private.
+Defaults logfile="/var/log/sudo/sudo.log"
+Defaults iolog_dir="/var/log/sudo/sudo-io"
+Defaults log_input, log_output, !log_passwords
+
 root ALL=(ALL:ALL) ALL
 x ALL=(ALL:ALL) ALL
