@@ -1,6 +1,6 @@
 #!/usr/local/bin/execlineb -P
 
-redirfd -w 1 /var/log/s6.gocryptfs-workspace.log
+redirfd -a 1 /var/log/s6.gocryptfs-workspace.log
 fdmove -c 2 1
 
 backtick -n -D false CODESPACE_ENCRYPTED { cat /run/s6/container_environment/CODESPACE_ENCRYPTED }

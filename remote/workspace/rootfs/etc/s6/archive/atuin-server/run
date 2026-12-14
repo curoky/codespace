@@ -1,6 +1,6 @@
 #!/usr/local/bin/execlineb -P
 
-redirfd -w 1 /var/log/s6.atuin-server.log
+redirfd -a 1 /var/log/s6.atuin-server.log
 fdmove -c 2 1
 
 if { test -s /run/secrets/atuin_db_uri }

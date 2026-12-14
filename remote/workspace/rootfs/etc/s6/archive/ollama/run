@@ -1,7 +1,7 @@
 #!/usr/local/bin/execlineb -P
 # 归档服务未预装 Ollama executable；恢复前先按下列路径安装，更新 bundle 并重建 s6 graph。
 
-redirfd -w 1 /var/log/s6.ollama.log
+redirfd -a 1 /var/log/s6.ollama.log
 fdmove -c 2 1
 
 s6-setuidgid x

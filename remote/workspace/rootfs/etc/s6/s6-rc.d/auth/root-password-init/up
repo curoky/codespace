@@ -1,5 +1,5 @@
 #!/usr/local/bin/execlineb -P
 
-redirfd -w 1 /var/log/s6.root-password-init.log
+redirfd -a 1 /var/log/s6.root-password-init.log
 fdmove -c 2 1
 bash /etc/s6/s6-rc.d/auth/root-password-init/run.sh
