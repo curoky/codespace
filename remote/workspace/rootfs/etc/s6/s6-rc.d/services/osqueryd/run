@@ -1,0 +1,19 @@
+#!/usr/local/bin/execlineb -P
+
+redirfd -a 1 /var/log/s6.osqueryd.log
+fdmove -c 2 1
+
+# The Workspace Nix profile is owned by x. Never execute it as root.
+s6-setuidgid x
+s6-env HOME=/home/x
+if { /usr/bin/install -d -m 0700 /home/x/.local/state/osquery }
+cd /home/x/.local/state/osquery
+
+exec /nix/var/nix/profiles/default/bin/osqueryd
+  --config_path=/etc/osquery/osquery.conf
+  --database_path=./osquery.db
+  --pidfile=osqueryd.pid
+  --logger_plugin=filesystem
+  --logger_path=.
+  --logger_mode=0600
+  --disable_extensions

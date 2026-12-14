@@ -219,6 +219,7 @@ RUN export NIX_CONFIG='filter-syscalls = false' \
   && nix-env -iA \
     nixpkgs.codex nixpkgs.claude-code nixpkgs.antigravity-cli \
     nixpkgs.xvfb nixpkgs.xvfb-run nixpkgs.bun nixpkgs.gcc16 \
+    nixpkgs.osquery \
     -p /nix/var/nix/profiles/default \
   && nix-collect-garbage -d \
   && nix-store --optimise

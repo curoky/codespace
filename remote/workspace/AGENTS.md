@@ -16,6 +16,8 @@
 - **本地日志**：s6 job 追加写入 `/var/log/s6.<job>.log`，重启或重跑不清空，不自动轮转。
   Sudo 命令与 I/O 记录可能含敏感数据，只保存在 root 可访问的 `/var/log/sudo`，
   不经 HTTP 或 WebDAV 提供。
+  [osqueryd](rootfs/etc/osquery/osquery.conf) 以 `x` 运行，查询结果留在私有 Home 状态目录，
+  不进入日志浏览服务。它只用于 Workspace 本地排障，不是防篡改或宿主机级审计。
 - **凭据**：`csecret` 只读 `/run/secrets/codespace_workspace_key`。标准容器由 Podman 挂载，
   WSL 由本机配置。sshd 无法解密共享主机密钥时不启动。
   镜像不分发客户端密文或私钥明文。启用 root 密码时由 csecret 注入，保留发行版的 setuid `su`
