@@ -78,8 +78,10 @@ main() {
   } >"$log_file"
 
   cd "$project_dir"
-  nohup "$executable" serve \
-    >>"$log_file" 2>&1 </dev/null &
+  # Detach from the caller's process group without changing the server PID.
+  "$project_dir/.venv/bin/python" -c \
+    'import os, sys; os.setsid(); os.execv(sys.argv[1], sys.argv[1:])' \
+    "$executable" serve >>"$log_file" 2>&1 </dev/null &
   local control_plane_pid=$!
   printf '%s\n' "$control_plane_pid" >"$pid_file"
 
