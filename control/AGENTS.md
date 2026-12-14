@@ -46,7 +46,8 @@ HTTP 只监听 loopback；operation、inventory 和转发属于单进程，不�
   [Workspace](src/control/workspaces/lifecycle.py) 与 [Service](src/control/services.py) 各自编排部署和删除，
   通过进度回调报告步骤，不写 operation store。
 - [Inventory](src/control/inventory.py) 拥有扫描与快照；[Access](src/control/access.py) 负责从实际容器获取
-  转发端点与桌面凭据。两者与生命周期共用 Host 临界区，修改这些链路先读 [DESIGN.md](DESIGN.md)。
+  转发端点与 T3 配对凭据。两者与生命周期共用 Host 临界区，修改这些链路先读
+  [DESIGN.md](DESIGN.md)。
 - [Host](src/control/host/) 封装 OpenSSH、Podman 和远端文件操作；[容器规格](src/control/host/spec.py)
   不依赖 Podman SDK，只有 [容器适配器](src/control/host/container.py) 将规格映射为 Podman 参数。
 

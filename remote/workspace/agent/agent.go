@@ -31,7 +31,6 @@ type agentStatus struct {
 type workspaceAgent struct {
 	sources                  []repositorySource
 	openPath, home, checkout string
-	csecretPath              string
 	mu                       sync.Mutex
 	current                  agentStatus
 	providerReady            chan struct{}
@@ -41,8 +40,7 @@ type workspaceAgent struct {
 func newAgent(sources []repositorySource, openPath, home, checkout string) *workspaceAgent {
 	return &workspaceAgent{
 		sources: sources, openPath: openPath, home: home, checkout: checkout,
-		csecretPath: "/opt/csecret/csecret.sh",
-		current:     agentStatus{State: "starting"}, providerReady: make(chan struct{}),
+		current: agentStatus{State: "starting"}, providerReady: make(chan struct{}),
 	}
 }
 
@@ -178,21 +176,4 @@ func (agent *workspaceAgent) pairT3(ctx context.Context) (t3Pairing, error) {
 		return t3Pairing{}, fmt.Errorf("T3 returned invalid pairing data")
 	}
 	return pairing, nil
-}
-
-type paseoConnection struct {
-	Password string `json:"password"`
-}
-
-func (agent *workspaceAgent) paseoPassword(ctx context.Context) (paseoConnection, error) {
-	output, err := agent.run(ctx, 20*time.Second, agent.csecretPath, "get", "paseo_password")
-	if err != nil {
-		// csecret output may contain the password; do not expose the runner error.
-		return paseoConnection{}, fmt.Errorf("cannot read Paseo password; check csecret")
-	}
-	password := strings.TrimSpace(output)
-	if password == "" {
-		return paseoConnection{}, fmt.Errorf("a nonblank Paseo password is required")
-	}
-	return paseoConnection{Password: password}, nil
 }

@@ -1,8 +1,7 @@
-"""Access to actual container logs, TCP endpoints, and desktop credentials."""
+"""Access to actual container logs, TCP endpoints, and T3 pairing."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal
 
 from pydantic import SecretStr
 
@@ -16,14 +15,12 @@ from control.resources import Resource, ResourceConflict, ResourceNotFound
 from control.services import Service, read_service
 from control.workspaces import Workspace, agent, read_workspace, ssh
 
-type DesktopApp = Literal["t3code", "paseo"]
-
 
 @dataclass(frozen=True, slots=True)
-class DesktopConnection:
+class T3Pairing:
     address: str
     port: int
-    secret: SecretStr
+    credential: SecretStr
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,17 +159,11 @@ class Access:
                 )
             return self._forward(actual, port, matches[0])
 
-    def desktop_connection(
-        self, resource: Resource, application: DesktopApp, stage: Progress
-    ) -> DesktopConnection:
-        label, target, progress = (
-            ("T3", 8040, "pairing T3 Code")
-            if application == "t3code"
-            else ("Paseo", 8030, "reading Paseo connection")
-        )
+    def pair_t3(self, resource: Resource, stage: Progress) -> T3Pairing:
+        target = 8040
         transport = self._hosts.transport
         with self._hosts.locks[resource.host]:
-            stage(progress)
+            stage("pairing T3 Code")
             running = runtime.require_container(transport.client(resource.host), resource)
             actual = read_workspace(running, resource.host)
             if actual.status != "running":
@@ -183,8 +174,7 @@ class Access:
                 if port.protocol == "tcp" and port.target == target
             ]
             if len(bindings) != 1:
-                raise ResourceConflict(f"{label} requires one TCP publication of port {target}")
+                raise ResourceConflict(f"T3 requires one TCP publication of port {target}")
             port = self._forward(actual, target, bindings[0])
             client = agent.connect(actual, transport, running)
-            secret = client.t3_pairing() if application == "t3code" else client.paseo_password()
-            return DesktopConnection("127.0.0.1", port, secret)
+            return T3Pairing("127.0.0.1", port, client.t3_pairing())

@@ -246,27 +246,6 @@ def test_pairing_errors_do_not_retain_credentials(
     assert caught.value.__context__ is None
 
 
-@pytest.mark.parametrize(
-    "response",
-    [
-        httpx.Response(200, json={"password": "sensitive", "extra": True}),
-        httpx.Response(200, json={"password": " "}),
-        httpx.Response(200, content=b"sensitive"),
-        httpx.Response(500, json={"detail": "sensitive"}),
-    ],
-)
-def test_paseo_password_errors_do_not_retain_credentials(
-    client: agent.WorkspaceAgentClient,
-    responses: list[httpx.Response],
-    response: httpx.Response,
-) -> None:
-    responses.append(response)
-    with pytest.raises(agent.AgentError) as caught:
-        client.paseo_password()
-    assert "sensitive" not in describe_error(caught.value)
-    assert caught.value.__context__ is None
-
-
 @contextmanager
 def running_image_agent(
     binary: Path,
@@ -337,3 +316,14 @@ def test_image_checkout_and_git_state_protocol(
         state = client.git_state()
         assert state.uncommitted and not state.unpushed
         assert any("untracked.txt" in detail for detail in state.detail)
+
+
+def test_t3_pairing_over_agent_socket(workspace_agent_binary: Path, tmp_path: Path) -> None:
+    cli = tmp_path / ".local/opt/t3code/t3"
+    cli.parent.mkdir(parents=True)
+    cli.write_text("#!/bin/sh\nprintf '%s\\n' '{\"credential\":\"fixture-code\"}'\n")
+    cli.chmod(0o755)
+
+    with running_image_agent(workspace_agent_binary, tmp_path, []) as client:
+        client.wait_for("ready", timeout=5)
+        assert client.t3_pairing().get_secret_value() == "fixture-code"

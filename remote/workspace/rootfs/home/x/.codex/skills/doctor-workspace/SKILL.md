@@ -131,8 +131,8 @@ agent 并行深入：按 System/Image 或具体异常分工，各自只补查负
   LLVM 未做真实编译/链接就标明验证边界，不为证明可用而自行运行 build 或安装 sysroot。
 - 疑似代理或 TLS 问题只核对相关配置和脱敏后的 proxy host/port；不关闭证书校验、
   绕过代理/访问控制或自动修改系统时间。kernel log 无权限就记录限制，不提权获取。
-- CLI 缺失且未配置的 Paseo provider 刷新警告不等于 daemon 故障；快速版本与健康查询
-  不验证真实 LLM 授权、所有 CLI 功能、LLVM 编译链接或 GPU 工作负载，明确保留边界。
+- 快速版本与健康查询不验证真实 LLM 授权、所有 CLI 功能、LLVM 编译链接或 GPU 工作负载，
+  明确保留边界。
 
 ## s6 Read Access
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 受管设置由 /etc/t3code/policy.json 锁定，随 image rebuild 更新。
-# ~/.t3 与 Codex 会话/SQLite 数据由独立 bind 持久化；Codex home 与 Paseo 共用，
-# 不遮蔽 image 内的 LLMBox profile/rules/skills 链接，不在 ~/.t3 内装配 Codex home。
+# ~/.t3 与 Codex 会话/SQLite 数据由独立 bind 持久化，不遮蔽 image 内的
+# LLMBox profile/rules/skills 链接，不在 ~/.t3 内装配 Codex home。
 # 不覆盖 T3 settings、认证、历史或 worktrees。HOME 不变，LLMBox helper 复用原凭据。
 set -euo pipefail
 umask 077

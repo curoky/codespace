@@ -173,9 +173,7 @@ ENV HOME=/home/x PATH=/home/x/.local/opt/node:${PATH}
 COPY --from=stage_workspace_tools /out/node-tool /home/x/.local/opt/node/node-tool
 RUN node-tool install defuddle@0.19.13 \
   && node-tool install markdownlint-cli2@0.24.2 \
-  && node-tool install prettier@3.10.2 \
-  && node-tool install @getpaseo/cli@0.19.2 \
-    --allow-build node-pty --allow-build esbuild --allow-build msgpackr-extract
+  && node-tool install prettier@3.10.2
 
 # --------------------------------- T3 Code ----------------------------------
 FROM docker.io/debian:13 AS stage_t3code

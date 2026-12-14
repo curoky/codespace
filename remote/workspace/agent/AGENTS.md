@@ -2,7 +2,7 @@
 
 ## Scope
 
-[Agent](agent.go) 通过 Unix socket 提供 bootstrap、Git-state、T3 配对和 Paseo 密码。
+[Agent](agent.go) 通过 Unix socket 提供 bootstrap、Git-state 和 T3 配对。
 只消费注入输入，不读取部署配置、接收 provider token 或管理 Host。
 
 ## Key Contracts
@@ -12,7 +12,7 @@
 - WebDAV/FUSE 凭据挂载由 s6 监督，`x` 验证可读后才启动 Agent；清理有界且不删数据。
   不自动重试失败的 checkout，不覆盖非 Git 目标，不承诺跨仓库事务。
 - Git-state 汇总所有 checkout 的未提交和未推送工作，包含 detached HEAD，排除 checkpoint refs。
-- T3 短期配对和 Paseo 密码只按请求返回，不缓存或记录；不接管 daemon、启用 relay 或改数据库。
+- T3 短期配对凭据只按请求签发，不缓存或记录；不接管 daemon 或直接修改数据库。
   取消或关闭时终止并等待在途命令，保留用户数据。
 
 运行 `go -C remote/workspace/agent test -race ./...`。协议变更联动

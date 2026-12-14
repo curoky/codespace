@@ -9,7 +9,7 @@
 
 - **配置与数据**：[Home rootfs](rootfs/home/x/) 是配置基线，不是运行态备份；改共享默认值核对
   [macOS 分发](../../macos/AGENTS.md)。持久挂载不清数据，`home-init` 只递归调整 IDE 目录属主。
-  Paseo/T3 共用专用 Codex Home，只挂载会话与数据库子目录，不遮蔽镜像中的配置和技能。
+  T3 使用专用 Codex Home，只挂载会话与数据库子目录，不遮蔽镜像中的配置和技能。
 - **权限**：系统 rootfs 和 root 服务命令保持 root-owned；容器内 `x` 可观察 s6 状态，不得访问
   control/event。Rootless Podman 不与 Host Podman 共用 storage，保留 subordinate IDs、setuid helper
   和 pids 设置。
@@ -28,7 +28,7 @@
 - **启动**：容器由 s6 PID 1 启动 `default`；WSL 保留 Microsoft `/init`，由
   [boot helper](rootfs/opt/wsl/boot.sh) 从同一份构建期 graph 启动 `wsl`，不经控制面注入配置。
   改 bundle 时同时核对传递依赖及所需的 secret、挂载和环境输入。
-- **服务就绪**：挂载就绪依赖写入 [s6 graph](rootfs/etc/s6/s6-rc.d/)。Paseo/T3 等待工作区挂载和
+- **服务就绪**：挂载就绪依赖写入 [s6 graph](rootfs/etc/s6/s6-rc.d/)。T3 等待工作区挂载和
   LLMBox profile/auth，不等待私有工具安装。各 job 启动时解密自己目录下的密文，明文写在密文旁，
   s6 停止时不删除。
   [hosts-init](rootfs/etc/s6/s6-rc.d/init/hosts-init/) 将原 `/etc/hosts` 备份为

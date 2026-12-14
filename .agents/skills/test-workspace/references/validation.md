@@ -75,9 +75,9 @@ doctor_args=(--offline)
 若改动本身涉及 doctor，则另用允许的依赖来源实测 helper。
 
 复用可比证据，不重复跑相同查询：例如 `version_*`、`health_agent` 的 HTTP 200 与
-`state=ready`、`health_paseo` 的 HTTP 200 与 `responded_ok=true`，以及 `health_nixcache`
-的 HTTP 200；检查 probe 实际值而非仅看采集成功。日志可先读 `logs` 摘要，再定位未解释的
-异常。按所选启动场景解释缺凭据、网络或可选挂载，不能照搬 doctor 的一般体检口径。
+`state=ready`，以及 `health_nixcache` 的 HTTP 200；检查 probe 实际值而非仅看采集成功。
+日志可先读 `logs` 摘要，再定位未解释的异常。按所选启动场景解释缺凭据、网络或可选挂载，
+不能照搬 doctor 的一般体检口径。
 
 doctor 的 longrun 快照不证明 `default` 整个事务与 oneshot 成功；Podman `_ping` 不证明
 rootless API 能力。仍需执行 [s6 Audit](#s6-audit)、实际读写、专属功能探针与停机验收。
@@ -145,7 +145,7 @@ Rust 这里验证实际 compiler，不以 doctor 的 toolchain metadata 代替�
 | `sshd` | 无 key 时验证未就绪且日志指向缺 key；带 key 时用授权测试密钥与受信任主机公钥真实登录为 `x`，确认 `s6.sshd.log` 记录来源地址和公钥指纹、服务重启不截断。 |
 | `sudo` | 用测试凭据通过 PTY 执行无害命令；以 root 确认 `/var/log/sudo/sudo.log` 含命令和会话 ID，并用 `sudoreplay -d /var/log/sudo/sudo-io` 列出和回放会话。直接以 `x` 读取，以及经 `8008`、`8007` 和 `8004` 请求审计文件，均不得成功。 |
 | `workspace-agent` | 通过 Unix socket `/run/codespace-control/agent.sock` 的 `GET /status` 检查 `state=ready`，只取状态字段。改 checkout/Git 行为时另用实际测试仓库，不注册生产 deploy key。 |
-| `paseo`、`t3code` | 分别请求 `127.0.0.1:8030/api/health`、`127.0.0.1:8040/`。HTTP 成功不表示登录、配对、模型权限或 PTY 可用；改到的能力用授权测试账号实测。 |
+| `t3code` | 请求 `127.0.0.1:8040/`。HTTP 成功不表示登录、配对、模型权限或 PTY 可用；改到的能力用授权测试账号实测。 |
 
 ## Toolpack
 

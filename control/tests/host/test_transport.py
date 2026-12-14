@@ -539,13 +539,13 @@ def test_published_listeners_share_master_but_keep_container_ownership(
     try:
         client = transport.client("home")
         kept = PublishedPort(target=8040, published=43040, host_ip="127.0.0.1")
-        removed = PublishedPort(target=8030, published=43030, host_ip="127.0.0.1")
+        removed = PublishedPort(target=8007, published=43007, host_ip="127.0.0.1")
         kept_port = transport.forward_published_port("home", kept, connection_id="kept")
         removed_port = transport.forward_published_port("home", removed, connection_id="removed")
         transport.forward_published_port("other", removed, connection_id="removed")
         assert len(processes) == 2
         transport.retain_forwards("home", ["kept"])
-        assert cancelled == [f"127.0.0.1:{removed_port}:127.0.0.1:43030"]
+        assert cancelled == [f"127.0.0.1:{removed_port}:127.0.0.1:43007"]
         assert transport.client("home") is client
         assert not any(process.terminated for process in processes)
         assert transport.forward_published_port("home", kept, connection_id="kept") == kept_port
