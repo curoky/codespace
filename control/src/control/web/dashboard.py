@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from urllib.parse import quote
+
 from control.access import PortTunnel
 from control.config import Config
 from control.inventory import HostFailure, HostInventory, WorkspaceImageCheck
 from control.resources import Resource
 from control.runtime import Runtime
-from control.workspaces import Workspace, editor_url
+from control.workspaces import Workspace
 
 
 def _workspace_view(
@@ -16,12 +18,12 @@ def _workspace_view(
     tunnels: list[PortTunnel],
 ) -> dict[str, object]:
     latest_image_id = image_check.latest_image_id if image_check is not None else None
+    ssh_alias = quote(workspace.ssh_alias, safe="")
+    open_path = quote(workspace.open_path, safe="/")
     return {
         **workspace.model_dump(exclude={"container_id", "image_id"}),
         "ssh_command": f"ssh {workspace.ssh_alias}",
-        "trae_url": editor_url(workspace.ssh_alias, workspace.open_path),
-        "trae_cn_url": editor_url(workspace.ssh_alias, workspace.open_path, scheme="trae-cn"),
-        "vscode_url": editor_url(workspace.ssh_alias, workspace.open_path, scheme="vscode"),
+        "vscode_url": f"vscode://vscode-remote/ssh-remote+{ssh_alias}{open_path}",
         "tunnels": _tunnel_views(tunnels),
         "image_update": {
             "image": workspace.image,

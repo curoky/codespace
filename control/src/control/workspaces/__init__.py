@@ -7,7 +7,6 @@ import json
 import re
 from pathlib import PurePosixPath
 from typing import Annotated, Literal, cast
-from urllib.parse import quote
 
 from podman import PodmanClient
 from podman.domain.containers import Container
@@ -232,9 +231,3 @@ def read_workspace(container: Container, host: str) -> Workspace:
             f"expected name {actual.container_name!r}"
         )
     return actual
-
-
-def editor_url(alias: str, open_path: str, *, scheme: str = "trae") -> str:
-    return (
-        f"{scheme}://vscode-remote/ssh-remote+{quote(alias, safe='')}{quote(open_path, safe='/')}"
-    )

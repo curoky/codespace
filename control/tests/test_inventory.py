@@ -477,10 +477,12 @@ def test_dashboard_keeps_actual_metadata_when_config_changes(
     }
     projects = {item["id"]: item for item in dashboard["projects"]}
     configured_services = {item["id"]: item for item in dashboard["services"]}
-    assert deployed_workspaces[("codespace", "debug", "home")]["trae_url"] == (
-        "trae://vscode-remote/ssh-remote+space-codespace-debug-home/workspace/codespace"
+    deployed = deployed_workspaces[("codespace", "debug", "home")]
+    assert deployed["vscode_url"] == (
+        "vscode://vscode-remote/ssh-remote+space-codespace-debug-home/workspace/codespace"
     )
-    assert deployed_workspaces[("codespace", "debug", "home")]["source"]
+    assert {"trae_url", "trae_cn_url"}.isdisjoint(deployed)
+    assert deployed["source"]
     assert projects["codespace"]["source"] == []
     support_host = configured_services["support"]["hosts"][0]
     assert support_host["desired_image"] == "support:desired"

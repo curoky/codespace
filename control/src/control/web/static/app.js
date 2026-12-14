@@ -404,11 +404,9 @@ function renderWorkspace(workspace) {
     host: workspace.host,
   };
   const actions = element("div", "workspace-actions");
-  const traeLink = link("Open in Trae", workspace.trae_url);
-  traeLink.classList.add("editor-action");
-  actions.append(traeLink);
-  actions.append(link("Trae CN", workspace.trae_cn_url));
-  actions.append(link("VSCode", workspace.vscode_url));
+  const vscodeLink = link("VSCode", workspace.vscode_url);
+  vscodeLink.classList.add("editor-action");
+  actions.append(vscodeLink);
   const t3Button = actionButton("T3 Code", "pair-t3", target);
   t3Button.disabled = !workspace.tunnels.some(
     (tunnel) => tunnel.target === 8040 && tunnel.local_port !== null,
