@@ -4,6 +4,7 @@ installs:
     - 7zz
     - age
     - aria2
+    - atop
     - atuin
     - autoconf
     - automake
