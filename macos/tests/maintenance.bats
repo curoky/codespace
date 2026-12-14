@@ -44,19 +44,21 @@ setup() {
   done
 }
 
-@test "home links prepare Atuin's key directory without writing or replacing the key" {
-  local key_dir="$HOME/.config/atuin"
+@test "home links install Atuin config without creating or migrating client state" {
+  local old_dir="$HOME/.config/atuin"
 
   run "$MACOS_DIR/maintenance/home-links.sh"
   [ "$status" -eq 0 ]
   [ "$HOME/.atuin/config.toml" -ef "$WORKSPACE_HOME/.atuin/config.toml" ]
-  [ -d "$key_dir" ]
-  [ ! -e "$key_dir/key" ]
-  printf 'local-key\n' >"$key_dir/key"
+  [ ! -e "$old_dir" ]
+  [ ! -e "$HOME/.atuin/data" ]
+  mkdir -p "$old_dir"
+  printf 'local-key\n' >"$old_dir/key"
 
   run "$MACOS_DIR/maintenance/home-links.sh"
   [ "$status" -eq 0 ]
-  [ "$(<"$key_dir/key")" = local-key ]
+  [ "$(<"$old_dir/key")" = local-key ]
+  [ ! -e "$HOME/.atuin/data" ]
 }
 
 @test "Atuin login reads credentials from the fixed checkout without a Home launcher" {
