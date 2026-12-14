@@ -148,7 +148,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
   && uv tool install netron==9.3.9 --python "$UV_PYTHON_BIN_DIR/python3.15" \
   && uv tool install mitmproxy==12.3.1 --python "$UV_PYTHON_BIN_DIR/python3.15" \
   && uv tool install git-filter-repo==2.47.0 --python "$UV_PYTHON_BIN_DIR/python3.15" \
-  && uv tool install google-colab-cli==0.8.1 --python "$UV_PYTHON_BIN_DIR/python3.15" \
+  && uv tool install google-colab-cli==0.8.1 --with keyrings.alt==5.0.2 --python "$UV_PYTHON_BIN_DIR/python3.15" \
   && uv tool install dool==1.3.8 --python "$UV_PYTHON_BIN_DIR/python3.15"
 
 # ---------------------------------- Node.js ---------------------------------
