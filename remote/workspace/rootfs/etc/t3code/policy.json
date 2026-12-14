@@ -33,14 +33,14 @@
         "model": "gpt-6.2-sol",
         "options": [{ "id": "reasoningEffort", "value": "high" }]
       },
-      "locked": true
+      "locked": false
     },
     "textGenerationModelSelection": {
       "value": {
         "instanceId": "codex",
         "model": "gpt-6.2-sol"
       },
-      "locked": true
+      "locked": false
     },
     "enableAgentBrowserAccess": {
       "value": false,
