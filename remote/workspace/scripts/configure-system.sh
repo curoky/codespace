@@ -29,3 +29,7 @@ chmod -R u=rwX,go=rX /opt/csecret
 # Let x reach its root-owned startup scripts, independent of checkout umask.
 chmod a+x /etc/s6 /etc/s6/s6-rc.d{,/init,/init/extra-init,/auth,/auth/codex-llmbox-init,/auth/colab-login}
 chmod a+r /etc/s6/s6-rc.d/auth/colab-login/seed.py
+
+# Keep shared service history only in the Workspace image.
+sed -i 's|^redirfd -w 1 /var/log/s6\.|redirfd -a 1 /var/log/s6.|' \
+  /etc/s6/s6-rc.d/services/{miniserve-logs,supercronic}/run
