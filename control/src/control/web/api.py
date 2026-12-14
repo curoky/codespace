@@ -10,7 +10,6 @@ from pydantic import BaseModel, ConfigDict
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 
-from control.access import DesktopApp
 from control.operations import Operation, Progress
 from control.resources import HostId, Resource, ResourceId
 from control.runtime import Runtime
@@ -143,39 +142,23 @@ def create_router(runtime: Runtime, refresh: Callable[[], None]) -> APIRouter:
         await after_change(execute)
         return {"deleted": True, "data_removed": query.purge}
 
-    def desktop_response(
-        request: Request, resource: Resource, application: DesktopApp
-    ) -> JSONResponse:
-        label, field = (
-            ("T3 pairing", "credential")
-            if application == "t3code"
-            else ("Paseo connection", "password")
-        )
+    @workspace_routes.post("/t3code/pair")
+    def pair_workspace_t3code(request: Request, resource: WorkspaceId) -> JSONResponse:
         # Credentials are disclosed only to the local WebUI and never cached.
         if request.url.hostname not in {"127.0.0.1", "localhost", "::1"} or request.headers.get(
             "origin"
         ) != str(request.base_url).rstrip("/"):
-            raise HTTPException(403, f"{label} requires a same-origin request")
+            raise HTTPException(403, "T3 pairing requires a same-origin request")
         config.require_placement(resource)
-        instance = run_now(
-            resource, lambda stage: runtime.access.desktop_connection(resource, application, stage)
-        )
+        pairing = run_now(resource, lambda stage: runtime.access.pair_t3(resource, stage))
         return JSONResponse(
             {
-                "address": instance.address,
-                "port": instance.port,
-                field: instance.secret.get_secret_value(),
+                "address": pairing.address,
+                "port": pairing.port,
+                "credential": pairing.credential.get_secret_value(),
             },
             headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
         )
-
-    @workspace_routes.post("/t3code/pair")
-    def pair_workspace_t3code(request: Request, resource: WorkspaceId) -> JSONResponse:
-        return desktop_response(request, resource, "t3code")
-
-    @workspace_routes.post("/paseo/connection")
-    def workspace_paseo_connection(request: Request, resource: WorkspaceId) -> JSONResponse:
-        return desktop_response(request, resource, "paseo")
 
     @service_routes.post("/apply", status_code=202)
     def apply_service(service: IdPath, host: HostPath, background: BackgroundTasks) -> Operation:

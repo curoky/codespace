@@ -112,9 +112,6 @@ class FakeAgent:
     def t3_pairing(self) -> SecretStr:
         return SecretStr("one-time-token")
 
-    def paseo_password(self) -> SecretStr:
-        return SecretStr("paseo-password")
-
 
 @pytest.fixture
 def manager(config: Config, monkeypatch: pytest.MonkeyPatch) -> Runtime:
@@ -136,20 +133,17 @@ def deploy(
         runtime.workspaces.deploy(spec, stage, mode=mode)
 
 
-@pytest.mark.parametrize("application", ["t3code", "paseo"])
-def test_app_connection_uses_actual_publication_through_host_ssh(
+def test_t3_pairing_uses_actual_publication_through_host_ssh(
     manager: Runtime,
     config: Config,
     monkeypatch: pytest.MonkeyPatch,
-    application: Literal["t3code", "paseo"],
 ) -> None:
     data = config.model_dump()
     data["projects"]["scratch"]["tunnel_local_ports"] = {"49160@home": 50030}
     manager = Runtime(Config.model_validate(data), transport=manager.hosts.transport)
     running = deployed_container(config.workspace_spec("scratch", "home", "debug"))
-    target = 8040 if application == "t3code" else 8030
     running.attrs["NetworkSettings"] = {
-        "Ports": {f"{target}/tcp": [{"HostIp": "192.0.2.42", "HostPort": "49160"}]}
+        "Ports": {"8040/tcp": [{"HostIp": "192.0.2.42", "HostPort": "49160"}]}
     }
     monkeypatch.setattr(container, "find_container", lambda *_a, **_kw: running)
     monkeypatch.setattr(
@@ -163,9 +157,9 @@ def test_app_connection_uses_actual_publication_through_host_ssh(
     resource = Resource("home", "debug", "scratch")
     manager.operations.reserve(resource)
     with manager.operations.run(resource, reraise=True) as stage:
-        connection = manager.access.desktop_connection(resource, application, stage)
+        pairing = manager.access.pair_t3(resource, stage)
 
-    assert (connection.address, connection.port) == ("127.0.0.1", 50030)
+    assert (pairing.address, pairing.port) == ("127.0.0.1", 50030)
     assert manager.hosts.transport.tcp_forwards == [
         (
             "home",
@@ -179,11 +173,8 @@ def test_app_connection_uses_actual_publication_through_host_ssh(
             },
         )
     ]
-    credential = connection.secret
-    assert credential.get_secret_value() == (
-        "one-time-token" if application == "t3code" else "paseo-password"
-    )
-    assert credential.get_secret_value() not in repr(connection)
+    assert pairing.credential.get_secret_value() == "one-time-token"
+    assert pairing.credential.get_secret_value() not in repr(pairing)
     assert manager.hosts.transport.socket_forwards == [
         ("home", "/deployed/control/agent.sock", "container-id")
     ]
@@ -201,7 +192,7 @@ def test_app_connection_uses_actual_publication_through_host_ssh(
         ([], "exited"),
     ],
 )
-def test_paseo_connection_rejects_unavailable_publication_before_reading_password(
+def test_t3_pairing_rejects_unavailable_publication_before_requesting_credential(
     manager: Runtime,
     config: Config,
     monkeypatch: pytest.MonkeyPatch,
@@ -209,12 +200,12 @@ def test_paseo_connection_rejects_unavailable_publication_before_reading_passwor
     status: str,
 ) -> None:
     running = deployed_container(config.workspace_spec("scratch", "home", "debug"), status=status)
-    running.attrs["NetworkSettings"] = {"Ports": {"8030/tcp": bindings}}
+    running.attrs["NetworkSettings"] = {"Ports": {"8040/tcp": bindings}}
     monkeypatch.setattr(container, "find_container", lambda *_a, **_kw: running)
     resource = Resource("home", "debug", "scratch")
     manager.operations.reserve(resource)
     with pytest.raises(ResourceConflict), manager.operations.run(resource, reraise=True) as stage:
-        manager.access.desktop_connection(resource, "paseo", stage)
+        manager.access.pair_t3(resource, stage)
     assert manager.hosts.transport.socket_forwards == []
     assert manager.operations.list()[0].status == "failed"
 

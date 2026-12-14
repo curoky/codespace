@@ -28,9 +28,7 @@ func setupAgent(t *testing.T, sources []repositorySource) *workspaceAgent {
 	executable(t, checkout, "#!/usr/bin/env bash\nexit 0\n")
 	require.NoError(t, os.MkdirAll(filepath.Join(home, ".ssh"), 0700))
 	require.NoError(t, os.WriteFile(filepath.Join(home, ".ssh/git_deploy_key_ed25519.pub"), []byte("ssh-ed25519 PUBLIC\n"), 0600))
-	agent := newAgent(sources, filepath.Join(home, "open path"), home, checkout)
-	agent.csecretPath = filepath.Join(home, "csecret.sh")
-	return agent
+	return newAgent(sources, filepath.Join(home, "open path"), home, checkout)
 }
 
 func TestProviderWaitCancellation(t *testing.T) {
@@ -127,18 +125,21 @@ func TestCommandTimeout(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestInstalledCredentialCommands(t *testing.T) {
+func TestT3PairingRequiresReady(t *testing.T) {
 	worker := setupAgent(t, nil)
 	executable(t, filepath.Join(worker.home, ".local/opt/t3code/t3"),
 		"#!/usr/bin/env bash\nprintf '%s\\n' '{\"credential\":\"fixture-code\"}'\n")
-	executable(t, worker.csecretPath,
-		"#!/usr/bin/env bash\nprintf '%s\\n' 'fixture-password'\n")
-	pairing, err := worker.pairT3(t.Context())
-	require.NoError(t, err)
-	require.Equal(t, "fixture-code", pairing.Credential)
-	connection, err := worker.paseoPassword(t.Context())
-	require.NoError(t, err)
-	require.Equal(t, "fixture-password", connection.Password)
+	handler := worker.handler()
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/t3code/pair", nil))
+	require.Equal(t, http.StatusConflict, response.Code)
+
+	worker.bootstrap(t.Context())
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/t3code/pair", nil))
+	require.Equal(t, http.StatusOK, response.Code)
+	require.Equal(t, "no-store", response.Header().Get("Cache-Control"))
+	require.JSONEq(t, `{"credential":"fixture-code"}`, response.Body.String())
 }
 
 func TestT3PairingKeepsCommandOutputOutOfErrors(t *testing.T) {
@@ -157,23 +158,12 @@ func TestT3PairingKeepsCommandOutputOutOfErrors(t *testing.T) {
 	}
 }
 
-func TestPaseoPasswordRequiresReadyAndKeepsOutputOutOfErrors(t *testing.T) {
+func TestRemovedPaseoConnectionReturnsNotFound(t *testing.T) {
 	worker := setupAgent(t, nil)
+	worker.bootstrap(t.Context())
 	response := httptest.NewRecorder()
 	worker.handler().ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/paseo/connection", nil))
-	require.Equal(t, 409, response.Code)
-	worker.bootstrap(t.Context())
-	for _, script := range []string{
-		"printf 'sensitive' >&2; printf 'sensitive'; exit 1",
-		"printf '   \\n'",
-	} {
-		executable(t, worker.csecretPath, "#!/usr/bin/env bash\n"+script+"\n")
-		response = httptest.NewRecorder()
-		worker.handler().ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/paseo/connection", nil))
-		require.Equal(t, 500, response.Code)
-		require.NotContains(t, response.Body.String(), "sensitive")
-		require.Equal(t, "no-store", response.Header().Get("Cache-Control"))
-	}
+	require.Equal(t, http.StatusNotFound, response.Code)
 }
 
 func TestInvalidBootstrapInputDoesNotCreateSocket(t *testing.T) {

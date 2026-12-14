@@ -12,7 +12,7 @@ from anyio import sleep
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from control.access import DesktopConnection
+from control.access import T3Pairing
 from control.config import Config
 from control.resources import Resource, ResourceConflict, ResourceNotFound
 from control.runtime import Runtime
@@ -54,7 +54,7 @@ class RouteProbe:
         monkeypatch.setattr(runtime.workspaces, "inspect_deletion", self.inspect_deletion)
         monkeypatch.setattr(runtime.workspaces, "remove", self.remove)
         monkeypatch.setattr(runtime.access, "open_tunnel", self.open_tunnel)
-        monkeypatch.setattr(runtime.access, "desktop_connection", self.desktop_connection)
+        monkeypatch.setattr(runtime.access, "pair_t3", self.pair_t3)
 
     def inspect_deletion(self, resource: Resource) -> RepoGitState:
         self.inspected.append(resource)
@@ -69,12 +69,9 @@ class RouteProbe:
         self.tunnels_opened.append((resource, port))
         return 49123 if resource.project is not None else port
 
-    def desktop_connection(
-        self, resource: Resource, application: str, _stage: object
-    ) -> DesktopConnection:
+    def pair_t3(self, resource: Resource, _stage: object) -> T3Pairing:
         self.paired.append(resource)
-        secret = "pairing-code" if application == "t3code" else "paseo-password"
-        return DesktopConnection("127.0.0.1", 49160, SecretStr(secret))
+        return T3Pairing("127.0.0.1", 49160, SecretStr("pairing-code"))
 
 
 @pytest.fixture
@@ -287,14 +284,11 @@ def test_tunnel_route_redirects_and_reports_failure(
     assert stopped.json() == {"error": "Tunnel requires a running Workspace"}
 
 
-@pytest.mark.parametrize("application", ["t3code", "paseo"])
-def test_app_connection_requires_local_same_origin_post_and_is_not_cached(
+def test_t3_pairing_requires_local_same_origin_post_and_is_not_cached(
     app_client: tuple[TestClient, RouteProbe],
-    application: str,
 ) -> None:
     client, control = app_client
-    endpoint = "t3code/pair" if application == "t3code" else "paseo/connection"
-    path = f"/api/projects/codespace/hosts/home/workspaces/debug/{endpoint}"
+    path = "/api/projects/codespace/hosts/home/workspaces/debug/t3code/pair"
     local_url = f"http://127.0.0.1:8003{path}"
     for url, origin in [
         (local_url, ""),
@@ -312,13 +306,20 @@ def test_app_connection_requires_local_same_origin_post_and_is_not_cached(
     assert response.json() == {
         "address": "127.0.0.1",
         "port": 49160,
-        **(
-            {"credential": "pairing-code"}
-            if application == "t3code"
-            else {"password": "paseo-password"}
-        ),
+        "credential": "pairing-code",
     }
     assert control.paired == [Resource("home", "debug", "codespace")]
+
+
+def test_removed_paseo_connection_returns_not_found(
+    app_client: tuple[TestClient, RouteProbe],
+) -> None:
+    client, _ = app_client
+    response = client.post(
+        "http://127.0.0.1:8003/api/projects/codespace/hosts/home/workspaces/debug/paseo/connection",
+        headers={"Origin": "http://127.0.0.1:8003"},
+    )
+    assert response.status_code == 404
 
 
 def test_deletion_check_is_read_only_and_delete_only_executes(

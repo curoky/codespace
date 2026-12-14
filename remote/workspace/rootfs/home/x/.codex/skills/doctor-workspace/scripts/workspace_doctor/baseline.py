@@ -170,16 +170,10 @@ def health(name: str) -> dict[str, object]:
         )
     else:
         definition = read_text(Path("/run/service") / name / "run")
-        if name == "paseo":
-            endpoint = re.search(r"http://127\.0\.0\.1:\d+/api/health", definition)
-            if endpoint is None:
-                return {"status": "endpoint_not_declared"}
-            arguments.append(endpoint[0])
-        else:
-            port = re.search(r"--port\s+(\d+)", definition)
-            if "--host 127.0.0.1" not in definition or port is None:
-                return {"status": "endpoint_not_declared"}
-            arguments.append(f"http://127.0.0.1:{port[1]}/nix-cache-info")
+        port = re.search(r"--port\s+(\d+)", definition)
+        if "--host 127.0.0.1" not in definition or port is None:
+            return {"status": "endpoint_not_declared"}
+        arguments.append(f"http://127.0.0.1:{port[1]}/nix-cache-info")
     arguments.extend(["--write-out", "\n%{http_code}"])
     result = command(arguments)
     if result["status"] != "ok":
@@ -201,11 +195,6 @@ def health(name: str) -> dict[str, object]:
             else "unknown"
         )
         facts["error_present"] = bool(data.get("error"))
-    elif name == "paseo":
-        data = json.loads(body)
-        if not isinstance(data, dict):
-            raise ValueError("not an object")
-        facts["responded_ok"] = data.get("status") == "ok"
     return facts
 
 
@@ -277,7 +266,7 @@ def collect(*, offline: bool, details: bool) -> dict[str, object]:
         "rust_toolchain_metadata": ["rustup", "toolchain", "list"],
     }.items():
         jobs["version_" + name] = partial(version, arguments)
-    for name in ("podman", "agent", "paseo", "nixcache"):
+    for name in ("podman", "agent", "nixcache"):
         jobs["health_" + name] = partial(health, name)
     if not offline:
         for host in ("pypi.org", "github.com"):

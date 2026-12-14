@@ -5,10 +5,6 @@ fdmove -c 2 1
 
 if {
   install -d -o 5230 -g 5230 -m 0700 --
-    /home/x/.paseo/agents
-    /home/x/.paseo/projects
-    /home/x/.paseo/worktrees
-    /home/x/.paseo/schedules
     /home/x/.codex-profile-llmbox
     /home/x/.codex-profile-llmbox/sessions
     /home/x/.codex-profile-llmbox/archived_sessions

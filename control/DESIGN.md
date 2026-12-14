@@ -49,16 +49,13 @@ Host 本地镜像，不查 registry 或另加 Web cache。Inventory 可按实际
   获取当前 master 的 socket 转发。关闭控制面释放全部转发。
   Web 显示实际地址与逐端口错误，单端口失败不隐藏 Host inventory。
 
-## Desktop Connections
+## T3 Pairing
 
-T3/Paseo 使用控制面返回的 Mac loopback 地址和实际本地端口，不使用 Host IP；控制面须
-在连接期间运行。本地端口未固定时，重启或重建后须重新获取地址。两种凭据按需经本机同源
+T3 使用控制面返回的 Mac loopback 地址和实际本地端口，不使用 Host IP；控制面须
+在连接期间运行。本地端口未固定时，重启或重建后须重新获取地址。配对凭据按需经本机同源
 POST 返回、禁止缓存，不进入 dashboard、日志或持久配置，请求与 Workspace lifecycle 共用互斥。
 
-- T3 Agent 调用原生 CLI 为已有 server 签发短期配对凭据，WebUI 组装 app link，不修改
-  server 或客户端持久状态。Workspace spec 注入 `CODESPACE_SSH_ALIAS`，s6 启动入口从
-  保存的环境导出 `T3CODE_ENVIRONMENT_LABEL`，不依赖 hostname。环境变化需 rebuild，
-  启动入口变化须先更新 image。
-- Paseo Agent 从 csecret 读取可重复使用的 daemon 密码，WebUI 生成原生 TCP Connection
-  URI 供 App 手动导入，不启用 relay。更新 secret 后须按 Paseo 原生启动流程应用；
-  读到新 secret 不代表运行中的 daemon 已更新。
+Workspace Agent 调用原生 CLI 为已有 server 签发短期配对凭据，WebUI 组装 app link，不修改
+server 或客户端持久状态。Workspace spec 注入 `CODESPACE_SSH_ALIAS`，s6 启动入口从
+保存的环境导出 `T3CODE_ENVIRONMENT_LABEL`，不依赖 hostname。环境变化需 rebuild，
+启动入口变化须先更新 image。

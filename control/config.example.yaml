@@ -49,7 +49,6 @@ project_defaults:
     privileged: true
     restart: unless-stopped
     ports:
-      - {target: 8030, host_ip: 0.0.0.0}
       - {target: 8040, host_ip: 0.0.0.0}
     secrets:
       # Workspace SSH needs this mount even when project storage is not encrypted.
@@ -66,10 +65,6 @@ project_defaults:
       - ${RESOURCE_DATA}/workspace:/workspace.enc
       - ${RESOURCE_DATA}/podman:/opt/podman/data
       - ${RESOURCE_DATA}/control:/run/codespace-control
-      - ${RESOURCE_DATA}/cache/.paseo/agents:/home/x/.paseo/agents
-      - ${RESOURCE_DATA}/cache/.paseo/projects:/home/x/.paseo/projects
-      - ${RESOURCE_DATA}/cache/.paseo/worktrees:/home/x/.paseo/worktrees
-      - ${RESOURCE_DATA}/cache/.paseo/schedules:/home/x/.paseo/schedules
       - ${RESOURCE_DATA}/cache/.t3:/home/x/.t3
       - ${RESOURCE_DATA}/cache/.codex-profile-llmbox/sessions:/home/x/.codex-profile-llmbox/sessions
       - ${RESOURCE_DATA}/cache/.codex-profile-llmbox/archived_sessions:/home/x/.codex-profile-llmbox/archived_sessions
@@ -114,7 +109,6 @@ projects:
     container:
       # A fixed Host publication can only be used by one Workspace at a time on that Host.
       ports:
-        - {target: 8030, host_ip: 127.0.0.1}
         - {target: 8040, published: 48040, host_ip: 127.0.0.1}
       volumes:
         - ${RESOURCE_DATA}/workspace:/workspace
