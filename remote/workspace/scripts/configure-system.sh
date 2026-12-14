@@ -6,7 +6,7 @@ userdel ubuntu -r || echo "ignore userdel failed"
 usermod --lock root
 useradd --no-create-home --uid 5230 --user-group --shell /usr/local/store/zsh/bin/zsh x
 passwd -d x
-usermod -aG sudo x
+# usermod -aG sudo x
 
 useradd --uid 200 -g 65534 --home-dir /run/sshd --create-home --shell /usr/sbin/nologin sshd
 mkdir -p /var/empty
@@ -24,6 +24,8 @@ chmod 0755 /etc/ssh/authorized_keys
 chmod 0644 /etc/ssh/authorized_keys/x
 chmod 0440 /etc/sudoers
 install -d -o 0 -g 0 -m 0700 /var/log/sudo
+chmod 0755 /etc/osquery
+chmod 0644 /etc/osquery/osquery.conf
 chmod -R u=rwX,go=rX /opt/csecret
 
 # Let x reach its root-owned startup scripts, independent of checkout umask.

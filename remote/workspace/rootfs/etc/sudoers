@@ -8,4 +8,4 @@ Defaults iolog_dir="/var/log/sudo/sudo-io"
 Defaults log_input, log_output, !log_passwords
 
 root ALL=(ALL:ALL) ALL
-x ALL=(ALL:ALL) ALL
+# x ALL=(ALL:ALL) ALL
