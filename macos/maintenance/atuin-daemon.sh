@@ -23,14 +23,16 @@ done
 launchctl bootstrap "$domain" "$target_plist"
 launchctl kickstart -k "$domain/sh.atuin.daemon"
 
+# Atuin finds the running socket through its PID file, even if TMPDIR differs.
 for _ in {1..40}; do
   if launchctl print "$domain/sh.atuin.daemon" >/dev/null 2>&1 &&
-    [[ -S "$HOME/.local/share/atuin/atuin.sock" ]]; then
+    atuin daemon status 2>/dev/null | grep -Ex '[[:space:]]+Healthy:[[:space:]]+true' >/dev/null; then
     exit 0
   fi
   sleep 0.25
 done
 
 launchctl print "$domain/sh.atuin.daemon" >&2 || true
+atuin daemon status >&2 || true
 tail -n 100 /tmp/atuin.daemon.log >&2 || true
 exit 1
