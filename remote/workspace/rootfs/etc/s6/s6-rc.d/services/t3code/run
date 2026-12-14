@@ -1,6 +1,6 @@
 #!/usr/local/bin/execlineb -P
 
-redirfd -w 2 /var/log/s6.t3code.log
+redirfd -a 2 /var/log/s6.t3code.log
 fdmove -c 1 2
 
 # Initialize only the mount root, never recursively change existing state.

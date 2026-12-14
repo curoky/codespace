@@ -1,6 +1,6 @@
 #!/usr/local/bin/execlineb -P
 
-redirfd -w 1 /var/log/s6.secret-mount.log
+redirfd -a 1 /var/log/s6.secret-mount.log
 fdmove -c 2 1
 
 # A WebDAV FUSE mount can exist before its server or user view is usable.

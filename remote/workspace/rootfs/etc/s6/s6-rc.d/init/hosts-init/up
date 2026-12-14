@@ -1,4 +1,4 @@
-redirfd -w 1 /var/log/s6.hosts-init.log
+redirfd -a 1 /var/log/s6.hosts-init.log
 fdmove -c 2 1
 cd /etc/s6/s6-rc.d/init/hosts-init
 bash -ec "

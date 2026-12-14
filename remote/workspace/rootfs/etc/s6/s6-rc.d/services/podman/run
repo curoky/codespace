@@ -1,6 +1,6 @@
 #!/usr/local/bin/execlineb -P
 
-redirfd -w 1 /var/log/s6.podman.log
+redirfd -a 1 /var/log/s6.podman.log
 fdmove -c 2 1
 
 foreground { chown 5230:5230 -- /opt/podman/data }

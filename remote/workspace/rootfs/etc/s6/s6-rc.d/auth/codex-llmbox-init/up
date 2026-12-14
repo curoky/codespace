@@ -1,6 +1,6 @@
 #!/usr/local/bin/execlineb -P
 
-redirfd -w 1 /var/log/s6.codex-llmbox-init.log
+redirfd -a 1 /var/log/s6.codex-llmbox-init.log
 fdmove -c 2 1
 define script /etc/s6/s6-rc.d/auth/codex-llmbox-init/llmbox-init.sh
 if { rm -f -- $script }
