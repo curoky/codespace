@@ -7,7 +7,8 @@ setup() {
   csecret_dir="$repo/tools/csecret"
   jobs="$BATS_TEST_TMPDIR/s6"
   mkdir -p "$repo/control" "$csecret_dir" "$BATS_TEST_TMPDIR/gpg" \
-    "$jobs/init/hosts-init" "$jobs/init/extra-init" "$jobs/auth/codex-llmbox-init"
+    "$jobs/init/hosts-init" "$jobs/init/extra-init" "$jobs/auth/codex-llmbox-init" \
+    "$jobs/auth/colab-login"
   chmod 700 "$BATS_TEST_TMPDIR/gpg"
 
   # shellcheck disable=SC2329 # Invoked by the csecret child shell.
@@ -76,6 +77,7 @@ run_workspace_job() {
     -e "s|/var/log/|$BATS_TEST_TMPDIR/|g" \
     -e "s|/etc/s6/s6-rc.d/|$jobs/|g" \
     -e "s|/opt/csecret/csecret.sh|$workspace_csecret|g" \
+    -e "s|/home/x/.local/opt/uv/tools/google-colab-cli/bin/python|${colab_python:-/home/x/.local/opt/uv/tools/google-colab-cli/bin/python}|g" \
     -e "s|/etc/hosts|$hosts|g" \
     -e "s|^cd /home/x$|cd $HOME|" \
     -e "s|chgrp x |chgrp $(id -g) |" \
@@ -353,4 +355,95 @@ mode_of() {
   cmp "$hosts" <(printf '127.0.0.1 localhost\n')
   [ ! -e "$hosts.bk" ]
   [ ! -e "$entries" ]
+}
+
+@test "Workspace colab-login seeds, preserves, rotates, and rejects invalid refresh tokens" {
+  require_workspace_job_tools
+  local stub="$BATS_TEST_TMPDIR/colab-stub"
+  local keyring_file="$HOME/.local/share/python_keyring/keyring_pass.cfg"
+  local log="$BATS_TEST_TMPDIR/s6.colab-login.log"
+  local colab_python
+  colab_python="$(command -v python3)"
+  cp "$s6_dir/auth/colab-login/seed.py" "$jobs/auth/colab-login/seed.py"
+  mkdir -p "$stub/colab_cli"
+  cat >"$stub/colab_cli/__init__.py" <<'EOF'
+EOF
+  cat >"$stub/colab_cli/auth.py" <<'EOF'
+KEYRING_SERVICE_NAME = "google-colab-cli"
+KEYRING_USERNAME = "oauth_token"
+EOF
+  cat >"$stub/colab_cli/oauth_config.json" <<'EOF'
+{"installed":{"client_id":"fixture-client-id","client_secret":"fixture-client-secret","token_uri":"https://oauth2.googleapis.com/token"}}
+EOF
+  cat >"$stub/keyring.py" <<'EOF'
+import json, os
+from pathlib import Path
+
+class _Backend:
+    @property
+    def file_path(self):
+        return str(Path(os.environ["HOME"]) / ".local/share/python_keyring/keyring_pass.cfg")
+
+def get_keyring():
+    return _Backend()
+
+def get_password(service, username):
+    path = Path(get_keyring().file_path)
+    if not path.is_file():
+        return None
+    return json.loads(path.read_text(encoding="utf-8")).get(f"{service}:{username}")
+
+def set_password(service, username, password):
+    path = Path(get_keyring().file_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    data[f"{service}:{username}"] = password
+    path.write_text(json.dumps(data), encoding="utf-8")
+EOF
+
+  printf '%s\n' '{"codespace_workspace_key":"fixture-passphrase","colab_refresh_token":"refresh-token-1"}' >"$plaintext"
+  "$csecret" encrypt-file "$plaintext"
+  rm "$plaintext"
+
+  PYTHONPATH="$stub" run_workspace_job auth/colab-login
+  [ "$(mode_of "$keyring_file")" = 600 ]
+  [ ! -s "$log" ]
+  jq -e '."google-colab-cli:oauth_token" | fromjson | . == {
+    client_id: "fixture-client-id",
+    client_secret: "fixture-client-secret",
+    token_uri: "https://oauth2.googleapis.com/token",
+    refresh_token: "refresh-token-1"
+  }' "$keyring_file" >/dev/null
+
+  # Preserve a cached access token on restart when the refresh token is unchanged.
+  jq --arg token '{"client_id":"fixture-client-id","client_secret":"fixture-client-secret","token_uri":"https://oauth2.googleapis.com/token","refresh_token":"refresh-token-1","token":"cached-access"}' \
+    '."google-colab-cli:oauth_token" = $token' "$keyring_file" >"$keyring_file.tmp"
+  mv "$keyring_file.tmp" "$keyring_file"
+  chmod 0644 "$keyring_file"
+  PYTHONPATH="$stub" run_workspace_job auth/colab-login
+  [ "$(mode_of "$keyring_file")" = 600 ]
+  jq -e '."google-colab-cli:oauth_token" | fromjson | .token == "cached-access"' "$keyring_file" >/dev/null
+
+  # Rotate when csecret provides a new refresh token.
+  printf '%s\n' '{"codespace_workspace_key":"fixture-passphrase","colab_refresh_token":"refresh-token-2"}' >"$plaintext"
+  "$csecret" encrypt-file "$plaintext"
+  rm "$plaintext"
+  PYTHONPATH="$stub" run_workspace_job auth/colab-login
+  jq -e '."google-colab-cli:oauth_token" | fromjson | .refresh_token == "refresh-token-2" and (has("token") | not)' "$keyring_file" >/dev/null
+
+  # Reject whitespace or missing tokens without overwriting the keyring or logging secrets.
+  printf '%s\n' '{"codespace_workspace_key":"fixture-passphrase","colab_refresh_token":"bad-secret\n"}' >"$plaintext"
+  "$csecret" encrypt-file "$plaintext"
+  rm "$plaintext"
+  PYTHONPATH="$stub" run run_workspace_job auth/colab-login
+  [ "$status" -ne 0 ]
+  run ! grep -q "bad-secret" "$log"
+  jq -e '."google-colab-cli:oauth_token" | fromjson | .refresh_token == "refresh-token-2"' "$keyring_file" >/dev/null
+
+  printf '%s\n' '{"codespace_workspace_key":"fixture-passphrase"}' >"$plaintext"
+  "$csecret" encrypt-file "$plaintext"
+  rm "$plaintext"
+  PYTHONPATH="$stub" run run_workspace_job auth/colab-login
+  [ "$status" -ne 0 ]
+  jq -e '."google-colab-cli:oauth_token" | fromjson | .refresh_token == "refresh-token-2"' "$keyring_file" >/dev/null
 }

@@ -1,0 +1,9 @@
+#!/usr/local/bin/execlineb -P
+
+redirfd -w 1 /var/log/s6.colab-login.log
+fdmove -c 2 1
+s6-setuidgid x
+s6-env HOME=/home/x
+pipeline { /opt/csecret/csecret.sh get colab_refresh_token }
+/home/x/.local/opt/uv/tools/google-colab-cli/bin/python
+  /etc/s6/s6-rc.d/auth/colab-login/seed.py
