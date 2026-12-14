@@ -10,10 +10,12 @@ retention_days=30
 
 umask 0022
 install -d -m 0755 -- "$log_dir"
-find "$log_dir" -maxdepth 1 -type f -name 'atop_*' -mtime "+${retention_days}" -delete
 
 now="$(date +%s)"
 today="$(date -d "@${now}" +%Y%m%d)"
+find "$log_dir" -maxdepth 1 -type f -name 'atop_[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]' \
+  ! -name "atop_${today}" ! -newermt "${retention_days} days ago" -delete
+
 next_midnight="$(date -d "${today} + 1 day" +%s)"
 remaining=$((next_midnight - now))
 if ((remaining < 1)); then
