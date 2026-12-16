@@ -43,7 +43,6 @@ Workspace 的 Home 配置是开发基线，随镜像发布，macOS 从本机 che
 | 分组 | 最小独立子项目 | 职责 |
 | --- | --- | --- |
 | macOS | [开发环境](macos/AGENTS.md) | 装配本机工具、Home、SSH client 和用户服务。 |
-| macOS | [Gemini Quota](macos/apps/gemini-quota/AGENTS.md) | 显示剩余额度的原生浮窗。 |
 | macOS | [Screen Task](macos/apps/screen-task/AGENTS.md) | 在亮屏或解锁时执行配置的任务。 |
 | Windows | [开发环境](windows/AGENTS.md) | 管理 WSL rootfs 导出、本机导入和 keep-alive。 |
 | Control | [Control Plane](control/AGENTS.md) | 管理远端实例与访问入口；Web 编排独立的生命周期、库存与访问模块，底层共用 Host 适配器。 |
