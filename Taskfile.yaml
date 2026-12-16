@@ -4,9 +4,6 @@ includes:
   codex:
     taskfile: tools/codex-llmbox/Taskfile.yaml
     dir: tools/codex-llmbox
-  gemini-quota:
-    taskfile: macos/apps/gemini-quota/Taskfile.yaml
-    dir: macos/apps/gemini-quota
   screen-task:
     taskfile: macos/apps/screen-task/Taskfile.yaml
     dir: macos/apps/screen-task
