@@ -27,7 +27,8 @@ HTTP 只监听 loopback；operation、inventory 和转发属于单进程，不�
 ## Lifecycle & Side Effects
 
 - Workspace create 不覆盖实例；全部 provider key 注册后才放行 checkout，Agent ready
-  后写 SSH route。Rebuild 复用挂载并重注册 key；source（不含 checkout `args`）或加密模式变化需 delete/create。
+  后登记该容器的 SSH host 公钥并写 route。Rebuild 复用数据挂载，重新登记 host 公钥和 provider key；
+  source（不含 checkout `args`）或加密模式变化需 delete/create。
   Service 在每台 Host 上每个名称只有一个实例，apply 替换同名实例，不走 Agent。
   两种替换均先校验依赖并准备镜像和目录，不回滚旧容器。
 - 删除前的 Git 检查仅为 WebUI 提示，不启动容器，也不是 API 门禁。Workspace 删除先解析

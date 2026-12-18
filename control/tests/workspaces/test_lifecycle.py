@@ -117,6 +117,8 @@ class FakeAgent:
 def manager(config: Config, monkeypatch: pytest.MonkeyPatch) -> Runtime:
     monkeypatch.setattr(agent, "WorkspaceAgentClient", FakeAgent)
     monkeypatch.setattr(host_runtime, "remote_data_paths", lambda _route: _PATHS)
+    monkeypatch.setattr(container, "exec_stdout", lambda *_args, **_kwargs: b"PUBLIC")
+    monkeypatch.setattr(ssh, "write_host_key", lambda _workspace, _key: None)
     monkeypatch.setattr(ssh, "write_route", lambda _workspace: None)
     monkeypatch.setattr(ssh, "remove_route", lambda _workspace: None)
     monkeypatch.setattr(credentials, "load_tokens", lambda: {"github": "token", "gitlab": "token"})
@@ -236,8 +238,12 @@ def test_create_handles_source_bootstrap_and_agent_protocol_failure(
     project: str,
     invalid_status: bool,
 ) -> None:
+    if project == "scratch":
+        data = manager.config.model_dump()
+        data["project_defaults"]["container"]["secrets"] = []
+        manager.config = Config.model_validate(data)
     host = next(iter(config.projects[project].hosts))
-    spec = config.workspace_spec(project, host, "debug")
+    spec = manager.config.workspace_spec(project, host, "debug")
     manager.operations.reserve(Resource(host, "debug", project))
     events: list[str] = []
     directories: list[str] = []
@@ -263,6 +269,15 @@ def test_create_handles_source_bootstrap_and_agent_protocol_failure(
         )[-1],
     )
     monkeypatch.setattr(provider, "register", lambda *_args: events.append("register"))
+    monkeypatch.setattr(
+        container,
+        "exec_stdout",
+        lambda actual, _command, *, user: (
+            events.append(f"read-key:{actual.id}:{user}"),
+            b"PUBLIC",
+        )[1],
+    )
+    monkeypatch.setattr(ssh, "write_host_key", lambda _workspace, key: events.append(key.decode()))
     monkeypatch.setattr(ssh, "write_route", lambda _workspace: events.append("route"))
     if invalid_status:
         client = WorkspaceAgentClient(lambda: Path("/tmp/agent.sock"))
@@ -293,6 +308,8 @@ def test_create_handles_source_bootstrap_and_agent_protocol_failure(
             if any(isinstance(source, ProviderSource) for source in spec.source)
             else []
         ),
+        "read-key:container-id:0",
+        "PUBLIC",
         "route",
     ]
     assert manager.operations.list() == []
@@ -472,21 +489,22 @@ def test_provider_bootstrap_registers_key_for_every_repository(
 
 
 @pytest.mark.parametrize("rebuild", [False, True])
-@pytest.mark.parametrize(
-    "invalid", ["network", "secret", "secret-mount", "secret-target", "runtime-spec"]
-)
+@pytest.mark.parametrize("invalid", ["network", "secret", "secret-target", "runtime-spec"])
 def test_preflight_failure_keeps_workspace_and_files_untouched(
     manager: Runtime,
     monkeypatch: pytest.MonkeyPatch,
     rebuild: bool,
     invalid: str,
 ) -> None:
+    data = manager.config.model_dump()
+    if invalid == "secret-target":
+        data["projects"]["scratch"]["encrypted"] = True
+        manager.config = Config.model_validate(data)
     spec = manager.config.workspace_spec("scratch", "home", "debug")
     running = deployed_container(spec, container_id="old-container")
     monkeypatch.setattr(lifecycle, "list_workspaces", lambda *_args: [])
     monkeypatch.setattr(container, "find_container", lambda *_args, **_kwargs: running)
     monkeypatch.setattr(host_runtime, "read_environment", lambda *_args: {})
-    data = manager.config.model_dump()
     if invalid in {"network", "secret"}:
         data["projects"]["scratch"]["container"] = (
             {"networks": ["missing"]}
@@ -503,15 +521,11 @@ def test_preflight_failure_keeps_workspace_and_files_untouched(
             networks=SimpleNamespace(exists=lambda _name: False),
         )
         error = f"{invalid} 'missing'"
-    elif invalid in {"secret-mount", "secret-target"}:
+    elif invalid == "secret-target":
         data["projects"]["scratch"]["container"] = {
-            "secrets": (
-                []
-                if invalid == "secret-mount"
-                else [{"source": inventory.WORKSPACE_KEY_SECRET, "target": "/run/wrong-target"}]
-            )
+            "secrets": [{"source": inventory.WORKSPACE_KEY_SECRET, "target": "/run/wrong-target"}]
         }
-        error = "Workspace SSH requires Podman secret 'codespace_workspace_key'"
+        error = "encrypted Workspace requires Podman secret 'codespace_workspace_key'"
     else:
         data["projects"]["scratch"]["container"] = {
             "ports": [

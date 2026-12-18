@@ -2,6 +2,7 @@
 
 # ruff: noqa: S104 - Podman publication fixtures; no sockets are opened.
 
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -13,6 +14,37 @@ from requests import PreparedRequest, Response
 
 from control.host import container
 from control.host.spec import ContainerSpec, PortSpec, PublishedPort, SecretSpec, VolumeSpec
+
+
+def test_exec_reads_stdout_by_container_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[str | None, str | None, object]] = []
+    replies = iter([b'{"Id":"exec-id"}', b"\x01\x00\x00\x00\x00\x00\x00\x020\n", b'{"ExitCode":0}'])
+
+    def send(request: PreparedRequest, **_kwargs: object) -> Response:
+        body = json.loads(request.body) if isinstance(request.body, (str, bytes)) else None
+        calls.append((request.method, request.path_url, body))
+        response = Response()
+        response.request = request
+        response.status_code = 200
+        response._content = next(replies)
+        return response
+
+    with PodmanClient(base_url="unix:///unused") as client:
+        monkeypatch.setattr(client.api, "send", send)
+        actual = Container(attrs={"Id": "container-id", "Name": "reusable"}, client=client.api)
+        command = ["/usr/bin/id", "-u"]
+        assert container.exec_stdout(actual, command, user="0") == b"0\n"
+
+        prefix = client.api.path_prefix
+        assert calls == [
+            (
+                "POST",
+                f"{prefix}containers/container-id/exec",
+                {"Cmd": command, "User": "0", "AttachStdout": True},
+            ),
+            ("POST", f"{prefix}exec/exec-id/start", {"Detach": False, "Tty": False}),
+            ("GET", f"{prefix}exec/exec-id/json", None),
+        ]
 
 
 @pytest.mark.parametrize("stop_status", [204, 304, 500])

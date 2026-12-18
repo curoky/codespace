@@ -51,8 +51,8 @@ tmp
 /remote/workspace/rootfs/etc/s6/s6-rc.d/init/startup-files-decrypt
 /remote/workspace/rootfs/etc/s6/s6-rc.d/init/workspace-startup
 
-# Workspace SSH: ship the host ciphertext, not the client key or editing copies
+# Workspace SSH keys are managed at runtime or on the client.
 /remote/workspace/rootfs/etc/ssh/*ssh_host_*_key*
-!/remote/workspace/rootfs/etc/ssh/ssh_host_ed25519_key.gpg
+/remote/workspace/rootfs/etc/ssh/workspace
 /remote/workspace/rootfs/home/x/.ssh/*authorized_keys*
 /remote/workspace/rootfs/home/x/.ssh/*workspace_login_key_ed25519*

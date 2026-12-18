@@ -19,9 +19,10 @@
   [osqueryd](rootfs/etc/osquery/osquery.conf) 以 `x` 运行，查询结果留在私有 Home 状态目录，
   不进入日志浏览服务。它只用于 Workspace 本地排障，不是防篡改或宿主机级审计。
 - **凭据**：`csecret` 只读 `/run/secrets/codespace_workspace_key`。标准容器由 Podman 挂载，
-  WSL 由本机配置。sshd 无法解密共享主机密钥时不启动。
-  镜像不分发客户端密文或私钥明文。启用 root 密码时由 csecret 注入，保留发行版的 setuid `su`
+  WSL 由本机配置。启用 root 密码时由 csecret 注入，保留发行版的 setuid `su`
   和静态 `sudo` 可用的密码 hash。凭据和轮换流程见 [use-secrets](rootfs/home/x/.codex/skills/use-secrets/SKILL.md)。
+- **SSH 身份**：`sshd` 首次启动生成 Ed25519 host key，私钥留在容器或 WSL 实例的本地文件系统。
+  容器重启复用该密钥，重建生成新密钥。控制面负责登记公钥和发布路由。
 
 ## Main Flows
 
@@ -35,7 +36,6 @@
   `/etc/hosts.bk`，再原样追加解密后的条目，保留 Podman 或 WSL 生成的内容，不去重。
   `extra-init`、`hosts-init` 和 `codex-llmbox-init` 独立启动；两个脚本 job 各自把
   解密脚本设为 `root:x 0640`，再以 `x` 执行。
-  SSH 主机密钥由 sshd 独立解密，不依赖这些启动文件。
 - **仓库更新**：[pull-sources](rootfs/opt/codespace/bin/pull-sources) 只 fast-forward 干净的 checkout，
   不执行 hooks 或覆盖用户文件；只给 fetch 设超时。
 

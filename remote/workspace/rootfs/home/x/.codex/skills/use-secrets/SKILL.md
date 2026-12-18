@@ -29,11 +29,10 @@ description: 使用 csecret 读取个人凭据；用户明确要求维护时更�
   默认仅预览，应用须加 `-- --apply`。首次准备控制面配置时，按 checkout 中
   `control/config.example.yaml` 的命令用同一个 Workspace key 解密
   `control/config.yaml.gpg`，不入 Git。
-- SSH 轮换：在仓库外生成 Ed25519 密钥，用 `encrypt-file FILE` 加密后只将密文写入
-  Workspace rootfs 中的 `etc/ssh/ssh_host_ed25519_key.gpg` 和
-  `home/x/.ssh/workspace_login_key_ed25519.gpg`。核对 `known_hosts` 的 `codespace` 条目匹配主机公钥，
-  `etc/ssh/authorized_keys/x` 匹配登录公钥，清理临时明文。轮换时协调所有 Workspace 重建与
-  macOS 登录私钥更新；两端未同步时严格校验会拒绝连接。
+- SSH 客户端登录密钥轮换：在仓库外生成 Ed25519 密钥，将加密后的私钥保存到
+  `home/x/.ssh/workspace_login_key_ed25519.gpg`，将登录公钥写入 `etc/ssh/authorized_keys/x`。
+  清理临时明文，协调 Workspace 重建与 macOS 登录私钥更新。Workspace host key 随容器重建轮换，
+  由控制面登记新公钥。
 - LLMBox 重新 login 后，将 `~/.codex/llmbox.auth.json` 的 `access_token` 和
   `expires_at`（UTC RFC3339）一起回存。Workspace 由 `llmbox-init.sh` 发布 profile/auth；
   更新其中的值后重新加密 `llmbox-init.sh.gpg` 并同步，

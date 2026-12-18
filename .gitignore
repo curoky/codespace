@@ -40,7 +40,7 @@ node_modules/
 
 # Workspace SSH editing copies; the client ciphertext is for macOS
 /remote/workspace/rootfs/etc/ssh/*ssh_host_*_key*
-!/remote/workspace/rootfs/etc/ssh/ssh_host_ed25519_key.gpg
+/remote/workspace/rootfs/etc/ssh/workspace/
 /remote/workspace/rootfs/home/x/.ssh/*authorized_keys*
 /remote/workspace/rootfs/home/x/.ssh/*workspace_login_key_ed25519*
 !/remote/workspace/rootfs/home/x/.ssh/workspace_login_key_ed25519.gpg

@@ -15,7 +15,8 @@ Port 22
 ListenAddress 0.0.0.0
 #ListenAddress ::
 
-HostKey /etc/ssh/ssh_host_ed25519_key
+# The s6 sshd job generates this key in the instance filesystem on first boot.
+HostKey /etc/ssh/workspace/ssh_host_ed25519_key
 HostKeyAlgorithms ssh-ed25519
 
 # Non-interactive sessions (e.g. Trae remote server) do not source login
