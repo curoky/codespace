@@ -6,7 +6,7 @@ userdel ubuntu -r || echo "ignore userdel failed"
 usermod --lock root
 useradd --no-create-home --uid 5230 --user-group --shell /usr/local/store/zsh/bin/zsh x
 passwd -d x
-usermod -aG sudo x
+# usermod -aG sudo x
 
 useradd --uid 200 -g 65534 --home-dir /run/sshd --create-home --shell /usr/sbin/nologin sshd
 mkdir -p /var/empty
