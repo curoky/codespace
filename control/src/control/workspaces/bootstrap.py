@@ -23,6 +23,7 @@ from control.workspaces import (
 
 _AGENT_START_TIMEOUT = 60.0
 _AGENT_READY_TIMEOUT = 15 * 60.0
+_SSH_HOST_KEY = "/etc/ssh/workspace/ssh_host_ed25519_key"
 
 
 def authorize_checkout(
@@ -49,7 +50,12 @@ def authorize_checkout(
         agent_client.authorize_provider()
     stage("checking out sources" if spec.source else "preparing open path")
     agent_client.wait_for("ready", timeout=_AGENT_READY_TIMEOUT)
+    stage("reading workspace SSH host key")
+    public_key = container.exec_stdout(
+        created, ["/usr/local/bin/ssh-keygen", "-y", "-P", "", "-f", _SSH_HOST_KEY], user="0"
+    )
     stage("writing ssh config")
+    ssh.write_host_key(workspace, public_key)
     ssh.write_route(workspace)
 
 
@@ -59,12 +65,12 @@ def container_spec(
     forwarded_environment: dict[str, str],
 ) -> ContainerSpec:
     secret_path = f"/run/secrets/{WORKSPACE_KEY_SECRET}"
-    if not any(
+    if spec.encrypted and not any(
         secret.source == WORKSPACE_KEY_SECRET and secret.target in {None, secret_path}
         for secret in spec.container.secrets
     ):
         raise ValueError(
-            f"Workspace SSH requires Podman secret {WORKSPACE_KEY_SECRET!r} at {secret_path}"
+            f"encrypted Workspace requires Podman secret {WORKSPACE_KEY_SECRET!r} at {secret_path}"
         )
 
     environment = {

@@ -21,10 +21,10 @@
   Scheduled Task；启动失败可能保留已注册的任务。
 - WSL 不自动注入 csecret key；需要解密的服务启动前须将原始口令提供到
   `/run/secrets/codespace_workspace_key`（`root:x`、`0640`）。若 `/run` 随启动清空，
-  须在启动时重新提供；本地 shell 不需要这份口令。
+  须在启动时重新提供。SSH host key 由 `sshd` 首次启动生成，保存在实例文件系统。
 
 ## Validation
 
 手动运行 [Validate WSL](../.github/workflows/validate-wsl.yaml)，从 GHCR 拉取触发时已发布的
-rootfs，验证 WSL 2 默认用户 `x` 及使用临时密钥的 SSH 握手；该 workflow 不等待发布。
+rootfs，验证 WSL 2 默认用户 `x` 及 SSH 握手使用首次启动生成的主机公钥；该 workflow 不等待发布。
 仍需在实际 Windows 环境关闭全部终端后，验证 distribution 持续运行并接受 SSH 连接。

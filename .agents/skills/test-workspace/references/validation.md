@@ -46,7 +46,7 @@
   要求 `up=true`，结合下方的功能探针，不要求 `ready=true`。探针前后复核 PID 与运行时长，
   排除看似 active 但进程反复退出的情况。`unavailable` 表示状态证据缺失，需诊断该 job，
   不影响继续枚举其他 job。内部 `s6rc-oneshot-runner` 无用户功能探针。
-- **离线预期**：`sshd` 因缺 key 不应就绪；解密型 oneshot、外部登录及其依赖也可能被阻塞。
+- **离线预期**：`sshd` 应生成实例密钥并就绪。解密型 oneshot、外部登录及其依赖可能被阻塞。
   `secret-mount` 无 Credential Share，`nixcache` 可能因无法访问 GHCR 反复重启。用第一处
   失败的日志核实原因，再沿依赖解释未启动的 job；独立失败不能只用另一个 job 的日志推断。
   已知缺输入记为阻塞，不算通过；离线也应正常工作的 job 失败则是 smoke 失败。
@@ -142,7 +142,7 @@ Rust 这里验证实际 compiler，不以 doctor 的 toolchain metadata 代替�
 | `colab-login` | 有授权输入时以 `x` 确认 `~/.local/share/python_keyring/keyring_pass.cfg` 权限为 `0600` 且非空，日志无凭据输出；联网验证可运行 `colab sessions` / `colab whoami` 检查实际 scope 与可用性。 |
 | `codex-llmbox-init` | 有 key 时以 `x` 确认消费者需要的 `~/.codex/llmbox.config.toml` 和 `llmbox.auth.json` 非空可读，不打印文件；模型授权另做实际调用。 |
 | `secret-mount` | 有 Credential Share 时确认 ready、`/opt/secret` 实为 FUSE 挂载、`x` 能限时访问挂载视图；空 WebDAV 只能证明挂载链路，不能证明真实凭据可用。 |
-| `sshd` | 无 key 时验证未就绪且日志指向缺 key；带 key 时用授权测试密钥与受信任主机公钥真实登录为 `x`，确认 `s6.sshd.log` 记录来源地址和公钥指纹、服务重启不截断。 |
+| `sshd` | Smoke。验证 SSH 握手公钥与实例生成的公钥一致，重启容器指纹一致，新建容器指纹不同。用授权测试客户端密钥和受信任主机公钥真实登录为 `x`，确认 `s6.sshd.log` 记录来源地址和公钥指纹、服务重启继续追加。 |
 | `sudo` | 用测试凭据通过 PTY 执行无害命令；以 root 确认 `/var/log/sudo/sudo.log` 含命令和会话 ID，并用 `sudoreplay -d /var/log/sudo/sudo-io` 列出和回放会话。直接以 `x` 读取，以及经 `8008`、`8007` 和 `8004` 请求审计文件，均不得成功。 |
 | `workspace-agent` | 通过 Unix socket `/run/codespace-control/agent.sock` 的 `GET /status` 检查 `state=ready`，只取状态字段。改 checkout/Git 行为时另用实际测试仓库，不注册生产 deploy key。 |
 | `t3code` | 请求 `127.0.0.1:8040/`。HTTP 成功不表示登录、配对、模型权限或 PTY 可用；改到的能力用授权测试账号实测。 |

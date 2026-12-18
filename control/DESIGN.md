@@ -15,11 +15,14 @@
 每个 Host 先发布容器 metadata，再依次发布 Host publication 转发、未 publish 的 Workspace SSH
 转发和 image checks。已发布的应用端口不等待 Workspace SSH 或镜像检查。初次扫描尚未返回的 Host
 显示 loading，查询失败发布错误而非空 inventory 或旧成功。Image freshness 只比较
-Host 本地镜像，不查 registry 或另加 Web cache。Inventory 可按实际 metadata 刷新
-[Workspace SSH route](src/control/workspaces/ssh.py)；route 存在不证明 bootstrap 已 ready。
+Host 本地镜像，不查 registry 或另加 Web cache。Inventory 按实际 metadata 刷新已登记公钥的
+[Workspace SSH route](src/control/workspaces/ssh.py)。
 
 ## SSH & Port Forwarding
 
+- Workspace 新建与重建均通过已认证的 Host Podman 通道，按 container ID 读取新容器的 SSH host 公钥。
+  控制面先登记 `known_hosts.d/<ssh-alias>`，再写 route。删除或替换容器时清理同一 alias 的两个本机文件。
+  终端、编辑器和控制面转发均对该实例公钥做严格校验。
 - [Transport](src/control/host/transport.py) 通过 [OpenSSH](src/control/host/ssh.py) 管理 Podman
   会话和转发归属，ProxyJump 由系统 SSH 配置拥有。[Access](src/control/access.py) 选择实际转发端点。
   运行中容器的所有 TCP publication（含 Workspace SSH）均经 Host SSH 转发到 Mac

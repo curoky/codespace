@@ -51,7 +51,7 @@ project_defaults:
     ports:
       - {target: 8040, host_ip: 0.0.0.0}
     secrets:
-      # Workspace SSH needs this mount even when project storage is not encrypted.
+      # Workspace storage encryption and csecret-backed startup jobs use this mount.
       # task secrets:sync reads its value from tools/csecret/secrets.json.
       - {source: codespace_workspace_key, uid: '5230', gid: '5230', mode: 0400}
     cap_add: [NET_RAW, SYS_ADMIN]
