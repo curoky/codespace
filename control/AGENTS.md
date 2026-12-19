@@ -17,9 +17,9 @@ HTTP 只监听 loopback；operation、inventory 和转发属于单进程，不�
   失败记录可查。Web 只投影最新 inventory，不实时查 Host 或把故障显示为空。
 - 启动直接从本次 checkout 的 `tools/csecret/secrets.json` 读取 provider token，不依赖 csecret CLI；
   明文不入 Git，token 不进 Web 或日志，缺失或无效即失败，更新后须重启。Workspace deploy private key 不离开容器。
-- Workspace SSH 只发布到 Host loopback。Agent 和公钥 HTTP 服务经 Host SSH 转发到 Podman
-  inspect 返回的容器 IP，两个管理端口保留在容器网络内。其他非 loopback publication 须明确认证和网络边界。
-  应用地址取实际 publication 和转发。容器间按名称访问需共享开启 DNS 的 Podman 网络，
+- Workspace 的 Host publication 仅用于 T3 Code `8040/tcp`。Workspace SSH、Agent 和公钥 HTTP
+  服务经 Host SSH 连接 Podman inspect 返回的容器 IP。容器 loopback 上的应用端口经
+  Workspace SSH 转发。应用地址取实际 publication 和转发。容器间按名称访问需共享开启 DNS 的 Podman 网络，
   可用默认 bridge 或预建命名网络；控制面不代建网络，也不把 DNS 可用视作隔离或服务 ready。
 - 控制面负责 placement、挂载和凭据，镜像负责进程与内部依赖。Host rootful Podman socket
   只授予 [Image Maintenance](../remote/support/image-maintenance/rootfs/etc/supercronic/crontab)，

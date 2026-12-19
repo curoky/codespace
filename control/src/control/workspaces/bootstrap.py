@@ -8,14 +8,13 @@ from typing import cast
 from podman.domain.containers import Container
 
 from control.host import container
-from control.host.spec import ContainerSpec, PortSpec
+from control.host.spec import ContainerSpec
 from control.host.transport import PodmanTransport
 from control.operations import Progress
 from control.workspaces import (
     WORKSPACE_KEY_SECRET,
-    WORKSPACE_MANAGEMENT_PORTS,
     WORKSPACE_PUBLIC_KEYS_PORT,
-    WORKSPACE_SSH_PORT,
+    WORKSPACE_T3_PORT,
     ProviderSource,
     WorkspaceSpec,
     agent,
@@ -77,8 +76,11 @@ def container_spec(
     if spec.container.network_mode in {"host", "none"}:
         raise ValueError("Workspace management requires a network with a container IP")
     for port in spec.container.ports:
-        if port.protocol == "tcp" and port.target in WORKSPACE_MANAGEMENT_PORTS:
-            raise ValueError(f"workspace management port {port.target}/tcp cannot be published")
+        if (port.target, port.protocol) != (WORKSPACE_T3_PORT, "tcp"):
+            raise ValueError(
+                f"Workspace can only publish {WORKSPACE_T3_PORT}/tcp (T3 Code), "
+                f"got {port.target}/{port.protocol}"
+            )
 
     secret_path = f"/run/secrets/{WORKSPACE_KEY_SECRET}"
     if spec.encrypted and not any(
@@ -108,17 +110,6 @@ def container_spec(
         "CODESPACE_SSH_ALIAS": spec.ssh_alias,
     }
 
-    return ContainerSpec.model_validate(
-        {
-            **spec.container.resolve_data_path(data_path).model_dump(),
-            "environment": environment,
-            "ports": [
-                *spec.container.ports,
-                PortSpec(
-                    target=WORKSPACE_SSH_PORT,
-                    published=spec.ssh_host_port,
-                    host_ip="127.0.0.1",
-                ),
-            ],
-        }
+    return spec.container.resolve_data_path(data_path).model_copy(
+        update={"environment": environment}
     )

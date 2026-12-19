@@ -13,7 +13,14 @@ from control.host.spec import PublishedPort
 from control.operations import Progress, describe_error
 from control.resources import Resource, ResourceConflict, ResourceNotFound
 from control.services import Service, read_service
-from control.workspaces import WORKSPACE_MANAGEMENT_PORTS, Workspace, agent, read_workspace, ssh
+from control.workspaces import (
+    WORKSPACE_MANAGEMENT_PORTS,
+    WORKSPACE_T3_PORT,
+    Workspace,
+    agent,
+    read_workspace,
+    ssh,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +53,8 @@ class Access:
         target: int,
         publication: PublishedPort | None,
         host_workspaces: Sequence[Workspace] | None = None,
+        *,
+        workspace_address: str | None = None,
     ) -> int:
         transport = self._hosts.transport
         if publication is not None:
@@ -57,13 +66,15 @@ class Access:
             return transport.forward_published_port(
                 actual.host, publication, connection_id=actual.container_id, local_port=local_port
             )
-        if not isinstance(actual, Workspace):
-            raise RuntimeError("Service tunnels require a Host publication")
+        if not isinstance(actual, Workspace) or workspace_address is None:
+            raise RuntimeError("Unpublished ports require a Workspace SSH address")
         return transport.forward_tcp(
             actual.host,
             actual.ssh_alias,
             port=target,
-            workspace_options=lambda route: ssh.connection_options(actual, route),
+            workspace_options=lambda route: ssh.connection_options(
+                actual, route, workspace_address
+            ),
             connection_id=actual.container_id,
         )
 
@@ -122,12 +133,32 @@ class Access:
     ) -> list[PortTunnel]:
         if actual.status != "running":
             return []
-        tunnels = []
-        for target, publication in self._endpoints(actual):
-            if (publication is not None) != published:
-                continue
+        endpoints = [
+            (target, publication)
+            for target, publication in self._endpoints(actual)
+            if (publication is not None) == published
+        ]
+        workspace_address = None
+        if endpoints and not published and isinstance(actual, Workspace):
             try:
-                port = self._forward(actual, target, publication, host_workspaces)
+                client = self._hosts.transport.client(actual.host)
+                workspace_address = ssh.container_address(
+                    client.containers.get(actual.container_id)
+                )
+            except Exception as exc:
+                return [
+                    PortTunnel(target, None, None, describe_error(exc)) for target, _ in endpoints
+                ]
+        tunnels = []
+        for target, publication in endpoints:
+            try:
+                port = self._forward(
+                    actual,
+                    target,
+                    publication,
+                    host_workspaces,
+                    workspace_address=workspace_address,
+                )
             except Exception as exc:
                 tunnels.append(PortTunnel(target, publication, None, describe_error(exc)))
             else:
@@ -157,10 +188,12 @@ class Access:
                 raise ResourceConflict(
                     f"TCP port {port} has multiple publications; use a dashboard tunnel address"
                 )
-            return self._forward(actual, port, matches[0])
+            publication = matches[0]
+            address = ssh.container_address(found) if publication is None else None
+            return self._forward(actual, port, publication, workspace_address=address)
 
     def pair_t3(self, resource: Resource, stage: Progress) -> T3Pairing:
-        target = 8040
+        target = WORKSPACE_T3_PORT
         transport = self._hosts.transport
         with self._hosts.locks[resource.host]:
             stage("pairing T3 Code")

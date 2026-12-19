@@ -3,6 +3,7 @@
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
+from types import SimpleNamespace
 
 import pytest
 from anyio import run
@@ -40,7 +41,13 @@ class FakeTransport:
         return local_port if isinstance(local_port, int) else 49000 + len(self.forwarded)
 
     def client(self, _host: str) -> object:
-        return object()
+        def inspect(container_id: str) -> SimpleNamespace:
+            return SimpleNamespace(
+                name=container_id,
+                attrs={"NetworkSettings": {"Networks": {"podman": {"IPAddress": "10.88.0.12"}}}},
+            )
+
+        return SimpleNamespace(containers=SimpleNamespace(get=inspect))
 
     def ssh_route(self, host: str) -> SSHRoute:
         return SSHRoute(host=host)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import posixpath
 from collections.abc import Collection, Iterator, Mapping, Sequence
+from ipaddress import ip_address
 from typing import cast
 
 from podman import PodmanClient
@@ -228,6 +229,21 @@ def container_image_id(container: Container) -> str:
     if not isinstance(value, str) or not value:
         raise RuntimeError(f"container {container.id!r} has no image ID")
     return value
+
+
+def container_ip(container: Container, *, ipv4_only: bool = False) -> str | None:
+    """Choose an address from Podman inspect, preferring the default network."""
+    networks = (container.attrs.get("NetworkSettings") or {}).get("Networks") or {}
+    fields = ("IPAddress",) if ipv4_only else ("IPAddress", "GlobalIPv6Address")
+    for name in sorted(networks, key=lambda name: (name != "podman", name)):
+        for field in fields:
+            try:
+                address = ip_address(networks[name].get(field, ""))
+            except ValueError:
+                continue
+            if not address.is_loopback and not address.is_unspecified:
+                return str(address)
+    return None
 
 
 def local_image_id(client: PodmanClient, image: str) -> str:
