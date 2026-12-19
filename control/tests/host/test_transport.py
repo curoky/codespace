@@ -300,68 +300,6 @@ def test_transport_serializes_master_startup_across_hosts(
     assert all(process.terminated for process in processes)
 
 
-def test_transport_reuses_workspace_agent_forward(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    processes: list[FakeProcess] = []
-    forward_commands: list[list[str]] = []
-
-    def run_factory(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
-        forward_commands.append(command)
-        return _ok_run(command, **kwargs)
-
-    monkeypatch.setattr(openssh.subprocess, "Popen", _master_factory(processes))
-    monkeypatch.setattr(openssh.subprocess, "run", run_factory)
-    transport = PodmanTransport(
-        {"home"},
-        runtime_parent=tmp_path,
-    )
-    transport.client("home")
-    remote_socket = "/home/x/codespace/workspaces/codespace/debug/control/agent.sock"
-
-    first = transport.forward_socket("home", remote_socket, connection_id="container")
-    second = transport.forward_socket("home", remote_socket, connection_id="container")
-
-    assert first == second
-    assert first.name.startswith("agent-")
-    # Only one ``ssh -O forward`` runs; the second call reuses the live forward.
-    assert len(forward_commands) == 1
-    command = forward_commands[0]
-    assert command[:5] == ["ssh", "-O", "forward", "-F", "/dev/null"]
-    assert command[-2] == f"{first}:{remote_socket}"
-
-    transport.close()
-    assert processes[0].terminated is True
-
-
-def test_agent_listeners_follow_container_ownership(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    processes: list[FakeProcess] = []
-    commands: list[list[str]] = []
-
-    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
-        commands.append(command)
-        return _ok_run(command, **kwargs)
-
-    monkeypatch.setattr(openssh.subprocess, "Popen", _master_factory(processes))
-    monkeypatch.setattr(openssh.subprocess, "run", run)
-    with _transport(tmp_path, {"home"}) as transport:
-        remote = "/workspace/control/agent.sock"
-        path = transport.forward_socket("home", remote, connection_id="old")
-        kept = transport.forward_socket("home", "/other/agent.sock", connection_id="kept")
-        assert transport.forward_socket("home", remote, connection_id="new") == path
-        transport.close_forwards("home", "old")
-        assert path.exists()
-        transport.retain_forwards("home", ["kept"])
-        assert not path.exists()
-        assert kept.exists()
-        actions = [command[2] for command in commands if command[-2] == f"{path}:{remote}"]
-        assert actions == ["forward", "cancel", "forward", "cancel"]
-        assert len(processes) == 1
-        assert not processes[0].terminated
-
-
 def test_slow_mux_does_not_block_another_host_or_share_its_pending_port(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -130,6 +130,7 @@ Rust 这里验证实际 compiler，不以 doctor 的 toolchain metadata 代替�
 | `ssh-deploy-key-init` | Smoke。oneshot 成功，测试容器内生成部署密钥对，核对存在和私钥权限，不读取或输出私钥。 |
 | `gocryptfs-workspace` | Smoke 检查 ready 和 `x` 读写；加密场景再用 `findmnt -T /workspace` 确认实际 FUSE 挂载，写读测试文件并验证停机。 |
 | `rclone-http`、`rclone-webdav` | Smoke。HTTP 读回见上；对 `127.0.0.1:8004/workspace/` 做 `PROPFIND`（`Depth: 0`），应返回 207。 |
+| `rclone-public-keys` | Smoke。经 HTTP 8090 下载两份公钥并与源文件逐字节比对。两个私钥路径、其他文件、目录列表和 ZIP 下载均不可读。受管容器通过 Host SSH 转发到容器 IP 验证。 |
 | `miniserve-logs` | Smoke。请求 `127.0.0.1:8008/` 检查 HTTP 成功，丢弃响应正文。 |
 | `atop` | Smoke。进程稳定、`/var/log/atop/atop_YYYYMMDD` 已生成且 `x` 可通过 `atop -r` / `atopsar` 读取，未启用内核 `acct`。 |
 | `supercronic` | Smoke。进程稳定且 crontab 可解析（`supercronic -test /etc/supercronic/crontab`）。改定时任务时另证实目标任务实际运行且成功，daemon 启动不代表任务执行。 |
@@ -144,7 +145,7 @@ Rust 这里验证实际 compiler，不以 doctor 的 toolchain metadata 代替�
 | `secret-mount` | 有 Credential Share 时确认 ready、`/opt/secret` 实为 FUSE 挂载、`x` 能限时访问挂载视图；空 WebDAV 只能证明挂载链路，不能证明真实凭据可用。 |
 | `sshd` | Smoke。验证 SSH 握手公钥与实例生成的公钥一致，重启容器指纹一致，新建容器指纹不同。用授权测试客户端密钥和受信任主机公钥真实登录为 `x`，确认 `s6.sshd.log` 记录来源地址和公钥指纹、服务重启继续追加。 |
 | `sudo` | 用测试凭据通过 PTY 执行无害命令；以 root 确认 `/var/log/sudo/sudo.log` 含命令和会话 ID，并用 `sudoreplay -d /var/log/sudo/sudo-io` 列出和回放会话。直接以 `x` 读取，以及经 `8008`、`8007` 和 `8004` 请求审计文件，均不得成功。 |
-| `workspace-agent` | 通过 Unix socket `/run/codespace-control/agent.sock` 的 `GET /status` 检查 `state=ready`，只取状态字段。改 checkout/Git 行为时另用实际测试仓库，不注册生产 deploy key。 |
+| `workspace-agent` | 通过 HTTP 8089 的 `GET /healthz` 检查 `state=ready`。受管容器再经 Host SSH 转发到容器 IP 请求 `GET /status`。改 checkout/Git 行为时另用实际测试仓库。 |
 | `t3code` | 请求 `127.0.0.1:8040/`。HTTP 成功不表示登录、配对、模型权限或 PTY 可用；改到的能力用授权测试账号实测。 |
 
 ## Toolpack

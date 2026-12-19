@@ -244,7 +244,7 @@ RUN --mount=type=bind,source=remote/workspace/scripts/configure-system.sh,target
     /etc/s6/s6-rc.d/services \
     /etc/s6/s6-rc.d/bundles
 
-COPY --link --chown=5230:5230 --from=stage_workspace_agent /out/workspace-agent /opt/workspace-agent
+COPY --link --from=stage_workspace_agent /out/workspace-agent /opt/workspace-agent
 COPY --link --from=stage_nvidia_container_toolkit /opt/nvidia-container-toolkit/ /opt/nvidia/nvidia-container-toolkit/
 
 COPY --link --chown=5230:5230 --from=stage_nix /nix /nix

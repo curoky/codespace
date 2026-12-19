@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import base64
 from collections.abc import Callable
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Literal
 
+import httpx
 import pytest
 from pydantic import SecretStr
 
@@ -22,6 +23,8 @@ from control.host.transport import PodmanTransport
 from control.resources import Resource, ResourceConflict, ResourceNotFound
 from control.runtime import Runtime
 from control.workspaces import (
+    WORKSPACE_AGENT_PORT,
+    WORKSPACE_PUBLIC_KEYS_PORT,
     GitProvider,
     ProviderSource,
     RepoGitState,
@@ -33,8 +36,13 @@ from control.workspaces import (
     ssh,
 )
 from control.workspaces.agent import WorkspaceAgentClient
+from control.workspaces.public_keys import DEPLOY_KEY, HOST_KEY
 
 _PATHS = HostDataPaths("/home/x/codespace")
+_CONTAINER_IP = "10.88.0.12"
+_PUBLIC_KEY = "ssh-ed25519 " + base64.b64encode(
+    b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + b"\x00" * 32
+).decode("ascii")
 
 
 def deployed_container(
@@ -47,7 +55,25 @@ def deployed_container(
         attrs={
             "State": {"Status": status},
             "Image": "sha256:current",
-            "Mounts": [{"Source": "/deployed/control", "Destination": "/run/codespace-control"}],
+            "NetworkSettings": {
+                "Ports": {},
+                "Networks": {"podman": {"IPAddress": _CONTAINER_IP}},
+            },
+        },
+    )
+
+
+def _management_forward(
+    container_id: str, port: int = WORKSPACE_AGENT_PORT, *, address: str = _CONTAINER_IP
+) -> tuple[str, str, dict[str, object]]:
+    return (
+        "home",
+        "home",
+        {
+            "port": port,
+            "remote_host": address,
+            "options": [],
+            "connection_id": container_id,
         },
     )
 
@@ -57,7 +83,6 @@ class FakeTransport:
 
     def __init__(self) -> None:
         self.client_value = SimpleNamespace(secrets=SimpleNamespace(exists=lambda _name: True))
-        self.socket_forwards: list[tuple[str, str, str]] = []
         self.tcp_forwards: list[tuple[str, str, dict[str, object]]] = []
         self.closed_tcp: list[tuple[str, str]] = []
 
@@ -66,10 +91,6 @@ class FakeTransport:
 
     def ssh_route(self, host: str) -> SSHRoute:
         return SSHRoute(host=host)
-
-    def forward_socket(self, host: str, remote: str, *, connection_id: str) -> Path:
-        self.socket_forwards.append((host, remote, connection_id))
-        return Path(f"/tmp/{host}-agent.sock")
 
     def forward_tcp(
         self,
@@ -89,19 +110,16 @@ class FakeTransport:
 
 
 class FakeAgent:
-    def __init__(self, resolve_socket: Callable[[], Path]) -> None:
-        resolve_socket()
+    def __init__(self, resolve_port: Callable[[], int]) -> None:
+        resolve_port()
 
     def wait_for(
         self,
         state: Literal["awaiting-provider", "ready"],
         *,
         timeout: float,
-    ) -> agent.AgentStatus:
-        del timeout
-        if state == "awaiting-provider":
-            return agent.ProviderStatus(state="awaiting-provider", public_key="PUBLIC", error=None)
-        return agent.BootstrapStatus(state="ready", public_key=None, error=None)
+    ) -> None:
+        pass
 
     def git_state(self) -> RepoGitState:
         return RepoGitState(unpushed=False, uncommitted=True, detail=[" M file"])
@@ -116,8 +134,14 @@ class FakeAgent:
 @pytest.fixture
 def manager(config: Config, monkeypatch: pytest.MonkeyPatch) -> Runtime:
     monkeypatch.setattr(agent, "WorkspaceAgentClient", FakeAgent)
+    monkeypatch.setattr(
+        httpx,
+        "HTTPTransport",
+        lambda **_kwargs: httpx.MockTransport(
+            lambda _request: httpx.Response(200, text=f"{_PUBLIC_KEY} fixture\n")
+        ),
+    )
     monkeypatch.setattr(host_runtime, "remote_data_paths", lambda _route: _PATHS)
-    monkeypatch.setattr(container, "exec_stdout", lambda *_args, **_kwargs: b"PUBLIC")
     monkeypatch.setattr(ssh, "write_host_key", lambda _workspace, _key: None)
     monkeypatch.setattr(ssh, "write_route", lambda _workspace: None)
     monkeypatch.setattr(ssh, "remove_route", lambda _workspace: None)
@@ -144,9 +168,9 @@ def test_t3_pairing_uses_actual_publication_through_host_ssh(
     data["projects"]["scratch"]["tunnel_local_ports"] = {"49160@home": 50030}
     manager = Runtime(Config.model_validate(data), transport=manager.hosts.transport)
     running = deployed_container(config.workspace_spec("scratch", "home", "debug"))
-    running.attrs["NetworkSettings"] = {
-        "Ports": {"8040/tcp": [{"HostIp": "192.0.2.42", "HostPort": "49160"}]}
-    }
+    running.attrs["NetworkSettings"]["Ports"]["8040/tcp"] = [
+        {"HostIp": "192.0.2.42", "HostPort": "49160"}
+    ]
     monkeypatch.setattr(container, "find_container", lambda *_a, **_kw: running)
     monkeypatch.setattr(
         inventory, "list_workspaces", lambda *_: [inventory.read_workspace(running, "home")]
@@ -173,13 +197,11 @@ def test_t3_pairing_uses_actual_publication_through_host_ssh(
                 "options": [],
                 "connection_id": "container-id",
             },
-        )
+        ),
+        _management_forward("container-id"),
     ]
     assert pairing.credential.get_secret_value() == "one-time-token"
     assert pairing.credential.get_secret_value() not in repr(pairing)
-    assert manager.hosts.transport.socket_forwards == [
-        ("home", "/deployed/control/agent.sock", "container-id")
-    ]
     assert manager.operations.list() == []
 
 
@@ -208,7 +230,7 @@ def test_t3_pairing_rejects_unavailable_publication_before_requesting_credential
     manager.operations.reserve(resource)
     with pytest.raises(ResourceConflict), manager.operations.run(resource, reraise=True) as stage:
         manager.access.pair_t3(resource, stage)
-    assert manager.hosts.transport.socket_forwards == []
+    assert manager.hosts.transport.tcp_forwards == []
     assert manager.operations.list()[0].status == "failed"
 
 
@@ -228,15 +250,21 @@ def test_container_name_collision_fails_before_creation(
 
 
 @pytest.mark.parametrize(
-    ("project", "invalid_status"),
-    [("codespace", False), ("scratch", False), ("personal", False), ("codespace", True)],
+    ("project", "failure"),
+    [
+        ("codespace", None),
+        ("scratch", None),
+        ("personal", None),
+        ("codespace", "status"),
+        ("codespace", "deploy-key"),
+    ],
 )
 def test_create_handles_source_bootstrap_and_agent_protocol_failure(
     manager: Runtime,
     config: Config,
     monkeypatch: pytest.MonkeyPatch,
     project: str,
-    invalid_status: bool,
+    failure: str | None,
 ) -> None:
     if project == "scratch":
         data = manager.config.model_dump()
@@ -270,19 +298,27 @@ def test_create_handles_source_bootstrap_and_agent_protocol_failure(
     )
     monkeypatch.setattr(provider, "register", lambda *_args: events.append("register"))
     monkeypatch.setattr(
-        container,
-        "exec_stdout",
-        lambda actual, _command, *, user: (
-            events.append(f"read-key:{actual.id}:{user}"),
-            b"PUBLIC",
-        )[1],
+        FakeAgent, "wait_for", lambda _self, state, **_kwargs: events.append(f"wait:{state}")
     )
+
+    def read_key(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET"
+        assert request.url.scheme == "http"
+        assert request.url.host == "127.0.0.1"
+        assert request.url.port == 49123
+        assert "Authorization" not in request.headers
+        events.append(request.url.path)
+        return httpx.Response(
+            200, text=("malformed key\n" if failure == "deploy-key" else f"{_PUBLIC_KEY}\n")
+        )
+
+    monkeypatch.setattr(httpx, "HTTPTransport", lambda **_kwargs: httpx.MockTransport(read_key))
     monkeypatch.setattr(ssh, "write_host_key", lambda _workspace, key: events.append(key.decode()))
     monkeypatch.setattr(ssh, "write_route", lambda _workspace: events.append("route"))
-    if invalid_status:
-        client = WorkspaceAgentClient(lambda: Path("/tmp/agent.sock"))
+    if failure == "status":
+        client = WorkspaceAgentClient(lambda: 43089)
         monkeypatch.setattr(client, "_request", lambda *_args: {})
-        monkeypatch.setattr(agent, "WorkspaceAgentClient", lambda _path: client)
+        monkeypatch.setattr(agent, "WorkspaceAgentClient", lambda _port: client)
 
     deploy(manager, Resource(host, "debug", project))
 
@@ -290,27 +326,42 @@ def test_create_handles_source_bootstrap_and_agent_protocol_failure(
     assert directories == [
         root,
         f"{root}/workspace",
-        f"{root}/control",
         f"{root}/cache/.vscode-server/cli",
     ]
-    if invalid_status:
+    if failure == "status":
         assert events == ["pull", "paths", "create"]
         failed = manager.operations.list()[0]
         assert failed.status == "failed"
         assert "invalid status" in failed.error
+        return
+    if failure == "deploy-key":
+        assert events == ["pull", "paths", "create", "wait:awaiting-provider", DEPLOY_KEY]
+        failed = manager.operations.list()[0]
+        assert failed.status == "failed"
+        assert "invalid Git deploy public key" in failed.error
         return
     assert events == [
         "pull",
         "paths",
         "create",
         *(
-            ["register", "ready"]
+            ["wait:awaiting-provider", DEPLOY_KEY, "register", "ready"]
             if any(isinstance(source, ProviderSource) for source in spec.source)
             else []
         ),
-        "read-key:container-id:0",
-        "PUBLIC",
+        "wait:ready",
+        HOST_KEY,
+        f"{_PUBLIC_KEY}\n",
         "route",
+    ]
+    assert manager.hosts.transport.tcp_forwards == [  # type: ignore[attr-defined]
+        _management_forward("container-id"),
+        *(
+            [_management_forward("container-id", WORKSPACE_PUBLIC_KEYS_PORT)]
+            if any(isinstance(source, ProviderSource) for source in spec.source)
+            else []
+        ),
+        _management_forward("container-id", WORKSPACE_PUBLIC_KEYS_PORT),
     ]
     assert manager.operations.list() == []
 
@@ -352,7 +403,6 @@ def test_deploy_uses_configured_mounts_alongside_host_volumes(
 
     root = _PATHS.workspace("scratch", "debug")
     assert manager.operations.list() == []
-    assert f"{root}/control" in directories
     assert f"{root}/cache/build" in directories
     assert "/host/file" not in directories
     resolved = {  # type: ignore[union-attr]
@@ -360,8 +410,9 @@ def test_deploy_uses_configured_mounts_alongside_host_volumes(
     }
     assert resolved["/build-cache"].source == f"{root}/cache/build"
     assert resolved["/opt/file"].source == "/host/file"
-    assert manager.hosts.transport.socket_forwards == [  # type: ignore[attr-defined]
-        ("home", "/deployed/control/agent.sock", "container-id")
+    assert manager.hosts.transport.tcp_forwards == [  # type: ignore[attr-defined]
+        _management_forward("container-id"),
+        _management_forward("container-id", WORKSPACE_PUBLIC_KEYS_PORT),
     ]
 
 
@@ -475,21 +526,23 @@ def test_provider_bootstrap_registers_key_for_every_repository(
             "github-token",
             "curoky/codespace",
             "space:codespace/debug@home",
-            "PUBLIC",
+            _PUBLIC_KEY,
         ),
         (
             "gitlab",
             "gitlab-token",
             "group/service-api",
             "space:codespace/debug@home",
-            "PUBLIC",
+            _PUBLIC_KEY,
         ),
     ]
     assert "registering deploy keys" in stages
 
 
 @pytest.mark.parametrize("rebuild", [False, True])
-@pytest.mark.parametrize("invalid", ["network", "secret", "secret-target", "runtime-spec"])
+@pytest.mark.parametrize(
+    "invalid", ["network", "host-network", "no-network", "secret", "secret-target", "runtime-spec"]
+)
 def test_preflight_failure_keeps_workspace_and_files_untouched(
     manager: Runtime,
     monkeypatch: pytest.MonkeyPatch,
@@ -521,6 +574,11 @@ def test_preflight_failure_keeps_workspace_and_files_untouched(
             networks=SimpleNamespace(exists=lambda _name: False),
         )
         error = f"{invalid} 'missing'"
+    elif invalid in {"host-network", "no-network"}:
+        data["projects"]["scratch"]["container"] = {
+            "network_mode": "host" if invalid == "host-network" else "none",
+        }
+        error = "Workspace management requires a network with a container IP"
     elif invalid == "secret-target":
         data["projects"]["scratch"]["container"] = {
             "secrets": [{"source": inventory.WORKSPACE_KEY_SECRET, "target": "/run/wrong-target"}]
@@ -624,8 +682,8 @@ def test_deletion_check_returns_git_state_without_mutation(
     assert state.uncommitted is True
     assert mutations == []
     assert manager.hosts.transport.closed_tcp == []  # type: ignore[attr-defined]
-    assert manager.hosts.transport.socket_forwards == [  # type: ignore[attr-defined]
-        ("home", "/deployed/control/agent.sock", "container-id")
+    assert manager.hosts.transport.tcp_forwards == [  # type: ignore[attr-defined]
+        _management_forward("container-id")
     ]
 
 
@@ -639,9 +697,9 @@ def test_delete_inspection_never_defaults_an_invalid_agent_response_to_clean(
     running = deployed_container(config.workspace_spec(project, "home", "debug"))
     requests: list[str] = []
     mutations: list[str] = []
-    client = WorkspaceAgentClient(lambda: Path("/tmp/agent.sock"))
+    client = WorkspaceAgentClient(lambda: 43089)
     monkeypatch.setattr(client, "_request", lambda _method, path: (requests.append(path), {})[-1])
-    monkeypatch.setattr(agent, "WorkspaceAgentClient", lambda _path: client)
+    monkeypatch.setattr(agent, "WorkspaceAgentClient", lambda _port: client)
     monkeypatch.setattr(container, "find_container", lambda *_args, **_kwargs: running)
     monkeypatch.setattr(container, "remove_container", lambda *_args: mutations.append("remove"))
     monkeypatch.setattr(provider, "revoke", lambda *_args: mutations.append("revoke"))
@@ -776,6 +834,7 @@ def test_workspace_container_resolves_inputs_without_mutating_spec(
     data["projects"]["codespace"]["container"] = {
         "volumes": [f"${{RESOURCE_DATA}}/workspace:{target}"],
         "environment": {"CODESPACE_SSH_ALIAS": "configured-alias"},
+        "ports": [{"target": 8040, "host_ip": "127.0.0.1"}],
     }
     spec = Config.model_validate(data).workspace_spec("codespace", host, workspace)
     original = spec.model_dump()
@@ -792,9 +851,61 @@ def test_workspace_container_resolves_inputs_without_mutating_spec(
     assert "T3CODE_ENVIRONMENT_LABEL" not in runtime.environment
     mounts = {volume.target: volume.source for volume in runtime.volumes}
     assert mounts[target] == f"{root}/workspace"
-    assert mounts["/run/codespace-control"] == f"{root}/control"
-    assert runtime.ports[-1].host_ip == "127.0.0.1"
+    assert [port.model_dump() for port in runtime.ports] == [
+        {"target": 8040, "published": None, "host_ip": "127.0.0.1", "protocol": "tcp"},
+        {"target": 22, "published": spec.ssh_host_port, "host_ip": "127.0.0.1", "protocol": "tcp"},
+    ]
     assert spec.model_dump() == original
+
+
+@pytest.mark.parametrize("target", [WORKSPACE_AGENT_PORT, WORKSPACE_PUBLIC_KEYS_PORT])
+def test_workspace_container_rejects_publishing_management_port(
+    config: Config, target: int
+) -> None:
+    data = config.model_dump()
+    data["projects"]["scratch"]["container"] = {
+        "ports": [{"target": target, "host_ip": "127.0.0.1"}]
+    }
+    spec = Config.model_validate(data).workspace_spec("scratch", "home", "debug")
+
+    with pytest.raises(ValueError, match=f"management port {target}/tcp cannot be published"):
+        bootstrap.container_spec(spec, _PATHS.workspace("scratch", "debug"), {})
+
+
+@pytest.mark.parametrize(
+    ("networks", "address"),
+    [
+        (
+            {"apps": {"IPAddress": "10.89.0.12"}, "podman": {"IPAddress": _CONTAINER_IP}},
+            _CONTAINER_IP,
+        ),
+        (
+            {"z-net": {"IPAddress": "10.90.0.12"}, "a-net": {"IPAddress": "10.89.0.12"}},
+            "10.89.0.12",
+        ),
+        ({"podman": {}, "apps": {"IPAddress": "", "GlobalIPv6Address": "fd00::12"}}, "fd00::12"),
+        ({"podman": {"IPAddress": "127.0.0.1"}, "apps": {"IPAddress": "10.90.0.12"}}, "10.90.0.12"),
+        ({"podman": {"IPAddress": "not-an-ip", "GlobalIPv6Address": "::"}}, None),
+        ({"podman": {"IPAddress": ""}}, None),
+        ({}, None),
+    ],
+)
+def test_management_forward_uses_inspected_container_address(
+    config: Config, networks: dict[str, dict[str, str]], address: str | None
+) -> None:
+    running = deployed_container(config.workspace_spec("scratch", "home", "debug"))
+    running.attrs["NetworkSettings"]["Networks"] = networks
+    actual = inventory.read_workspace(running, "home")  # type: ignore[arg-type]
+    transport = FakeTransport()
+
+    if address is None:
+        with pytest.raises(RuntimeError, match="has no container IP for management port 8089"):
+            inventory.management_endpoint(actual, transport, running, WORKSPACE_AGENT_PORT)  # type: ignore[arg-type]
+        assert transport.tcp_forwards == []
+    else:
+        endpoint = inventory.management_endpoint(actual, transport, running, WORKSPACE_AGENT_PORT)  # type: ignore[arg-type]
+        assert endpoint() == 49123
+        assert transport.tcp_forwards == [_management_forward("container-id", address=address)]
 
 
 def test_delete_uses_deployed_source_after_config_changes(
@@ -825,6 +936,8 @@ def tunnel_container(
     monkeypatch.setattr(container, "find_container", lambda *_args, **_kwargs: running)
     running.attrs["NetworkSettings"] = {
         "Ports": {
+            f"{WORKSPACE_AGENT_PORT}/tcp": [{"HostIp": "127.0.0.1", "HostPort": "43089"}],
+            f"{WORKSPACE_PUBLIC_KEYS_PORT}/tcp": [{"HostIp": "127.0.0.1", "HostPort": "43090"}],
             "8005/tcp": [{"HostIp": "127.0.0.1", "HostPort": "42005"}],
             "8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": "42080"}],
             "5353/udp": [{"HostIp": "127.0.0.1", "HostPort": "42535"}],
@@ -886,8 +999,8 @@ def test_tunnel_rejects_nonrunning_workspace(
     assert manager.hosts.transport.tcp_forwards == []  # type: ignore[attr-defined]
 
 
-@pytest.mark.parametrize("port", [22, 5353])
-def test_tunnel_rejects_unpublished_or_udp_port(
+@pytest.mark.parametrize("port", [22, 5353, WORKSPACE_AGENT_PORT, WORKSPACE_PUBLIC_KEYS_PORT])
+def test_tunnel_rejects_unpublished_udp_or_management_port(
     manager: Runtime, tunnel_container: SimpleNamespace, port: int
 ) -> None:
     with pytest.raises(ResourceNotFound, match="does not publish TCP"):
@@ -908,7 +1021,12 @@ def test_unpublished_port_still_uses_tunnel_remote_ports_and_deployed_workspace_
     manager: Runtime, tunnel_container: SimpleNamespace
 ) -> None:
     data = manager.config.model_dump()
-    data["project_defaults"]["tunnel_remote_ports"] = [8007, 8080]
+    data["project_defaults"]["tunnel_remote_ports"] = [
+        8007,
+        8080,
+        WORKSPACE_AGENT_PORT,
+        WORKSPACE_PUBLIC_KEYS_PORT,
+    ]
     manager = Runtime(Config.model_validate(data), transport=manager.hosts.transport)
     actual = inventory.read_workspace(tunnel_container, "home")
 
@@ -924,8 +1042,9 @@ def test_unpublished_port_still_uses_tunnel_remote_ports_and_deployed_workspace_
             },
         )
     ]
-    with pytest.raises(ResourceNotFound, match="does not publish TCP"):
-        manager.access.open_tunnel(Resource("home", "debug", "codespace"), 8006)
+    for port in (8006, WORKSPACE_AGENT_PORT, WORKSPACE_PUBLIC_KEYS_PORT):
+        with pytest.raises(ResourceNotFound, match="does not publish TCP"):
+            manager.access.open_tunnel(Resource("home", "debug", "codespace"), port)
 
     manager.access.open_tunnel(Resource("home", "debug", "codespace"), 8080)
     assert manager.hosts.transport.tcp_forwards[-1][1] == "home"

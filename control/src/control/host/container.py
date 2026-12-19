@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import json
 import posixpath
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from typing import cast
 
 from podman import PodmanClient
-from podman.api.output_utils import demux_output
 from podman.domain.containers import Container
 from podman.errors import NotFound, PodmanError
 from tenacity import retry, retry_if_exception_type, stop_after_delay, wait_fixed
@@ -203,28 +201,6 @@ def remove_container(container: Container) -> None:
     # An explicit stop timeout makes podman-py shorten the HTTP request timeout.
     container.stop(ignore=True)
     container.remove(force=True)
-
-
-def exec_stdout(container: Container, command: list[str], *, user: str) -> bytes:
-    """Run a command against the inspected container ID over the managed Podman connection."""
-    # podman-py's Container.exec_run addresses the reusable container name.
-    api = container.client
-    if api is None:
-        raise RuntimeError(f"container {container.id!r} has no Podman API connection")
-    response = api.post(
-        f"/containers/{container.id}/exec",
-        data=json.dumps({"Cmd": command, "User": user, "AttachStdout": True}),
-    )
-    response.raise_for_status()
-    exec_id = response.json()["Id"]
-    output = api.post(f"/exec/{exec_id}/start", data=json.dumps({"Detach": False, "Tty": False}))
-    output.raise_for_status()
-    status = api.get(f"/exec/{exec_id}/json")
-    status.raise_for_status()
-    if status.json()["ExitCode"] != 0:
-        raise RuntimeError(f"{command[0]} failed in container {container.id!r}")
-    stdout, _ = demux_output(output.content)  # type: ignore[no-untyped-call]
-    return cast("bytes | None", stdout) or b""
 
 
 def find_container(

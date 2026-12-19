@@ -153,21 +153,13 @@ def gpu() -> dict[str, object]:
 
 def health(name: str) -> dict[str, object]:
     arguments = ["curl", "-q", "--silent", "--max-time", "3", "--noproxy", "*"]
-    if name in {"podman", "agent"}:
-        socket = Path(
-            "/run/user/5230/podman/podman.sock"
-            if name == "podman"
-            else "/run/codespace-control/agent.sock"
-        )
+    if name == "podman":
+        socket = Path("/run/user/5230/podman/podman.sock")
         if not socket.is_socket():
             return {"status": "absent"}
-        arguments.extend(
-            [
-                "--unix-socket",
-                str(socket),
-                "http://localhost/" + ("_ping" if name == "podman" else "status"),
-            ]
-        )
+        arguments.extend(["--unix-socket", str(socket), "http://localhost/_ping"])
+    elif name == "agent":
+        arguments.append("http://127.0.0.1:8089/healthz")
     else:
         definition = read_text(Path("/run/service") / name / "run")
         port = re.search(r"--port\s+(\d+)", definition)
@@ -191,10 +183,10 @@ def health(name: str) -> dict[str, object]:
         state = data.get("state")
         facts["state"] = (
             state
-            if isinstance(state, str) and state in {"starting", "ready", "failed"}
+            if isinstance(state, str)
+            and state in {"starting", "awaiting-provider", "ready", "failed"}
             else "unknown"
         )
-        facts["error_present"] = bool(data.get("error"))
     return facts
 
 

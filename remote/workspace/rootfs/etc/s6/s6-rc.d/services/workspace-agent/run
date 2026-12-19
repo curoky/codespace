@@ -4,10 +4,7 @@ redirfd -a 1 /var/log/s6.workspace-agent.log
 fdmove -c 2 1
 
 backtick -D "[]" CODESPACE_SOURCES { cat /run/s6/container_environment/CODESPACE_SOURCES }
-backtick -D "" CODESPACE_OPEN_PATH { cat /run/s6/container_environment/CODESPACE_OPEN_PATH }
-foreground { mkdir -p -- /run/codespace-control }
-foreground { chgrp 5230 -- /run/codespace-control }
-foreground { chmod 0730 -- /run/codespace-control }
+backtick -D "/workspace" CODESPACE_OPEN_PATH { cat /run/s6/container_environment/CODESPACE_OPEN_PATH }
 s6-setuidgid x
 s6-env HOME=/home/x
 s6-env KRB5CCNAME=FILE:/opt/secret/krb5_ccache

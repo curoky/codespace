@@ -18,18 +18,18 @@ import (
 )
 
 func main() {
-	socketPath := flag.String("socket", "/run/codespace-control/agent.sock", "Unix socket path")
+	listen := flag.String("listen", ":8089", "Workspace Agent HTTP listen address")
 	checkout := flag.String("checkout", "/opt/codespace/bin/checkout", "Checkout helper executable")
 	flag.Parse()
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
-	if err := serve(ctx, *socketPath, *checkout); err != nil {
+	if err := serve(ctx, *listen, *checkout); err != nil {
 		slog.Error("workspace agent failed", "error", err)
 		os.Exit(1)
 	}
 }
 
-func serve(ctx context.Context, socketPath, checkout string) error {
+func serve(ctx context.Context, address, checkout string) error {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
@@ -52,22 +52,15 @@ func serve(ctx context.Context, socketPath, checkout string) error {
 	if !ok {
 		return fmt.Errorf("CODESPACE_OPEN_PATH is required")
 	}
-	if err := os.Remove(socketPath); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	listener, err := net.Listen("unix", socketPath)
+	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		return err
 	}
 	defer func() {
 		if err := listener.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
-			slog.Error("close agent socket failed", "error", err)
+			slog.Error("close Agent listener failed", "error", err)
 		}
 	}()
-	// Host-side OpenSSH access is restricted by the mounted parent directory, not the socket UID.
-	if err := os.Chmod(socketPath, 0666); err != nil {
-		return err
-	}
 	worker := newAgent(sources, openPath, home, checkout)
 	bootstrapCtx, stopBootstrap := context.WithCancel(ctx)
 	defer stopBootstrap()
@@ -77,8 +70,9 @@ func serve(ctx context.Context, socketPath, checkout string) error {
 		worker.bootstrap(bootstrapCtx)
 	}()
 	server := &http.Server{
-		Handler: worker.handler(), ReadHeaderTimeout: 5 * time.Second,
-		BaseContext: func(net.Listener) context.Context { return bootstrapCtx },
+		Handler:           worker.handler(),
+		ReadHeaderTimeout: 5 * time.Second,
+		BaseContext:       func(net.Listener) context.Context { return bootstrapCtx },
 	}
 	shutdownDone := make(chan struct{})
 	go func() {
@@ -106,12 +100,7 @@ func serve(ctx context.Context, socketPath, checkout string) error {
 func (agent *workspaceAgent) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) {
-		status, err := agent.status()
-		if err != nil {
-			writeJSON(w, 500, apiError{"cannot read deploy public key"})
-			return
-		}
-		writeJSON(w, 200, status)
+		writeJSON(w, 200, agent.snapshot())
 	})
 	mux.HandleFunc("GET /git-state", func(w http.ResponseWriter, r *http.Request) {
 		if len(agent.sources) == 0 {
@@ -149,6 +138,9 @@ func (agent *workspaceAgent) handler() http.Handler {
 			return
 		}
 		writeJSON(w, 200, pairing)
+	})
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]string{"state": agent.snapshot().State})
 	})
 	return mux
 }

@@ -23,9 +23,8 @@ type repositorySource struct {
 }
 
 type agentStatus struct {
-	State     string  `json:"state"`
-	PublicKey *string `json:"public_key"`
-	Error     *string `json:"error"`
+	State string  `json:"state"`
+	Error *string `json:"error"`
 }
 
 type workspaceAgent struct {
@@ -115,22 +114,6 @@ func (agent *workspaceAgent) snapshot() agentStatus {
 	agent.mu.Lock()
 	defer agent.mu.Unlock()
 	return agent.current
-}
-
-func (agent *workspaceAgent) status() (agentStatus, error) {
-	status := agent.snapshot()
-	for _, source := range agent.sources {
-		if source.Type == "github" || source.Type == "gitlab" {
-			key, err := os.ReadFile(filepath.Join(agent.home, ".ssh/git_deploy_key_ed25519.pub"))
-			if err != nil {
-				return status, err
-			}
-			publicKey := strings.TrimSpace(string(key))
-			status.PublicKey = &publicKey
-			break
-		}
-	}
-	return status, nil
 }
 
 func (agent *workspaceAgent) run(ctx context.Context, timeout time.Duration, command string, args ...string) (string, error) {

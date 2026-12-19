@@ -17,7 +17,8 @@ HTTP 只监听 loopback；operation、inventory 和转发属于单进程，不�
   失败记录可查。Web 只投影最新 inventory，不实时查 Host 或把故障显示为空。
 - 启动直接从本次 checkout 的 `tools/csecret/secrets.json` 读取 provider token，不依赖 csecret CLI；
   明文不入 Git，token 不进 Web 或日志，缺失或无效即失败，更新后须重启。Workspace deploy private key 不离开容器。
-- Workspace SSH 只发布到 Host loopback；其他非 loopback publication 须明确认证和网络边界。
+- Workspace SSH 只发布到 Host loopback。Agent 和公钥 HTTP 服务经 Host SSH 转发到 Podman
+  inspect 返回的容器 IP，两个管理端口保留在容器网络内。其他非 loopback publication 须明确认证和网络边界。
   应用地址取实际 publication 和转发。容器间按名称访问需共享开启 DNS 的 Podman 网络，
   可用默认 bridge 或预建命名网络；控制面不代建网络，也不把 DNS 可用视作隔离或服务 ready。
 - 控制面负责 placement、挂载和凭据，镜像负责进程与内部依赖。Host rootful Podman socket
@@ -26,8 +27,9 @@ HTTP 只监听 loopback；operation、inventory 和转发属于单进程，不�
 
 ## Lifecycle & Side Effects
 
-- Workspace create 不覆盖实例；全部 provider key 注册后才放行 checkout，Agent ready
-  后登记该容器的 SSH host 公钥并写 route。Rebuild 复用数据挂载，重新登记 host 公钥和 provider key；
+- Workspace create 不覆盖实例；Agent 等待 provider 授权时，Control 从 rclone 读取 deploy 公钥，
+  注册完成后放行 checkout。Agent ready 后从 rclone 读取 SSH host 公钥，登记后写 route。
+  Rebuild 复用数据挂载，重新登记 host 公钥和 provider key；
   source（不含 checkout `args`）或加密模式变化需 delete/create。
   Service 在每台 Host 上每个名称只有一个实例，apply 替换同名实例，不走 Agent。
   两种替换均先校验依赖并准备镜像和目录，不回滚旧容器。
@@ -55,5 +57,5 @@ HTTP 只监听 loopback；operation、inventory 和转发属于单进程，不�
 ## Validation
 
 运行 `uv run --project control --locked pytest control/tests`。改 wire protocol 联动
-[Workspace Agent](../remote/workspace/agent/AGENTS.md)，用真实 socket 和 executable 验证。
+[Workspace Agent](../remote/workspace/agent/AGENTS.md)，用真实 HTTP 连接和 executable 验证。
 部署 schema 变化同步示例与 Podman 映射，API 变化联动 [Web](src/control/web/)。

@@ -33,14 +33,22 @@ def connection_options(workspace: Workspace, route: SSHRoute) -> list[str]:
 
 def write_host_key(workspace: Workspace, public_key: bytes) -> None:
     """Pin the Ed25519 key returned by the management channel for this deployment."""
+    blob = ed25519_blob(public_key)
+    if blob is None:
+        raise RuntimeError(f"invalid SSH host public key for {workspace.id!r}")
+    content = f"{workspace.ssh_alias} ssh-ed25519 {blob.decode('ascii')}\n"
+    _write_file(SSH_KNOWN_HOSTS_DIR / workspace.ssh_alias, content)
+
+
+def ed25519_blob(public_key: bytes) -> bytes | None:
+    """Extract the encoded SSH blob from a single Ed25519 public key line."""
     # The 51-byte SSH blob contains the algorithm and a 32-byte public key.
     match = re.fullmatch(rb"ssh-ed25519 ([A-Za-z0-9+/]{68})(?: [^\r\n]*)?\n?", public_key)
     if match is None or not base64.b64decode(match[1]).startswith(
         b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20"
     ):
-        raise RuntimeError(f"invalid SSH host public key for {workspace.id!r}")
-    content = f"{workspace.ssh_alias} ssh-ed25519 {match[1].decode('ascii')}\n"
-    _write_file(SSH_KNOWN_HOSTS_DIR / workspace.ssh_alias, content)
+        return None
+    return match[1]
 
 
 def write_route(workspace: Workspace) -> None:

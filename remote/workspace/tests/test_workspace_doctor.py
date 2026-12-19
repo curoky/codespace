@@ -365,27 +365,19 @@ def test_local_health_excludes_private_response_fields_and_rejects_invalid_json_
     baseline: ModuleType,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(baseline.Path, "is_socket", lambda _: True)
+    monkeypatch.setattr(baseline.Path, "is_file", lambda _: True)
     monkeypatch.setattr(
         baseline,
         "command",
         lambda _: {
             "status": "ok",
-            "value": json.dumps(
-                {
-                    "state": "ready",
-                    "error": None,
-                    "public_key": "private-token",
-                }
-            )
-            + "\n200",
+            "value": json.dumps({"state": "ready"}) + "\n200",
         },
     )
     assert baseline.health("agent") == {
         "status": "ok",
         "http_status": 200,
         "state": "ready",
-        "error_present": False,
     }
     monkeypatch.setattr(baseline, "command", lambda _: {"status": "ok", "value": "[]\n200"})
     assert baseline.probe(lambda: baseline.health("agent")) == {"status": "invalid_data"}

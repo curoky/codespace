@@ -13,7 +13,7 @@ from control.host.spec import PublishedPort
 from control.operations import Progress, describe_error
 from control.resources import Resource, ResourceConflict, ResourceNotFound
 from control.services import Service, read_service
-from control.workspaces import Workspace, agent, read_workspace, ssh
+from control.workspaces import WORKSPACE_MANAGEMENT_PORTS, Workspace, agent, read_workspace, ssh
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,7 +109,7 @@ class Access:
                 for target in dict.fromkeys(
                     self._config.project_tunnel_remote_ports(actual.project)
                 )
-                if target not in published
+                if target not in WORKSPACE_MANAGEMENT_PORTS and target not in published
             )
         return endpoints
 
