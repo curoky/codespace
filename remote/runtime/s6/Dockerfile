@@ -23,5 +23,4 @@ RUN install -d /etc/supercronic \
   && touch /etc/supercronic/crontab \
   && /etc/s6/install-s6.sh /etc/s6/s6-rc.d
 
-ENV MINISERVE_INTERFACES=0.0.0.0
 ENTRYPOINT ["/etc/s6/init/bin/init"]

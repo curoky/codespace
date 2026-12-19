@@ -12,7 +12,7 @@ vars:
   WORKSPACE_IMAGE: remote/workspace
   WORKSPACE_DOCTOR: '{{.WORKSPACE_IMAGE}}/rootfs/home/x/.codex/skills/doctor-workspace/scripts'
   ASR_SERVICE: remote/applications/transcription
-  GO_MODULES: tools remote/workspace/agent
+  GO_MODULES: tools
   PYTHON_SOURCES: control {{.ASR_SERVICE}} {{.WORKSPACE_DOCTOR}} {{.WORKSPACE_IMAGE}}/tests
   # GitHub Actions exports CI=true; local checks reuse Mypy's native caches.
   MYPY_FLAGS: '{{if eq .CI "true"}}--no-incremental{{end}}'
@@ -46,7 +46,7 @@ tasks:
     desc: 格式化 Python、Go 与 Shell
     cmds:
       - uv run --project control ruff format {{.PYTHON_SOURCES}}
-      - go -C tools tool goimports -w . ../{{.WORKSPACE_IMAGE}}/agent
+      - go -C tools tool goimports -w .
       - >-
         find {{.ASR_SERVICE}}/models -maxdepth 2 -type f -name run -print0 |
         xargs -0 shfmt -w -i 2 -ci
@@ -63,7 +63,7 @@ tasks:
     cmds:
       - uv run --project control ruff format --check {{.PYTHON_SOURCES}}
       - |
-        unformatted="$(go -C tools tool goimports -l . ../{{.WORKSPACE_IMAGE}}/agent)"
+        unformatted="$(go -C tools tool goimports -l .)"
         test -z "$unformatted" || { printf '%s\n' "$unformatted"; exit 1; }
       - >-
         find {{.ASR_SERVICE}}/models -maxdepth 2 -type f -name run -print0 |
@@ -82,7 +82,6 @@ tasks:
       - uv run --project control ruff check {{.PYTHON_SOURCES}}
       # Wait on the shared temporary-directory lock instead of failing concurrent lint runs.
       - go -C tools tool golangci-lint run --allow-serial-runners
-      - go -C {{.WORKSPACE_IMAGE}}/agent tool -modfile=../../../tools/go.mod golangci-lint run --allow-serial-runners
       - >-
         git ls-files -z --cached --others --exclude-standard -- '*.sh' '*.bats' |
         xargs -0 -P 6 -n 1 sh -c 'test ! -f "$1" || shellcheck -x "$1"' sh
@@ -140,8 +139,8 @@ tasks:
     internal: true
     deps:
       - task: test:python:codespace
-      - task: test:python:workspaces
       - task: test:python:doctor
+      - task: test:python:workspace-cli
       - task: test:python:pull-updates
       - task: test:python:pull-guards
       - task: test:python:asr
@@ -149,17 +148,17 @@ tasks:
   test:python:codespace:
     internal: true
     cmds:
-      - uv run --project control pytest control/tests --ignore=control/tests/workspaces
-
-  test:python:workspaces:
-    internal: true
-    cmds:
-      - uv run --project control pytest control/tests/workspaces
+      - uv run --project control pytest control/tests
 
   test:python:doctor:
     internal: true
     cmds:
       - uv run --project {{.WORKSPACE_IMAGE}} pytest {{.WORKSPACE_IMAGE}}/tests/test_workspace_doctor.py
+
+  test:python:workspace-cli:
+    internal: true
+    cmds:
+      - uv run --project {{.WORKSPACE_IMAGE}} pytest {{.WORKSPACE_IMAGE}}/tests/test_workspace_cli.py
 
   test:python:pull-updates:
     internal: true
@@ -218,8 +217,6 @@ tasks:
     cmds:
       - task: security:go:module
         vars: {MODULE: tools}
-      - task: security:go:module
-        vars: {MODULE: '{{.WORKSPACE_IMAGE}}/agent', TOOL_FLAGS: '-modfile=../../../tools/go.mod'}
 
   security:go:module:
     internal: true
@@ -261,9 +258,9 @@ tasks:
   workspaces:prune:
     desc: 清理残留 Workspace 数据，默认 dry-run
     cmds:
-      - uv run --project control codespace workspaces prune {{.CLI_ARGS}}
+      - uv run --project control codespace prune workspaces {{.CLI_ARGS}}
 
   deploy-keys:prune:
     desc: 清理未使用的 deploy keys，默认 dry-run
     cmds:
-      - uv run --project control codespace deploy-keys prune {{.CLI_ARGS}}
+      - uv run --project control codespace prune deploy-keys {{.CLI_ARGS}}

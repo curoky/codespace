@@ -1,6 +1,6 @@
-"""Codespace local control plane."""
+"""Local control plane for managing remote Codespace containers."""
 
 import truststore
 
-# Provider clients use the operating system trust store.
+# Use the OS trust store so macOS corporate/custom CAs work with HTTPS requests.
 truststore.inject_into_ssl()

@@ -158,8 +158,6 @@ def health(name: str) -> dict[str, object]:
         if not socket.is_socket():
             return {"status": "absent"}
         arguments.extend(["--unix-socket", str(socket), "http://localhost/_ping"])
-    elif name == "agent":
-        arguments.append("http://127.0.0.1:8089/healthz")
     else:
         definition = read_text(Path("/run/service") / name / "run")
         port = re.search(r"--port\s+(\d+)", definition)
@@ -176,17 +174,6 @@ def health(name: str) -> dict[str, object]:
         return facts
     if name == "podman":
         facts["responded_ok"] = body == "OK"
-    elif name == "agent":
-        data = json.loads(body)
-        if not isinstance(data, dict):
-            raise ValueError("not an object")
-        state = data.get("state")
-        facts["state"] = (
-            state
-            if isinstance(state, str)
-            and state in {"starting", "awaiting-provider", "ready", "failed"}
-            else "unknown"
-        )
     return facts
 
 
@@ -258,7 +245,7 @@ def collect(*, offline: bool, details: bool) -> dict[str, object]:
         "rust_toolchain_metadata": ["rustup", "toolchain", "list"],
     }.items():
         jobs["version_" + name] = partial(version, arguments)
-    for name in ("podman", "agent", "nixcache"):
+    for name in ("podman", "nixcache"):
         jobs["health_" + name] = partial(health, name)
     if not offline:
         for host in ("pypi.org", "github.com"):

@@ -7,7 +7,6 @@ on:
       - '.github/workflows/publish-workspace-container-images.yaml'
       - 'remote/workspace/Dockerfile'
       - 'remote/workspace/docker-bake.hcl'
-      - 'remote/workspace/agent/**'
       - 'remote/workspace/config/**'
       - 'remote/workspace/rootfs/**'
       - 'remote/workspace/scripts/**'
@@ -20,7 +19,6 @@ on:
       - 'tools/go.mod'
       - 'tools/go.sum'
       - '.dockerignore'
-      - '!remote/workspace/agent/AGENTS.md'
       - '!tools/**/AGENTS.md'
   schedule:
     - cron: '0 0 * * *' # 08:00 Asia/Shanghai

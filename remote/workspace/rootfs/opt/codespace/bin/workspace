@@ -1,0 +1,176 @@
+#!/usr/bin/env bash
+# Workspace container's cohesive lifecycle interface for external orchestrators.
+# Encapsulates internal s6 readiness, key locations, repository checkout, and T3 pairing.
+set -euo pipefail
+
+export HOME="${WORKSPACE_HOME:-/home/x}"
+export PATH="/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin:${PATH:-}"
+
+readonly SERVICE_DIR="${WORKSPACE_SERVICE_DIR:-/run/service}"
+readonly SSH_HOST_KEY="${WORKSPACE_SSH_HOST_KEY:-/etc/ssh/workspace/ssh_host_ed25519_key.pub}"
+readonly DEPLOY_KEY="${WORKSPACE_DEPLOY_KEY:-$HOME/.ssh/git_deploy_key_ed25519.pub}"
+readonly WORKSPACE_ROOT="${WORKSPACE_ROOT:-/workspace}"
+readonly CHECKOUT_BIN="${WORKSPACE_CHECKOUT_BIN:-/opt/codespace/bin/checkout}"
+readonly SOURCES_FILE="${CODESPACE_SOURCES_FILE:-$HOME/.local/state/codespace/sources.json}"
+readonly T3_BIN="${WORKSPACE_T3_BIN:-$HOME/.local/opt/t3code/t3}"
+readonly T3_BASE_DIR="${WORKSPACE_T3_BASE_DIR:-$HOME/.t3}"
+
+service_ready() {
+  local service="$1"
+  if [[ ! -d "$SERVICE_DIR" ]]; then
+    return 0
+  fi
+  local dir="$SERVICE_DIR/$service"
+  if [[ ! -d "$dir" ]]; then
+    return 1
+  fi
+  [[ "$(s6-svstat -o ready "$dir" 2>/dev/null || true)" == "true" ]]
+}
+
+validate_workspace_path() {
+  local path="$1"
+  if [[ "$path" != /* ]]; then
+    printf 'workspace: path must be absolute: %s\n' "$path" >&2
+    return 1
+  fi
+  local segment
+  IFS='/' read -r -a segments <<<"$path"
+  for segment in "${segments[@]}"; do
+    if [[ "$segment" == ".." ]]; then
+      printf 'workspace: path must not contain ..: %s\n' "$path" >&2
+      return 1
+    fi
+  done
+  local root="${WORKSPACE_ROOT%/}"
+  if [[ "$path" != "$root" && "$path" != "$root/"* ]]; then
+    printf 'workspace: path must be below %s: %s\n' "$WORKSPACE_ROOT" "$path" >&2
+    return 1
+  fi
+}
+
+cmd_ready() {
+  local timeout=60
+  local open_path=""
+  while (($# > 0)); do
+    case "$1" in
+      --timeout)
+        timeout="${2:?missing value for --timeout}"
+        shift 2
+        ;;
+      --open-path)
+        open_path="${2:?missing value for --open-path}"
+        shift 2
+        ;;
+      *)
+        printf 'usage: workspace ready [--timeout seconds] [--open-path path]\n' >&2
+        return 2
+        ;;
+    esac
+  done
+
+  local deadline=$((SECONDS + timeout))
+  while true; do
+    if service_ready sshd &&
+      service_ready gocryptfs-workspace &&
+      [[ -s "$SSH_HOST_KEY" && -r "$SSH_HOST_KEY" ]] &&
+      [[ -s "$DEPLOY_KEY" && -r "$DEPLOY_KEY" ]] &&
+      grep -q '^ssh-ed25519 ' "$SSH_HOST_KEY" &&
+      grep -q '^ssh-ed25519 ' "$DEPLOY_KEY"; then
+      break
+    fi
+    if ((SECONDS >= deadline)); then
+      printf 'workspace ready: timed out after %ss waiting for services and public keys\n' "$timeout" >&2
+      return 1
+    fi
+    sleep 0.2
+  done
+
+  if [[ -n "$open_path" ]]; then
+    validate_workspace_path "$open_path"
+    mkdir -p -- "$open_path"
+  fi
+
+  local ssh_host_key deploy_key
+  ssh_host_key="$(tr -d '\r\n' <"$SSH_HOST_KEY")"
+  deploy_key="$(tr -d '\r\n' <"$DEPLOY_KEY")"
+  jq -cn \
+    --arg ssh_host_key "$ssh_host_key" \
+    --arg deploy_key "$deploy_key" \
+    '{ssh_host_key: $ssh_host_key, deploy_key: $deploy_key}'
+}
+
+record_source() {
+  local checkout_path="$1"
+  local dir tmp
+  dir="$(dirname -- "$SOURCES_FILE")"
+  mkdir -p -- "$dir"
+  tmp="$(mktemp "$dir/.sources.XXXXXXXX")"
+  if [[ -f "$SOURCES_FILE" ]]; then
+    jq -c --arg path "$checkout_path" \
+      'if type == "array" then (. + [$path] | unique) else [$path] end' \
+      "$SOURCES_FILE" >"$tmp"
+  else
+    jq -cn --arg path "$checkout_path" '[$path]' >"$tmp"
+  fi
+  mv -f -- "$tmp" "$SOURCES_FILE"
+}
+
+cmd_checkout() {
+  if (($# < 2)); then
+    printf 'usage: workspace checkout <clone-url> <checkout-path> [git-clone-arg ...]\n' >&2
+    return 2
+  fi
+  local clone_url="$1"
+  local checkout_path="$2"
+  shift 2
+  validate_workspace_path "$checkout_path"
+
+  export KRB5CCNAME="${KRB5CCNAME:-FILE:/opt/secret/krb5_ccache}"
+
+  if [[ -d "$SERVICE_DIR/secret-mount" ]]; then
+    local deadline=$((SECONDS + 15))
+    while ! service_ready secret-mount && ((SECONDS < deadline)); do
+      sleep 0.2
+    done
+  fi
+
+  "$CHECKOUT_BIN" "$clone_url" "$checkout_path" "$@"
+  record_source "$checkout_path"
+}
+
+cmd_pair_t3() {
+  if (($# != 0)); then
+    printf 'usage: workspace pair-t3\n' >&2
+    return 2
+  fi
+  local output credential
+  if ! output=$("$T3_BIN" auth pairing create \
+    --base-dir "$T3_BASE_DIR" \
+    --ttl 5m \
+    --label Codespace \
+    --json 2>/dev/null); then
+    printf 'workspace pair-t3: cannot issue T3 pairing code; check T3 availability\n' >&2
+    return 1
+  fi
+  if ! credential=$(jq -er 'if (.credential | type == "string" and length > 0) then .credential else empty end' <<<"$output" 2>/dev/null); then
+    printf 'workspace pair-t3: T3 returned invalid pairing data\n' >&2
+    return 1
+  fi
+  jq -cn --arg credential "$credential" '{credential: $credential}'
+}
+
+main() {
+  local command="${1:-}"
+  shift || true
+  case "$command" in
+    ready) cmd_ready "$@" ;;
+    checkout) cmd_checkout "$@" ;;
+    pair-t3) cmd_pair_t3 "$@" ;;
+    *)
+      printf 'usage: workspace <ready|checkout|pair-t3> [args ...]\n' >&2
+      return 2
+      ;;
+  esac
+}
+
+main "$@"

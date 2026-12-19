@@ -38,19 +38,18 @@ hosts:
         - /usr/local/[[mask]]:/usr/local/[[mask]]:ro
 
 project_defaults:
-  encrypted: true
-  # Workspace SSH forwards these ports to listeners on the container loopback.
+  # Forward unpublished container ports through Host SSH (published TCP ports are forwarded automatically).
   tunnel_remote_ports: [8007, 8008]
+  toolpack_volume: codespace-toolpack
   toolpack_image: ghcr.io/curoky/codespace:workspace-toolpack
+  # Options under `container` follow Compose service syntax and pass through to Podman.
   container:
     image: ghcr.io/curoky/codespace:workspace-debian13
-    platform: linux/amd64
     pull_policy: always
     network_mode: bridge
     privileged: true
     restart: unless-stopped
     ports:
-      # Workspace Host publication is reserved for T3 Code.
       - {target: 8040, host_ip: 0.0.0.0}
     secrets:
       # Workspace storage encryption and csecret-backed startup jobs use this mount.
@@ -64,6 +63,7 @@ project_defaults:
     volumes:
       # Run task toolpack:sync -- --apply before launching a Workspace that uses this mount.
       - codespace-toolpack:/opt/toolpack:ro
+      # Mounting /workspace.enc automatically enables gocryptfs inside the container.
       - ${RESOURCE_DATA}/workspace:/workspace.enc
       - ${RESOURCE_DATA}/podman:/opt/podman/data
       - ${RESOURCE_DATA}/cache/.t3:/home/x/.t3
@@ -86,9 +86,9 @@ projects:
     source:
       - {type: github, repository: curoky/codespace}
     hosts: [cpu1, h100, cpu2]
-    encrypted: false
     container:
       volumes:
+        # Replacing the /workspace.enc mount with /workspace disables encryption.
         - ${RESOURCE_DATA}/workspace:/workspace
 
   learn-ml:
@@ -100,17 +100,12 @@ projects:
     hosts: [cpu1]
 
   standalone-binaries:
-    encrypted: false
     source: [{type: github, repository: curoky/standalone-binaries}]
     hosts: [cpu1, h100]
-    # Map <published>@<host> to a fixed Mac port.
+    # Fix Mac loopback ports per container port and Host.
     tunnel_local_ports:
-      "48040@cpu1": 50010
-      "48040@h100": 50020
+      8040: {cpu1: 50010, h100: 50020}
     container:
-      # A fixed Host publication can only be used by one Workspace at a time on that Host.
-      ports:
-        - {target: 8040, published: 48040, host_ip: 127.0.0.1}
       volumes:
         - ${RESOURCE_DATA}/workspace:/workspace
 
@@ -127,9 +122,9 @@ projects:
     hosts: [cpu1]
     # Open the Workspace root instead of the default first checkout directory.
     open_path: /workspace
-    encrypted: false
     container:
       image: registry.example.com/base/dev-image:latest
+      ports: []
       volumes:
         - ${RESOURCE_DATA}/workspace:/workspace
 
@@ -143,7 +138,6 @@ services:
     tunnel_remote_ports: [8008]
     container:
       image: ghcr.io/curoky/codespace:service-image-maintenance
-      platform: linux/amd64
       pull_policy: always
       network_mode: bridge
       volumes:
@@ -157,7 +151,6 @@ services:
     # Credential files live in the container and are lost on recreation.
     container:
       image: ghcr.io/curoky/codespace:service-credential-share
-      platform: linux/amd64
       pull_policy: always
       # WebDAV is unauthenticated; attach only trusted containers to this network.
       network_mode: bridge
@@ -168,7 +161,6 @@ services:
     tunnel_remote_ports: [8080]
     container:
       image: ghcr.io/curoky/codespace:service-transcription-scheduler
-      platform: linux/amd64
       pull_policy: always
       network_mode: bridge
       volumes:
@@ -179,7 +171,6 @@ services:
     hosts: [h100]
     container:
       image: ghcr.io/curoky/codespace:service-transcription-models
-      platform: linux/amd64
       pull_policy: always
       network_mode: bridge
       shm_size: 8g
@@ -202,7 +193,6 @@ services:
     tunnel_remote_ports: [8080, 8008]
     container:
       image: ghcr.io/curoky/codespace:service-vllm
-      platform: linux/amd64
       pull_policy: always
       network_mode: bridge
       ipc: host
@@ -219,7 +209,6 @@ services:
     tunnel_remote_ports: [8080, 8008]
     container:
       image: ghcr.io/curoky/codespace:service-sglang
-      platform: linux/amd64
       pull_policy: always
       network_mode: bridge
       ipc: host
@@ -236,7 +225,6 @@ services:
     tunnel_remote_ports: [8080, 8008]
     container:
       image: ghcr.io/curoky/codespace:service-chatbox
-      platform: linux/amd64
       pull_policy: always
       network_mode: bridge
       restart: unless-stopped

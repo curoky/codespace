@@ -72,13 +72,16 @@ def repository(tmp_path: Path, repository_seed: Path) -> tuple[Path, Path]:
 
 
 def run_pull(environment: dict[str, str], *checkouts: Path) -> subprocess.CompletedProcess[str]:
+    sources_file = (
+        checkouts[0].parent / ".sources.json" if checkouts else Path("/nonexistent-sources.json")
+    )
+    if checkouts:
+        sources_file.write_text(json.dumps([str(path) for path in checkouts]), encoding="utf-8")
     return subprocess.run(
         [_HELPER],
         env={
             **environment,
-            "CODESPACE_SOURCES": json.dumps(
-                [{"type": "git", "checkout_path": str(path)} for path in checkouts]
-            ),
+            "CODESPACE_SOURCES_FILE": str(sources_file),
         },
         capture_output=True,
         text=True,

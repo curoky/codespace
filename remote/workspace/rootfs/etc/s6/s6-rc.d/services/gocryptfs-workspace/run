@@ -3,29 +3,23 @@
 redirfd -a 1 /var/log/s6.gocryptfs-workspace.log
 fdmove -c 2 1
 
-backtick -n -D false CODESPACE_ENCRYPTED { cat /run/s6/container_environment/CODESPACE_ENCRYPTED }
-importas -u CODESPACE_ENCRYPTED CODESPACE_ENCRYPTED
-
-# 以 root 校验加密模式并纠正外部挂载点属主；install 只改挂载根，绝不递归改写持久数据。
-ifelse -n
-{
-  ifelse { eltest "${CODESPACE_ENCRYPTED}" = true } { true }
-  eltest "${CODESPACE_ENCRYPTED}" = false
-}
-{
-  foreground { echo "CODESPACE_ENCRYPTED must be true or false" }
-  exit 1
-}
+# 以 root 纠正外部挂载点属主；install 只改挂载根，绝不递归改写持久数据。
 if { install -d -o 5230 -g 5230 -m 0700 -- /workspace /workspace.enc }
 
-# 明文 Project 无需加密挂载；用 s6-pause 保持 longrun 就绪，让依赖 /workspace 的
-# 服务在两种模式下都能安全依赖本 service，而不会触发 s6 重启风暴。
-# 检查恒真会立即向 notification-fd 发就绪，避免依赖方一直等到 timeout-up。
-ifelse { eltest "${CODESPACE_ENCRYPTED}" != true }
+# 按 /workspace.enc 是否为独立挂载点自动判定加密模式，不依赖控制面注入环境变量。
+# 明文模式下用 s6-pause 保持 longrun 就绪，让依赖 /workspace 的服务统一依赖本 service。
+ifelse -n { mountpoint -q /workspace.enc }
 {
   foreground { echo "Workspace encryption disabled, using plaintext /workspace" }
   s6-notifyoncheck -d -n 0 -w 100 -t 2000 -T 60000 -c "true"
   exec s6-pause
+}
+
+# 防止 /workspace 与 /workspace.enc 同时被外部挂载导致配置冲突。
+ifelse { awk "$2 == \"/workspace\" && $3 != \"fuse.gocryptfs\" { found=1 } END { exit !found }" /proc/mounts }
+{
+  foreground { echo "Refusing to start gocryptfs: /workspace is already externally mounted" }
+  exit 1
 }
 
 # gocryptfs 以 x 挂载：密文根与 FUSE 明文视图都保持 5230:5230。

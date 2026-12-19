@@ -3,9 +3,6 @@
 redirfd -w 1 /var/log/s6.miniserve-logs.log
 fdmove -c 2 1
 
-backtick -D 127.0.0.1 MINISERVE_INTERFACES { cat /run/s6/container_environment/MINISERVE_INTERFACES }
-importas -u MINISERVE_INTERFACES MINISERVE_INTERFACES
-
 s6-setuidgid x
 s6-env HOME=/home/x
 s6-env MINISERVE_ENABLE_TAR=false
@@ -14,7 +11,7 @@ s6-env MINISERVE_ENABLE_ZIP=false
 s6-env MINISERVE_SHOW_SYMLINK_INFO=false
 s6-env MINISERVE_SHOW_WGET_FOOTER=false
 exec /usr/local/store/miniserve/bin/miniserve
-  --interfaces ${MINISERVE_INTERFACES}
+  --interfaces 0.0.0.0
   --port 8008
   --no-symlinks
   --dirs-first

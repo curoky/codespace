@@ -8,7 +8,7 @@ Windows 可将 Workspace 镜像导出的 rootfs 导入为本地 WSL distribution
 
 Linux 容器分三类：主力开发容器用于交互式开发，协同支撑容器提供共享能力与 Host 维护，
 独立应用容器封装较重的应用及其依赖。`Project` 是开发环境蓝图，`Workspace` 是它在
-Host 上的命名实例；协同支撑与独立应用均由 `Service` 管理。
+Host 上的实例；协同支撑与独立应用均由 `Service` 管理。
 
 Workspace 的 Home 配置是开发基线，随镜像发布，macOS 从本机 checkout 复用。容器可以
 重建，需保留的工作区和应用数据通过 Host 挂载存放在容器之外。
@@ -45,9 +45,8 @@ Workspace 的 Home 配置是开发基线，随镜像发布，macOS 从本机 che
 | macOS | [开发环境](macos/AGENTS.md) | 装配本机工具、Home、SSH client 和用户服务。 |
 | macOS | [Screen Task](macos/apps/screen-task/AGENTS.md) | 在亮屏或解锁时执行配置的任务。 |
 | Windows | [开发环境](windows/AGENTS.md) | 管理 WSL rootfs 导出、本机导入和 keep-alive。 |
-| Control | [Control Plane](control/AGENTS.md) | 管理远端实例与访问入口；Web 编排独立的生命周期、库存与访问模块，底层共用 Host 适配器。 |
+| Control | [Control Plane](control/AGENTS.md) | 管理远端 Workspace/Service、常驻端口转发与本机 SSH 路由。 |
 | Remote / Workspace | [Workspace](remote/workspace/AGENTS.md) | 主力开发镜像、共享 Home 基线、工具链和按需挂载的 [Toolpack](remote/workspace/AGENTS.md#toolpack)。 |
-| Remote / Workspace | [Workspace Agent](remote/workspace/agent/AGENTS.md) | 容器内的仓库初始化、Git 状态和应用连接凭据接口。 |
 | Remote / Runtime | [s6](remote/runtime/s6/) | 为 Workspace 和 Service 提供共享的容器启动与进程监督。 |
 | Remote / Support | [Credential Share](remote/support/credential-share/) | 通过 WebDAV 向 Workspace 提供共享凭据目录。 |
 | Remote / Support | [Image Maintenance](remote/support/image-maintenance/) | 预拉取镜像并清理 Host Podman 中的悬空镜像。 |

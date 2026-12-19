@@ -84,14 +84,6 @@ RUN --mount=type=cache,target=/go/pkg/mod \
   && go build -mod=readonly -trimpath -o /out/java-tool ./java-tool \
   && go build -mod=readonly -trimpath -o /out/codex-llmbox ./codex-llmbox
 
-FROM docker.io/golang:1.27.5 AS stage_workspace_agent
-ENV CGO_ENABLED=0
-WORKDIR /src
-COPY remote/workspace/agent/ ./
-RUN --mount=type=cache,target=/go/pkg/mod \
-  --mount=type=cache,target=/root/.cache/go-build \
-  go build -mod=readonly -trimpath -o /out/workspace-agent .
-
 # ----------------------------------- Java -----------------------------------
 FROM docker.io/debian:13 AS stage_java
 RUN apt-get update -y \
@@ -244,7 +236,6 @@ RUN --mount=type=bind,source=remote/workspace/scripts/configure-system.sh,target
     /etc/s6/s6-rc.d/services \
     /etc/s6/s6-rc.d/bundles
 
-COPY --link --from=stage_workspace_agent /out/workspace-agent /opt/workspace-agent
 COPY --link --from=stage_nvidia_container_toolkit /opt/nvidia-container-toolkit/ /opt/nvidia/nvidia-container-toolkit/
 
 COPY --link --chown=5230:5230 --from=stage_nix /nix /nix

@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from pathlib import Path
 
-from control.workspaces import WORKSPACE_KEY_SECRET, GitProvider
+from control.config import WORKSPACE_KEY_SECRET, GitProvider
 
 SECRETS_PATH = Path(__file__).resolve().parents[3] / "tools/csecret/secrets.json"
 
@@ -32,12 +33,14 @@ def load_workspace_key() -> str:
     return key
 
 
-def load_tokens() -> dict[GitProvider, str]:
-    """Read the canonical provider keys once without exposing secret content."""
+def load_tokens(providers: Iterable[GitProvider] = ("github", "gitlab")) -> dict[GitProvider, str]:
+    """Read the requested provider tokens once without exposing secret values."""
+    requested = sorted(set(providers))
+    if not requested:
+        return {}
     store = _load_store()
-    providers: tuple[GitProvider, ...] = ("github", "gitlab")
     tokens: dict[GitProvider, str] = {}
-    for provider in providers:
+    for provider in requested:
         key = f"codespace_{provider}_token"
         token = store.get(key)
         if not isinstance(token, str) or not token.strip():

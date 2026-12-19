@@ -40,13 +40,13 @@ def test_invalid_source_list_is_rejected_before_sync(
 ) -> None:
     _, checkout = repository
     head = git(checkout, environment, "rev-parse", "HEAD")
+    sources_file = checkout.parent / ".invalid-sources.json"
+    sources_file.write_text(json.dumps([str(checkout), "relative/path"]), encoding="utf-8")
     result = subprocess.run(
         [_HELPER],
         env={
             **environment,
-            "CODESPACE_SOURCES": json.dumps(
-                [{"type": "git", "checkout_path": str(checkout)}, {"type": "git"}]
-            ),
+            "CODESPACE_SOURCES_FILE": str(sources_file),
         },
         capture_output=True,
         check=False,
