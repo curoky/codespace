@@ -47,18 +47,17 @@ secret="$name-key"
 "$podman" run --detach --pull=never --name "$full" --network "$network" \
   --privileged --pids-limit=-1 --device /dev/fuse --volume /opt/podman/data \
   --secret "$secret,target=codespace_workspace_key,uid=5230,gid=5230,mode=0400" \
-  --env CODESPACE_ENCRYPTED=false --env 'CODESPACE_SOURCES=[]' \
-  --env CODESPACE_OPEN_PATH=/workspace "$image"
+  "$image"
 target="$full"
 ```
 
 Credential Share 使用独立的空 WebDAV 目录，不发布端口；它足够验证 `secret-mount`
-和 Workspace Agent 的空项目路径，不证明真实凭据文件可用。
+与 `/opt/codespace/bin/workspace ready` 路径，不证明真实凭据文件可用。
 若修改了 Credential Share 或共享 s6，用本地构建的受影响镜像替换引用。
 
 需要从外部测 SSH 时，启动时加 `--publish 127.0.0.1::22`，用 `podman port` 查实际端口；
-客户端私钥留在客户端。测加密挂载时另起容器，设置 `CODESPACE_ENCRYPTED=true`，
-使用独立可写的 `/workspace.enc`。启动后按 [Validation Checklist](validation.md) 检查。
+客户端私钥留在客户端。测加密挂载时另起容器，挂载独立可写的 `/workspace.enc`（容器自动启用 gocryptfs）。
+启动后按 [Validation Checklist](validation.md) 检查。
 
 ## Toolpack
 

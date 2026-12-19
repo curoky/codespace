@@ -102,21 +102,23 @@ pull_source() (
 )
 
 main() {
+  local sources_file="${CODESPACE_SOURCES_FILE:-/home/x/.local/state/codespace/sources.json}"
+  if [[ ! -f "$sources_file" ]]; then
+    return 0
+  fi
   local sources checkout failed=0
-  # Validate the complete input before touching any source. Paths come from the
-  # control plane; do not discover additional repositories or derive clone paths.
+  # Validate the complete list before touching any source; do not scan /workspace.
   sources=$(jq -ces '
     if length == 1 and (.[0] | type == "array" and all(.[];
-      (.type == "git" or .type == "github" or .type == "gitlab") and
-      (.checkout_path | type == "string" and startswith("/") and (contains("\u0000") | not))
-    )) then .[0] else error("invalid CODESPACE_SOURCES") end
-  ' <<<"${CODESPACE_SOURCES-[]}") || return 1
+      type == "string" and startswith("/") and (contains("\u0000") | not)
+    )) then .[0] else error("invalid sources list") end
+  ' "$sources_file") || return 1
   while IFS= read -r -d '' checkout; do
     if ! pull_source "$checkout"; then
       printf 'pull-sources: failed %q; inspect repository\n' "$checkout" >&2
       failed=1
     fi
-  done < <(jq -j '.[] | .checkout_path, "\u0000"' <<<"$sources")
+  done < <(jq -j '.[] | ., "\u0000"' <<<"$sources")
   return "$failed"
 }
 

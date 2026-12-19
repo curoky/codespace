@@ -1,4 +1,4 @@
-"""Run the Codespace CLI with ``python -m codespace``."""
+"""Module entry point for ``python -m control``."""
 
 from control.cli import app
 

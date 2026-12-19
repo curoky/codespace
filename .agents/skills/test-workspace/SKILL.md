@@ -46,11 +46,11 @@ Home、Podman socket 或已有数据。`--privileged` 仅用于这个 rootless �
 ```bash
 "$podman" run --detach --pull=never --name "$name" --network=none \
   --privileged --pids-limit=-1 --volume /opt/podman/data \
-  --env CODESPACE_ENCRYPTED=false "$image"
+  "$image"
 target="$name"
 ```
 
-要确认完整 `default` bundle，或验证 SSH、Agent、加密挂载与 T3，从
+要确认完整 `default` bundle，或验证 SSH、`/opt/codespace/bin/workspace`、加密挂载与 T3，从
 [Credential-backed Boot](references/integration.md#credential-backed-boot) 另起具备所需输入的容器；
 没有授权输入就记录阻塞，不把 smoke 当成整栈测试。Toolpack 按需[本地构建并只读挂载](references/integration.md#toolpack)，
 不代替无 Toolpack 的主镜像启动。

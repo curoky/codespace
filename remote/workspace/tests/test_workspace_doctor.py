@@ -361,23 +361,26 @@ def test_https_distinguishes_tls_errors_and_never_sends_proxy_credentials(
     assert baseline.https("example.invalid") == {"status": "credential_proxy_not_probed"}
 
 
-def test_local_health_excludes_private_response_fields_and_rejects_invalid_json_shape(
+def test_local_health_reports_podman_ping_without_echoing_body(
     baseline: ModuleType,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(baseline.Path, "is_file", lambda _: True)
+    monkeypatch.setattr(baseline.Path, "is_socket", lambda _: True)
     monkeypatch.setattr(
         baseline,
         "command",
-        lambda _: {
-            "status": "ok",
-            "value": json.dumps({"state": "ready"}) + "\n200",
-        },
+        lambda _: {"status": "ok", "value": "OK\n200"},
     )
-    assert baseline.health("agent") == {
+    assert baseline.health("podman") == {
         "status": "ok",
         "http_status": 200,
-        "state": "ready",
+        "responded_ok": True,
     }
-    monkeypatch.setattr(baseline, "command", lambda _: {"status": "ok", "value": "[]\n200"})
-    assert baseline.probe(lambda: baseline.health("agent")) == {"status": "invalid_data"}
+    monkeypatch.setattr(
+        baseline, "command", lambda _: {"status": "ok", "value": "secret-body\n200"}
+    )
+    assert baseline.health("podman") == {
+        "status": "ok",
+        "http_status": 200,
+        "responded_ok": False,
+    }

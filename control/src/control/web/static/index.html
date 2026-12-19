@@ -8,162 +8,34 @@
     <script type="module" src="/static/app.js"></script>
   </head>
   <body>
-    <div class="app-shell">
-      <main>
-        <header class="app-header" aria-labelledby="hosts-heading">
-          <div class="section-heading">
-            <h2 id="hosts-heading">Hosts</h2>
-            <span id="hosts-summary" class="section-note"></span>
-          </div>
-          <div class="header-actions">
-            <span id="tokens-status" class="section-note" role="status"></span>
-            <button id="refresh-button" class="secondary">Refresh</button>
-          </div>
-        </header>
-
-        <section aria-label="Hosts list">
-          <div id="hosts" class="host-list"></div>
-        </section>
-
-        <section aria-labelledby="projects-heading">
-          <div class="section-heading">
-            <h2 id="projects-heading">Projects</h2>
-            <span id="poll-status" class="status-message"></span>
-          </div>
-          <div id="projects" class="project-grid"></div>
-        </section>
-
-        <section aria-labelledby="services-heading">
-          <div class="section-heading">
-            <h2 id="services-heading">Services</h2>
-            <span id="services-summary" class="section-note"></span>
-          </div>
-          <div id="services" class="project-grid"></div>
-        </section>
-      </main>
-    </div>
-
-    <dialog id="workspace-dialog">
-      <form id="workspace-form">
-        <div class="dialog-heading">
-          <div>
-            <p class="eyebrow">Create Workspace</p>
-            <h2 id="workspace-title">New Workspace</h2>
-          </div>
-          <button
-            type="button"
-            class="icon secondary"
-            aria-label="Close"
-            data-close="workspace-dialog"
-          >
-            ×
-          </button>
+    <main class="shell">
+      <header class="topbar">
+        <div class="heading">
+          <h1>Codespace</h1>
+          <span id="hosts-summary" class="note"></span>
         </div>
-        <input id="workspace-project" type="hidden" />
-        <label>
-          Host
-          <select id="workspace-host" name="host" required></select>
-        </label>
-        <label>
-          Workspace name
-          <input
-            id="workspace-name"
-            name="workspace"
-            required
-            pattern="[a-z0-9][a-z0-9-]{0,31}"
-            maxlength="32"
-            autocomplete="off"
-            placeholder="debug"
-          />
-        </label>
-        <p class="muted">Lowercase letters, digits, and hyphens only.</p>
-        <div class="dialog-actions">
-          <button type="button" class="secondary" data-close="workspace-dialog">Cancel</button>
-          <button type="submit">Create</button>
+        <div class="topbar-actions">
+          <span id="poll-status" class="note" role="status"></span>
         </div>
-      </form>
-    </dialog>
+      </header>
 
-    <dialog id="delete-dialog">
-      <div class="dialog-body">
-        <div class="dialog-heading">
-          <div>
-            <p class="eyebrow" id="delete-eyebrow">Delete Workspace</p>
-            <h2 id="delete-title">Delete Workspace</h2>
-          </div>
-          <button
-            type="button"
-            class="icon secondary"
-            aria-label="Close"
-            data-close="delete-dialog"
-          >
-            ×
-          </button>
-        </div>
-        <p id="delete-status" class="muted">Checking repository state…</p>
-        <pre id="delete-detail" class="delete-detail" hidden></pre>
-        <div class="dialog-actions">
-          <button type="button" class="secondary" data-close="delete-dialog">Cancel</button>
-          <button type="button" id="delete-confirm" class="danger" disabled>Delete</button>
-        </div>
-      </div>
-    </dialog>
+      <section id="hosts" class="host-bar" aria-label="Hosts"></section>
 
-    <dialog id="logs-dialog">
-      <div class="dialog-body">
-        <div class="dialog-heading">
-          <div>
-            <p class="eyebrow">Logs</p>
-            <h2 id="logs-title">Container logs</h2>
-          </div>
-          <button type="button" class="icon secondary" aria-label="Close" data-close="logs-dialog">
-            ×
-          </button>
+      <section aria-labelledby="projects-heading">
+        <div class="section-header">
+          <h2 id="projects-heading">Projects</h2>
         </div>
-        <p id="logs-status" class="muted">Loading logs…</p>
-        <pre id="logs-output" class="logs-output" hidden></pre>
-        <div class="dialog-actions">
-          <button type="button" class="secondary" id="logs-refresh">Refresh</button>
-          <button type="button" class="secondary" data-close="logs-dialog">Close</button>
-        </div>
-      </div>
-    </dialog>
+        <div id="projects" class="card-grid"></div>
+      </section>
 
-    <dialog id="image-dialog">
-      <div class="dialog-body">
-        <div class="dialog-heading">
-          <div>
-            <p class="eyebrow">Workspace image update</p>
-            <h2 id="image-title">Image update available</h2>
-          </div>
-          <button type="button" class="icon secondary" aria-label="Close" data-close="image-dialog">
-            ×
-          </button>
+      <section aria-labelledby="services-heading">
+        <div class="section-header">
+          <h2 id="services-heading">Services</h2>
+          <span id="services-summary" class="note"></span>
         </div>
-        <dl class="image-details">
-          <div>
-            <dt>Image</dt>
-            <dd id="image-name"></dd>
-          </div>
-          <div>
-            <dt>Current image ID</dt>
-            <dd id="image-current-id"></dd>
-          </div>
-          <div>
-            <dt>Latest image ID</dt>
-            <dd id="image-latest-id"></dd>
-          </div>
-          <div>
-            <dt>Checked</dt>
-            <dd id="image-checked-at"></dd>
-          </div>
-        </dl>
-        <div class="dialog-actions">
-          <button type="button" class="secondary" data-close="image-dialog">Close</button>
-        </div>
-      </div>
-    </dialog>
-
+        <div id="services" class="card-grid"></div>
+      </section>
+    </main>
     <div id="toast" role="status" aria-live="polite"></div>
   </body>
 </html>

@@ -34,7 +34,6 @@ jobs:
           go-version-file: tools/go.mod
           cache-dependency-path: |
             tools/go.sum
-            remote/workspace/agent/go.sum
 
       - uses: astral-sh/setup-uv@v10.4.2
         with:

@@ -1,131 +1,251 @@
-"""HTTP contract shared by Workspace and Service operations."""
+"""Tests for Workspace and Service lifecycle orchestration via the container CLI."""
 
+from __future__ import annotations
+
+import base64
+import json
+from pathlib import Path
+from threading import Lock
 from types import SimpleNamespace
 
 import pytest
-from fastapi.testclient import TestClient
 
-from control import credentials
-from control.config import Config
-from control.host import container
-from control.resources import Resource
-from control.runtime import Runtime
-from control.web.app import create_app
+from control import deploy_keys, lifecycle, podman, ssh_route
+from control.config import Config, ResourceConflict, Target
 
-
-@pytest.fixture
-def runtime(config: Config) -> Runtime:
-    return Runtime(config, transport=SimpleNamespace())  # type: ignore[arg-type]
+_HOST_BLOB = base64.b64encode(
+    b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + b"\x11" * 32
+).decode()
+_DEPLOY_BLOB = base64.b64encode(
+    b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + b"\x22" * 32
+).decode()
 
 
-def _path(resource: Resource) -> str:
-    if resource.project is None:
-        return f"/api/services/{resource.name}/hosts/{resource.host}"
-    return f"/api/projects/{resource.project}/hosts/{resource.host}/workspaces/{resource.name}"
-
-
-@pytest.mark.parametrize(
-    "resource",
-    [
-        Resource("home", "missing"),
-        Resource("office", "support"),
-        Resource("home", "debug", "missing"),
-        Resource("office", "debug", "scratch"),
-    ],
-)
-def test_unknown_placement_fails_before_transport(runtime: Runtime, resource: Resource) -> None:
-    client = TestClient(create_app(runtime=runtime))
-    path = _path(resource)
-    if resource.project is None:
-        queue_path = f"{path}/apply"
-        operation_path = f"{path}/operation"
-    else:
-        queue_path = f"{path}/rebuild"
-        operation_path = (
-            f"/api/projects/{resource.project}/hosts/{resource.host}/operations/{resource.name}"
-        )
-    assert client.post(queue_path).status_code == 404
-    assert client.get(f"{path}/logs").status_code == 404
-    assert client.delete(path).status_code == 404
-    assert client.delete(operation_path).status_code == 404
-    assert runtime.operations.list() == []
-
-
-def test_only_provider_workspace_resolves_credentials(
-    config: Config, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    resolved: list[str] = []
-
-    class RecordingTokens(dict[str, str]):
-        def __getitem__(self, provider: str) -> str:
-            resolved.append(provider)
-            return super().__getitem__(provider)
-
-    monkeypatch.setattr(
-        credentials, "load_tokens", lambda: RecordingTokens(github="token", gitlab="token")
+def _config() -> Config:
+    return Config.model_validate(
+        {
+            "hosts": {"cpu1": {"forward_environment": ["CORP_IP"]}},
+            "project_defaults": {
+                "tunnel_remote_ports": [8007, 8008],
+                "container": {
+                    "image": "ghcr.io/curoky/codespace:workspace-debian13",
+                    "ports": [{"target": 8040, "host_ip": "0.0.0.0"}],  # noqa: S104
+                    "volumes": ["${RESOURCE_DATA}/workspace:/workspace.enc"],
+                },
+            },
+            "projects": {
+                "demo": {
+                    "hosts": ["cpu1"],
+                    "source": [{"type": "github", "repository": "curoky/demo"}],
+                    "tunnel_local_ports": {8040: {"cpu1": 50010}},
+                }
+            },
+            "services": {
+                "cache": {
+                    "hosts": ["cpu1"],
+                    "tunnel_remote_ports": [8008],
+                    "container": {"image": "ghcr.io/curoky/codespace:service-cache"},
+                }
+            },
+        }
     )
-    runtime = Runtime(config, transport=SimpleNamespace())  # type: ignore[arg-type]
-    monkeypatch.setattr(runtime.workspaces, "deploy", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(runtime.services, "apply", lambda *_args, **_kwargs: None)
-    client = TestClient(create_app(runtime=runtime))
-    assert client.post("/api/services/support/hosts/home/apply").status_code == 202
-    payload = {"host": "home", "workspace": "debug"}
-    for project in ("scratch", "personal"):
-        response = client.post(f"/api/projects/{project}/workspaces", json=payload)
-        assert response.status_code == 202
-    assert resolved == []
-
-    response = client.post("/api/projects/codespace/workspaces", json=payload)
-    assert response.status_code == 202
-    assert resolved == ["github"]
 
 
-@pytest.mark.parametrize("project", [None, "scratch"])
-def test_missing_container_removal_keeps_domain_semantics(
-    runtime: Runtime, monkeypatch: pytest.MonkeyPatch, project: str | None
+class _FakeTransport:
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self.closed_forwards: list[tuple[str, str]] = []
+        self.forwarded: list[tuple[str, str, str, int, int | None]] = []
+        self._client = SimpleNamespace(name="fake-client")
+
+    def client(self, _host: str) -> object:
+        return self._client
+
+    def route(self, host: str) -> podman.SSHRoute:
+        return podman.SSHRoute(host)
+
+    def lock(self, _host: str) -> Lock:
+        return self._lock
+
+    def data_paths(self, _host: str) -> podman.HostDataPaths:
+        return podman.HostDataPaths("/home/ops/codespace")
+
+    def close_forwards(self, host: str, container_id: str) -> None:
+        self.closed_forwards.append((host, container_id))
+
+    def forward(
+        self,
+        host: str,
+        container_id: str,
+        remote_ip: str,
+        remote_port: int,
+        *,
+        local_port: int | None = None,
+    ) -> int:
+        self.forwarded.append((host, container_id, remote_ip, remote_port, local_port))
+        return local_port or 40123
+
+    def forward_published(
+        self,
+        host: str,
+        container_id: str,
+        publication: podman.PublishedPort,
+        *,
+        local_port: int | None = None,
+    ) -> int:
+        return self.forward(
+            host, container_id, "127.0.0.1", publication.published, local_port=local_port
+        )
+
+
+def test_deploy_and_remove_workspace_uses_cohesive_container_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    runtime.hosts.transport = SimpleNamespace(client=lambda _host: object())  # type: ignore[assignment]
-    monkeypatch.setattr(container, "find_container", lambda *_args, **_kwargs: None)
-    resource = Resource("home", "support", project)
-    response = TestClient(create_app(runtime=runtime)).delete(_path(resource))
-    if project is None:
-        assert response.json() == {"removed": False, "data_removed": False}
-    else:
-        assert response.status_code == 404
-        assert "not found" in response.json()["error"]
+    monkeypatch.setattr(ssh_route, "SSH_ROUTES_DIR", tmp_path / "workspaces")
+    monkeypatch.setattr(ssh_route, "SSH_KNOWN_HOSTS_DIR", tmp_path / "known_hosts.d")
+
+    config = _config()
+    transport = _FakeTransport()
+    created_calls: list[tuple[Target, str, dict[str, object], str | None]] = []
+    exec_calls: list[list[str]] = []
+    registered: list[tuple[str, str, str, str, str]] = []
+    revoked: list[tuple[str, str, str, str]] = []
+    purged: list[tuple[str, str]] = []
+    fake_container = SimpleNamespace(id="cid-1", stop=lambda **_kw: None)
+
+    monkeypatch.setattr(podman, "find_container", lambda _c, _t: None)
+    monkeypatch.setattr(podman, "require_container", lambda _c, _t: fake_container)
+    monkeypatch.setattr(podman, "read_host_environment", lambda _r, _n: {"CORP_IP": "10.0.0.1"})
+    monkeypatch.setattr(podman, "require_dependencies", lambda _c, _s: None)
+    monkeypatch.setattr(podman, "pull_image", lambda _c, _i, _pol, **_kw: None)
+    monkeypatch.setattr(podman, "prepare_directories", lambda _r, _d: None)
+    monkeypatch.setattr(
+        podman,
+        "create_container",
+        lambda _c, target, image, options, *, hostname=None: (
+            created_calls.append((target, image, options, hostname)) or fake_container
+        ),
+    )
+    monkeypatch.setattr(podman, "remove_container", lambda _c: None)
+    monkeypatch.setattr(
+        podman,
+        "remove_data_directory",
+        lambda _c, _img, root, target_path, **_kw: purged.append((root, target_path)),
+    )
+
+    def fake_exec(_c: object, _name: str, cmd: list[str], **_kw: object) -> tuple[int, str, str]:
+        exec_calls.append(cmd)
+        if cmd[1] == "ready":
+            return (
+                0,
+                json.dumps(
+                    {
+                        "ssh_host_key": f"ssh-ed25519 {_HOST_BLOB}",
+                        "deploy_key": f"ssh-ed25519 {_DEPLOY_BLOB}",
+                    }
+                ),
+                "",
+            )
+        return (0, "", "")
+
+    monkeypatch.setattr(podman, "exec_container", fake_exec)
+    monkeypatch.setattr(
+        deploy_keys,
+        "register_key",
+        lambda prov, tok, repo, title, key: registered.append((prov, tok, repo, title, key)),
+    )
+    monkeypatch.setattr(
+        deploy_keys,
+        "revoke_key",
+        lambda prov, tok, repo, title: revoked.append((prov, tok, repo, title)) or 1,
+    )
+
+    lifecycle.deploy_workspace(
+        config,
+        transport,  # type: ignore[arg-type]
+        {"github": "gh-tok"},
+        "demo",
+        "cpu1",
+        mode="create",
+    )
+
+    assert len(created_calls) == 1
+    _target, _image, options, hostname = created_calls[0]
+    assert hostname == "space-demo-cpu1"
+    assert options["environment"] == {"CORP_IP": "10.0.0.1"}
+    assert exec_calls == [
+        [
+            "/opt/codespace/bin/workspace",
+            "ready",
+            "--timeout",
+            "60",
+            "--open-path",
+            "/workspace/demo",
+        ],
+        [
+            "/opt/codespace/bin/workspace",
+            "checkout",
+            "git@github.com:curoky/demo.git",
+            "/workspace/demo",
+        ],
+    ]
+    assert registered == [
+        ("github", "gh-tok", "curoky/demo", "workspace:demo@cpu1", f"ssh-ed25519 {_DEPLOY_BLOB}")
+    ]
+    assert (tmp_path / "workspaces/space-demo-cpu1").is_file()
+
+    lifecycle.remove_workspace(
+        config,
+        transport,  # type: ignore[arg-type]
+        {"github": "gh-tok"},
+        "demo",
+        "cpu1",
+        purge=True,
+    )
+    assert revoked == [("github", "gh-tok", "curoky/demo", "workspace:demo@cpu1")]
+    assert purged == [("/home/ops/codespace/workspaces", "/home/ops/codespace/workspaces/demo")]
+    assert transport.closed_forwards == [("cpu1", "cid-1")]
+    assert not (tmp_path / "workspaces/space-demo-cpu1").exists()
 
 
-@pytest.mark.parametrize("project", [None, "scratch"])
-@pytest.mark.parametrize("status", ["queued", "running"])
-def test_remove_rejects_an_in_flight_write_before_transport(
-    runtime: Runtime, project: str | None, status: str
+def test_pair_t3_forwards_published_port_and_supports_cli_no_forward(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    resource = Resource("home", "support", project)
-    runtime.operations.reserve(resource)
-    client = TestClient(create_app(runtime=runtime))
+    config = _config()
+    transport = _FakeTransport()
+    running = SimpleNamespace(
+        id="cid-1",
+        attrs={
+            "State": {"Status": "running"},
+            "NetworkSettings": {
+                "Networks": {"podman": {"IPAddress": "10.88.0.9"}},
+                "Ports": {"8040/tcp": [{"HostIp": "0.0.0.0", "HostPort": "38040"}]},  # noqa: S104
+            },
+        },
+    )
+    monkeypatch.setattr(podman, "require_container", lambda _c, _t: running)
+    monkeypatch.setattr(
+        podman,
+        "exec_container",
+        lambda _c, _name, cmd, **_kw: (0, json.dumps({"credential": "pair-xyz"}), ""),
+    )
 
-    with runtime.operations.run(resource) as stage:
-        if status == "running":
-            stage("pulling image")
-        response = client.delete(_path(resource), params={"purge": "true"})
-        assert response.status_code == 409
-        assert "already running" in response.json()["error"]
-        assert runtime.operations.list()[0].status == status
+    pairing = lifecycle.pair_t3(config, transport, "demo", "cpu1")  # type: ignore[arg-type]
+    assert pairing.port == 50010
+    assert pairing.credential.get_secret_value() == "pair-xyz"
+    assert transport.forwarded == [("cpu1", "cid-1", "127.0.0.1", 38040, 50010)]
 
+    cli_pairing = lifecycle.pair_t3(
+        config,
+        transport,  # type: ignore[arg-type]
+        "demo",
+        "cpu1",
+        ensure_forward=False,
+    )
+    assert cli_pairing.port is None
+    assert len(transport.forwarded) == 1
 
-def test_remove_retains_and_reraises_failure(runtime: Runtime) -> None:
-    def fail(_host: str) -> None:
-        raise RuntimeError("connection failed")
-
-    runtime.hosts.transport = SimpleNamespace(client=fail)  # type: ignore[assignment]
-    resource = Resource("home", "support")
-    client = TestClient(create_app(runtime=runtime), raise_server_exceptions=False)
-
-    response = client.delete(_path(resource))
-    assert response.status_code == 500
-    assert response.json() == {"error": "RuntimeError: connection failed"}
-
-    failed = runtime.operations.list()[0]
-    assert failed.id == resource.id
-    assert failed.status == "failed"
-    assert failed.error == "RuntimeError: connection failed"
+    stopped = SimpleNamespace(id="cid-1", attrs={"State": {"Status": "exited"}})
+    monkeypatch.setattr(podman, "require_container", lambda _c, _t: stopped)
+    with pytest.raises(ResourceConflict, match="not running"):
+        lifecycle.pair_t3(config, transport, "demo", "cpu1")  # type: ignore[arg-type]

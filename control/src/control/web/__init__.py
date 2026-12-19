@@ -1,1 +1,1 @@
-"""Local Web API and static Dashboard."""
+"""Local Web dashboard and API."""

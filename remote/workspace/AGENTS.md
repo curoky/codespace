@@ -3,7 +3,7 @@
 ## Scope
 
 维护交互式开发镜像、共享 Home 基线及容器和 WSL 启动。实例部署归
-[Control Plane](../../control/AGENTS.md)，仓库初始化与容器接口归 [Workspace Agent](agent/AGENTS.md)。
+[Control Plane](../../control/AGENTS.md)。
 
 ## Key Contracts
 
@@ -22,9 +22,8 @@
   WSL 由本机配置。启用 root 密码时由 csecret 注入，保留发行版的 setuid `su`
   和静态 `sudo` 可用的密码 hash。凭据和轮换流程见 [use-secrets](rootfs/home/x/.codex/skills/use-secrets/SKILL.md)。
 - **SSH 身份**：`sshd` 首次启动生成 Ed25519 host key，私钥留在容器或 WSL 实例的本地文件系统。
-  容器重启复用该密钥，重建生成新密钥。容器的
-  [rclone 公钥服务](rootfs/etc/s6/s6-rc.d/services/rclone-public-keys/run) 按固定白名单提供
-  SSH host 和 Git deploy 公钥，控制面经 Host SSH 转发到容器 IP 读取并完成登记。
+  容器重启复用该密钥，重建生成新密钥。容器高内聚、不运行常驻管理服务，对外仅提供
+  [/opt/codespace/bin/workspace](rootfs/opt/codespace/bin/workspace) 作为控制面 `podman exec -u x` 的唯一交互入口。
 
 ## Main Flows
 
@@ -32,13 +31,15 @@
   [boot helper](rootfs/opt/wsl/boot.sh) 从同一份构建期 graph 启动 `wsl`，不经控制面注入配置。
   改 bundle 时同时核对传递依赖及所需的 secret、挂载和环境输入。
 - **服务就绪**：挂载就绪依赖写入 [s6 graph](rootfs/etc/s6/s6-rc.d/)。T3 等待工作区挂载和
-  LLMBox profile/auth，不等待私有工具安装。各 job 启动时解密自己目录下的密文，明文写在密文旁，
-  s6 停止时不删除。
+  LLMBox profile/auth，不等待私有工具安装。容器运行期不依赖控制面注入的专用环境变量
+  （加密按 `/workspace.enc` 挂载点自检测，T3 label 未设时回退容器 hostname）。
+  各 job 启动时解密自己目录下的密文，明文写在密文旁，s6 停止时不删除。
   [hosts-init](rootfs/etc/s6/s6-rc.d/init/hosts-init/) 将原 `/etc/hosts` 备份为
   `/etc/hosts.bk`，再原样追加解密后的条目，保留 Podman 或 WSL 生成的内容，不去重。
   `extra-init`、`hosts-init` 和 `codex-llmbox-init` 独立启动；两个脚本 job 各自把
   解密脚本设为 `root:x 0640`，再以 `x` 执行。
 - **仓库更新**：[pull-sources](rootfs/opt/codespace/bin/pull-sources) 只 fast-forward 干净的 checkout，
+  只处理已登记的 checkout 清单而不扫描 `/workspace`，
   不执行 hooks 或覆盖用户文件；只给 fetch 设超时。
 
 ## Architecture

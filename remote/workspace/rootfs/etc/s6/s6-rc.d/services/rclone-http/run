@@ -7,7 +7,7 @@ s6-setuidgid x
 s6-env HOME=/home/x
 exec /usr/local/store/rclone/bin/rclone serve http files:
   --config /etc/rclone.conf
-  --addr 127.0.0.1:8007
+  --addr 0.0.0.0:8007
   --response-header "Content-Disposition: inline"
   --disable-zip
   --dir-cache-time 0
