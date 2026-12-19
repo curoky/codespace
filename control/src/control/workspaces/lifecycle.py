@@ -35,12 +35,6 @@ def _check_inventory(client: PodmanClient, spec: WorkspaceSpec) -> None:
                 f"container name collision on host {spec.host!r}: "
                 f"{spec.id!r} and {existing.id!r} both use {spec.container_name!r}"
             )
-        if existing.ssh_host_port == spec.ssh_host_port:
-            raise ResourceConflict(
-                f"SSH forwarding port collision on host {spec.host!r}: "
-                f"{spec.id!r} and {existing.id!r} both map to {spec.ssh_host_port}; "
-                "choose a different workspace name"
-            )
 
 
 def check_rebuild(actual: Workspace, spec: WorkspaceSpec) -> None:

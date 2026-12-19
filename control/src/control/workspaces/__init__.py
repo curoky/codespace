@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 from collections.abc import Callable
 from functools import partial
-from ipaddress import ip_address
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Annotated, Literal, cast
 
@@ -15,7 +13,12 @@ from podman import PodmanClient
 from podman.domain.containers import Container
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, TypeAdapter
 
-from control.host.container import container_image_id, container_status, published_ports
+from control.host.container import (
+    container_image_id,
+    container_ip,
+    container_status,
+    published_ports,
+)
 from control.host.spec import ContainerSpec, ImagePlatform, NonBlankString, PublishedPort
 from control.resources import LABEL_IMAGE, LABEL_KIND, HostId, Resource, ResourceId
 
@@ -26,6 +29,8 @@ type GitProvider = Literal["github", "gitlab"]
 type PlatformSelection = Literal["native", "linux/amd64", "linux/arm64"]
 
 WORKSPACE_MOUNT = "/workspace"
+WORKSPACE_SSH_PORT = 22
+WORKSPACE_T3_PORT = 8040
 WORKSPACE_AGENT_PORT = 8089
 WORKSPACE_PUBLIC_KEYS_PORT = 8090
 WORKSPACE_MANAGEMENT_PORTS = (WORKSPACE_AGENT_PORT, WORKSPACE_PUBLIC_KEYS_PORT)
@@ -41,9 +46,6 @@ REPOSITORY_RE = re.compile(r"^[\w.-]+(?:/[\w.-]+)+$")
 GIT_URL_RE = re.compile(
     r"^(?:ssh://)?[\w.-]+@[a-z0-9][a-z0-9.-]*(?::\d+)?[:/][\w./~-]+?(?:\.git)?/?$"
 )
-WORKSPACE_SSH_PORT = 22
-SSH_HOST_PORT_START = 20_000
-SSH_HOST_PORT_COUNT = 10_000
 
 
 def workspace_path(value: str) -> str:
@@ -59,11 +61,6 @@ def workspace_path(value: str) -> str:
 type RepositoryPath = Annotated[str, Field(pattern=REPOSITORY_RE.pattern)]
 type GitUrl = Annotated[str, Field(pattern=GIT_URL_RE.pattern)]
 type WorkspacePath = Annotated[str, AfterValidator(workspace_path)]
-
-
-def workspace_ssh_host_port(container_name: str) -> int:
-    digest_prefix = hashlib.sha256(container_name.encode()).hexdigest()[:4]
-    return SSH_HOST_PORT_START + int(digest_prefix, 16) % SSH_HOST_PORT_COUNT
 
 
 def git_host(provider: GitProvider) -> str:
@@ -137,10 +134,6 @@ class WorkspaceMetadata(BaseModel):
     @property
     def container_name(self) -> str:
         return self.resource.container_name
-
-    @property
-    def ssh_host_port(self) -> int:
-        return workspace_ssh_host_port(self.container_name)
 
     @property
     def ssh_alias(self) -> str:
@@ -249,22 +242,15 @@ def management_endpoint(
     actual: Workspace, transport: PodmanTransport, running: Container, target: int
 ) -> Callable[[], int]:
     """Resolve a management port through the current Host SSH session on each request."""
-    networks = (running.attrs.get("NetworkSettings") or {}).get("Networks") or {}
-    for name in sorted(networks, key=lambda name: (name != "podman", name)):
-        network = networks[name]
-        for field in ("IPAddress", "GlobalIPv6Address"):
-            try:
-                address = ip_address(network.get(field, ""))
-            except ValueError:
-                continue
-            if address.is_loopback or address.is_unspecified:
-                continue
-            return partial(
-                transport.forward_tcp,
-                actual.host,
-                actual.host,
-                port=target,
-                connection_id=actual.container_id,
-                remote_host=str(address),
-            )
-    raise RuntimeError(f"workspace {actual.id!r} has no container IP for management port {target}")
+    if (address := container_ip(running)) is None:
+        raise RuntimeError(
+            f"workspace {actual.id!r} has no container IP for management port {target}"
+        )
+    return partial(
+        transport.forward_tcp,
+        actual.host,
+        actual.host,
+        port=target,
+        connection_id=actual.container_id,
+        remote_host=address,
+    )

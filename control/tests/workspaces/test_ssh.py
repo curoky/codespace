@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import base64
+import shlex
 import stat
+import sys
 from pathlib import Path
 
 import pytest
@@ -40,9 +42,15 @@ def _public_key(key_byte: bytes) -> bytes:
 def test_connection_reads_assembled_ssh_config() -> None:
     route = SSHRoute(host="home", control_path=Path("/tmp/host-ssh"))
 
-    assert ssh.connection_options(_workspace(), route)[:2] == [
+    assert ssh.connection_options(_workspace(), route, "10.88.0.12") == [
         "-F",
         str(Path.home() / ".ssh/config"),
+        "-o",
+        "Port=22",
+        "-o",
+        "HostKeyAlias=space-codespace-debug-home",
+        "-o",
+        "ProxyCommand=ssh -o BatchMode=yes -o ControlPath=/tmp/host-ssh -W 10.88.0.12:22 home",
     ]
 
 
@@ -67,8 +75,9 @@ def test_write_route_persists_workspace_connection(
     assert route.read_text() == (
         "Host space-codespace-debug-home\n"
         "  HostKeyAlias space-codespace-debug-home\n"
-        f"  Port {workspace.ssh_host_port}\n"
-        "  ProxyCommand ssh -o BatchMode=yes -W %h:%p home\n"
+        "  Port 22\n"
+        f"  ProxyCommand {shlex.quote(sys.executable)} "
+        "-I -m control.workspaces.ssh home codespace debug\n"
     )
     pin = known_hosts / workspace.ssh_alias
     assert pin.read_bytes() == workspace.ssh_alias.encode() + b" " + public_key + b"\n"

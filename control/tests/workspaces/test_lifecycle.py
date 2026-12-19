@@ -590,7 +590,7 @@ def test_preflight_failure_keeps_workspace_and_files_untouched(
                 {"target": inventory.WORKSPACE_SSH_PORT, "published": 2222, "host_ip": "127.0.0.1"}
             ]
         }
-        error = "is published more than once"
+        error = "Workspace can only publish 8040/tcp (T3 Code), got 22/tcp"
     manager.config = Config.model_validate(data)
     for name in ("pull_image", "remove_container", "create_container"):
         monkeypatch.setattr(
@@ -853,22 +853,30 @@ def test_workspace_container_resolves_inputs_without_mutating_spec(
     assert mounts[target] == f"{root}/workspace"
     assert [port.model_dump() for port in runtime.ports] == [
         {"target": 8040, "published": None, "host_ip": "127.0.0.1", "protocol": "tcp"},
-        {"target": 22, "published": spec.ssh_host_port, "host_ip": "127.0.0.1", "protocol": "tcp"},
     ]
     assert spec.model_dump() == original
 
 
-@pytest.mark.parametrize("target", [WORKSPACE_AGENT_PORT, WORKSPACE_PUBLIC_KEYS_PORT])
-def test_workspace_container_rejects_publishing_management_port(
-    config: Config, target: int
+@pytest.mark.parametrize(
+    ("target", "protocol"),
+    [
+        (22, "tcp"),
+        (8007, "tcp"),
+        (8040, "udp"),
+        (WORKSPACE_AGENT_PORT, "tcp"),
+        (WORKSPACE_PUBLIC_KEYS_PORT, "tcp"),
+    ],
+)
+def test_workspace_container_rejects_publications_other_than_t3(
+    config: Config, target: int, protocol: str
 ) -> None:
     data = config.model_dump()
     data["projects"]["scratch"]["container"] = {
-        "ports": [{"target": target, "host_ip": "127.0.0.1"}]
+        "ports": [{"target": target, "host_ip": "127.0.0.1", "protocol": protocol}]
     }
     spec = Config.model_validate(data).workspace_spec("scratch", "home", "debug")
 
-    with pytest.raises(ValueError, match=f"management port {target}/tcp cannot be published"):
+    with pytest.raises(ValueError, match=f"only publish 8040/tcp .* got {target}/{protocol}"):
         bootstrap.container_spec(spec, _PATHS.workspace("scratch", "debug"), {})
 
 
@@ -934,15 +942,17 @@ def tunnel_container(
         config.workspace_spec("codespace", "home", "debug"), container_id="deployed-container"
     )
     monkeypatch.setattr(container, "find_container", lambda *_args, **_kwargs: running)
-    running.attrs["NetworkSettings"] = {
-        "Ports": {
-            f"{WORKSPACE_AGENT_PORT}/tcp": [{"HostIp": "127.0.0.1", "HostPort": "43089"}],
-            f"{WORKSPACE_PUBLIC_KEYS_PORT}/tcp": [{"HostIp": "127.0.0.1", "HostPort": "43090"}],
-            "8005/tcp": [{"HostIp": "127.0.0.1", "HostPort": "42005"}],
-            "8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": "42080"}],
-            "5353/udp": [{"HostIp": "127.0.0.1", "HostPort": "42535"}],
+    running.attrs["NetworkSettings"].update(
+        {
+            "Ports": {
+                f"{WORKSPACE_AGENT_PORT}/tcp": [{"HostIp": "127.0.0.1", "HostPort": "43089"}],
+                f"{WORKSPACE_PUBLIC_KEYS_PORT}/tcp": [{"HostIp": "127.0.0.1", "HostPort": "43090"}],
+                "8005/tcp": [{"HostIp": "127.0.0.1", "HostPort": "42005"}],
+                "8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": "42080"}],
+                "5353/udp": [{"HostIp": "127.0.0.1", "HostPort": "42535"}],
+            }
         }
-    }
+    )
     return running
 
 
@@ -1037,7 +1047,7 @@ def test_unpublished_port_still_uses_tunnel_remote_ports_and_deployed_workspace_
             actual.ssh_alias,
             {
                 "port": 8007,
-                "options": ssh.connection_options(actual, SSHRoute(host="home")),
+                "options": ssh.connection_options(actual, SSHRoute(host="home"), _CONTAINER_IP),
                 "connection_id": "deployed-container",
             },
         )

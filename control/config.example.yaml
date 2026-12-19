@@ -39,6 +39,7 @@ hosts:
 
 project_defaults:
   encrypted: true
+  # Workspace SSH forwards these ports to listeners on the container loopback.
   tunnel_remote_ports: [8007, 8008]
   toolpack_image: ghcr.io/curoky/codespace:workspace-toolpack
   container:
@@ -49,6 +50,7 @@ project_defaults:
     privileged: true
     restart: unless-stopped
     ports:
+      # Workspace Host publication is reserved for T3 Code.
       - {target: 8040, host_ip: 0.0.0.0}
     secrets:
       # Workspace storage encryption and csecret-backed startup jobs use this mount.

@@ -2,15 +2,27 @@
 
 from __future__ import annotations
 
+import argparse
 import base64
 import os
 import re
 import shlex
+import signal
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+from control.host import runtime
+from control.host.container import container_ip, container_status
 from control.host.ssh import SSHRoute, ssh_base_options
-from control.workspaces import Workspace
+from control.host.transport import PodmanTransport
+from control.resources import Resource, ResourceConflict
+from control.workspaces import WORKSPACE_SSH_PORT, Workspace
+
+if TYPE_CHECKING:
+    from podman.domain.containers import Container
 
 # Read the macOS main config directly; routes remain mutable Home state.
 SSH_CONFIG_PATH = Path.home() / ".ssh/config"
@@ -18,16 +30,34 @@ SSH_ROUTES_DIR = Path.home() / ".ssh/codespace/workspaces"
 SSH_KNOWN_HOSTS_DIR = Path.home() / ".ssh/codespace/known_hosts.d"
 
 
-def connection_options(workspace: Workspace, route: SSHRoute) -> list[str]:
+def container_address(running: Container) -> str:
+    # Workspace sshd binds IPv4, including on dual-stack Podman networks.
+    if (address := container_ip(running, ipv4_only=True)) is None:
+        raise RuntimeError(f"workspace container {running.name!r} has no IPv4 address for SSH")
+    return address
+
+
+def _proxy_command(route: SSHRoute, address: str) -> list[str]:
+    return [
+        "ssh",
+        *ssh_base_options(route.control_path),
+        "-W",
+        f"{address}:{WORKSPACE_SSH_PORT}",
+        route.host,
+    ]
+
+
+def connection_options(workspace: Workspace, route: SSHRoute, address: str) -> list[str]:
     """Apply the fixed client contract through the Host's authenticated connection."""
-    proxy = shlex.join(["ssh", *ssh_base_options(route.control_path), "-W", "%h:%p", route.host])
     return [
         "-F",
         str(SSH_CONFIG_PATH),
         "-o",
-        f"Port={workspace.ssh_host_port}",
+        f"Port={WORKSPACE_SSH_PORT}",
         "-o",
-        f"ProxyCommand={proxy}",
+        f"HostKeyAlias={workspace.ssh_alias}",
+        "-o",
+        f"ProxyCommand={shlex.join(_proxy_command(route, address))}",
     ]
 
 
@@ -55,12 +85,22 @@ def write_route(workspace: Workspace) -> None:
     """Publish or refresh the SSH route for an enrolled Workspace."""
     if not (SSH_KNOWN_HOSTS_DIR / workspace.ssh_alias).is_file():
         return
-    proxy = shlex.join(["ssh", *ssh_base_options(None), "-W", "%h:%p", workspace.host])
+    proxy = shlex.join(
+        [
+            sys.executable,
+            "-I",
+            "-m",
+            "control.workspaces.ssh",
+            workspace.host,
+            workspace.project,
+            workspace.workspace,
+        ]
+    ).replace("%", "%%")
     content = "\n".join(
         [
             f"Host {workspace.ssh_alias}",
             f"  HostKeyAlias {workspace.ssh_alias}",
-            f"  Port {workspace.ssh_host_port}",
+            f"  Port {WORKSPACE_SSH_PORT}",
             f"  ProxyCommand {proxy}",
             "",
         ]
@@ -93,3 +133,36 @@ def remove_route(workspace: Workspace) -> None:
     """Remove the external SSH route and its pinned key on removal or replacement."""
     (SSH_ROUTES_DIR / workspace.ssh_alias).unlink(missing_ok=True)
     (SSH_KNOWN_HOSTS_DIR / workspace.ssh_alias).unlink(missing_ok=True)
+
+
+def _main() -> int:
+    """Resolve the current container address and relay SSH for an external client."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("host")
+    parser.add_argument("project")
+    parser.add_argument("workspace")
+    args = parser.parse_args()
+    resource = Resource(args.host, args.workspace, args.project)
+
+    # OpenSSH sends SIGHUP when closing its ProxyCommand. Unwind the Host master too.
+    for sig in (signal.SIGHUP, signal.SIGTERM):
+        signal.signal(sig, signal.default_int_handler)
+    transport = PodmanTransport([resource.host])
+    try:
+        running = runtime.require_container(transport.client(resource.host), resource)
+        if (status := container_status(running)) != "running":
+            raise ResourceConflict(f"workspace {resource.id!r} is {status}")
+        address = container_address(running)
+        route = transport.ssh_route(resource.host)
+        return subprocess.run(_proxy_command(route, address), check=False).returncode  # noqa: S603
+    except KeyboardInterrupt:
+        return 130
+    except Exception as exc:
+        print(f"Workspace SSH: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        transport.close()
+
+
+if __name__ == "__main__":
+    raise SystemExit(_main())
