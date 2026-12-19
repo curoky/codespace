@@ -29,7 +29,7 @@ async function refresh() {
   refreshInFlight = true;
   pollStatusEl.textContent = "Refreshing…";
   try {
-    const data = await api("/api/dashboard");
+    const data = await api("/api/dashboard", { cache: "no-store" });
     if ((data.busy || data.refreshing) && !pollTimer) {
       pollTimer = window.setInterval(() => refresh(), 1500);
     } else if (!data.busy && !data.refreshing && pollTimer) {
