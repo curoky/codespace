@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+from hashlib import sha256
 from pathlib import Path
 from threading import Lock
 from types import SimpleNamespace
@@ -159,6 +161,14 @@ def test_web_dashboard_tunnels_and_t3_same_origin(
     with TestClient(app, base_url="http://127.0.0.1:8003") as client:
         home = client.get("/")
         assert home.status_code == 200
+        assert home.headers["cache-control"] == "no-cache"
+        assets = re.findall(r'"(/static/app\.(?:js|css))\?v=([0-9a-f]{16})"', home.text)
+        assert {path for path, _ in assets} == {"/static/app.css", "/static/app.js"}
+        for path, version in assets:
+            asset = client.get(f"{path}?v={version}")
+            assert asset.status_code == 200
+            assert sha256(asset.content).hexdigest()[:16] == version
+
         # Wait for initial scan by calling dashboard after startup refresh completes.
         runtime.inventory._scan_host("cpu1")
         state = runtime.inventory.snapshot().hosts["cpu1"]
@@ -166,7 +176,9 @@ def test_web_dashboard_tunnels_and_t3_same_origin(
 
         res = client.get("/api/dashboard")
         assert res.status_code == 200
+        assert res.headers["cache-control"] == "no-store"
         data = res.json()
+        assert data["projects"][0]["sources"] == ["github:curoky/demo"]
         assert data["hosts"][0]["status"] == "online"
         ws_host = data["projects"][0]["hosts"][0]
         assert ws_host["ssh_command"] == "ssh space-demo-cpu1"

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from hashlib import sha256
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import quote
@@ -13,7 +14,7 @@ from anyio.abc import TaskGroup
 from fastapi import APIRouter, BackgroundTasks, FastAPI, Query, Request
 from fastapi import Path as ApiPath
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -233,7 +234,8 @@ def _create_router(runtime: Runtime, refresh: Callable[[str | None], None]) -> A
             return action(stage)
 
     @api.get("/dashboard")
-    async def dashboard() -> dict[str, object]:
+    async def dashboard(response: Response) -> dict[str, object]:
+        response.headers["Cache-Control"] = "no-store"
         return build_dashboard(runtime)
 
     def _deploy_workspace(
@@ -353,15 +355,20 @@ def _create_router(runtime: Runtime, refresh: Callable[[str | None], None]) -> A
 def create_app(*, runtime: Runtime | None = None) -> FastAPI:
     runtime = runtime if runtime is not None else Runtime(load_config())
     inventory = runtime.inventory
+    dashboard_html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    for asset in ("app.css", "app.js"):
+        version = sha256((STATIC_DIR / asset).read_bytes()).hexdigest()[:16]
+        url = f"/static/{asset}"
+        dashboard_html = dashboard_html.replace(f'"{url}"', f'"{url}?v={version}"')
     tasks: TaskGroup | None = None
 
     def refresh(host: str | None = None) -> None:
         if tasks is not None and inventory.request([host] if host is not None else None):
             tasks.start_soon(inventory.refresh)
 
-    async def index() -> FileResponse:
+    async def index() -> HTMLResponse:
         refresh()
-        return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+        return HTMLResponse(dashboard_html, headers={"Cache-Control": "no-cache"})
 
     async def monitor(group: TaskGroup) -> None:
         limit = CapacityLimiter(1)
