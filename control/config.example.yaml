@@ -60,6 +60,9 @@ project_defaults:
     pids_limit: -1
     ulimits:
       memlock: {soft: -1, hard: -1}
+    mounts:
+      # s6 启动时依赖空的 /run，避免上次关机留下的状态影响重启。
+      - {type: tmpfs, source: tmpfs, target: /run, mode: '0755'}
     volumes:
       # Run task toolpack:sync -- --apply before launching a Workspace that uses this mount.
       - codespace-toolpack:/opt/toolpack:ro
