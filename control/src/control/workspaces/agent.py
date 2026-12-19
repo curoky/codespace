@@ -1,13 +1,11 @@
-"""Workspace agent contract and HTTP-over-UDS client."""
+"""Workspace Agent HTTP contract and client."""
 
 from __future__ import annotations
 
 import json
 import time
 from collections.abc import Callable
-from functools import partial
-from pathlib import Path
-from typing import Annotated, Literal, overload
+from typing import Annotated, Literal
 
 import httpx
 from podman.domain.containers import Container
@@ -16,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, TypeAdapter, Valid
 from control.host.spec import NonBlankString
 from control.host.ssh import TransportError
 from control.host.transport import PodmanTransport
-from control.workspaces import CONTROL_MOUNT, RepoGitState, Workspace
+from control.workspaces import WORKSPACE_AGENT_PORT, RepoGitState, Workspace, management_endpoint
 
 _RESPONSE_LIMIT = 64 * 1024
 _DEFAULT_TIMEOUT = 30.0
@@ -28,24 +26,15 @@ class AgentError(RuntimeError):
 
 
 class AgentUnavailable(AgentError):
-    """Raised when the workspace agent socket cannot be reached."""
+    """Raised when the Workspace Agent cannot be reached."""
 
 
 class _StatusResponse(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
 
-    public_key: NonBlankString | None
-    error: NonBlankString | None
-
 
 class BootstrapStatus(_StatusResponse):
-    state: Literal["starting", "ready"]
-    error: None
-
-
-class ProviderStatus(_StatusResponse):
-    state: Literal["awaiting-provider"]
-    public_key: NonBlankString
+    state: Literal["starting", "awaiting-provider", "ready"]
     error: None
 
 
@@ -54,9 +43,7 @@ class FailedStatus(_StatusResponse):
     error: NonBlankString
 
 
-type AgentStatus = Annotated[
-    BootstrapStatus | ProviderStatus | FailedStatus, Field(discriminator="state")
-]
+type AgentStatus = Annotated[BootstrapStatus | FailedStatus, Field(discriminator="state")]
 _STATUS: TypeAdapter[AgentStatus] = TypeAdapter(AgentStatus)
 
 
@@ -75,32 +62,17 @@ class _T3Pairing(BaseModel):
 def connect(
     actual: Workspace, transport: PodmanTransport, running: Container
 ) -> WorkspaceAgentClient:
-    """Locate the deployed Agent socket from its actual control mount."""
-    control_source = next(
-        (
-            mount["Source"]
-            for mount in running.attrs.get("Mounts", [])
-            if mount["Destination"] == CONTROL_MOUNT
-        ),
-        None,
-    )
-    if control_source is None:
-        raise AgentError(f"workspace {actual.id!r} is missing its Agent control mount")
+    """Use Host SSH to reach the deployed container's IP address."""
     return WorkspaceAgentClient(
-        partial(
-            transport.forward_socket,
-            actual.host,
-            f"{control_source}/agent.sock",
-            connection_id=actual.container_id,
-        )
+        management_endpoint(actual, transport, running, WORKSPACE_AGENT_PORT)
     )
 
 
 class WorkspaceAgentClient:
-    """Call the fixed workspace agent API through a local Unix socket."""
+    """Call the Workspace Agent API through the Host port forward."""
 
-    def __init__(self, resolve_socket: Callable[[], Path]) -> None:
-        self._resolve_socket = resolve_socket
+    def __init__(self, resolve_port: Callable[[], int]) -> None:
+        self._resolve_port = resolve_port
 
     def status(self) -> AgentStatus:
         try:
@@ -127,21 +99,13 @@ class WorkspaceAgentClient:
         # Do not retain validation input or HTTP bodies in exception chains/logs.
         raise AgentError("workspace agent could not issue a T3 pairing code; check T3 availability")
 
-    @overload
-    def wait_for(
-        self, state: Literal["awaiting-provider"], *, timeout: float
-    ) -> ProviderStatus: ...
-
-    @overload
-    def wait_for(self, state: Literal["ready"], *, timeout: float) -> BootstrapStatus: ...
-
     def wait_for(
         self,
         state: Literal["awaiting-provider", "ready"],
         *,
         timeout: float,
-    ) -> BootstrapStatus | ProviderStatus:
-        """Wait for the desired state, retrying only socket availability."""
+    ) -> None:
+        """Wait for the desired state, retrying only connection failures."""
         deadline = time.monotonic() + timeout
         last_unavailable: AgentUnavailable | None = None
         while time.monotonic() < deadline:
@@ -153,7 +117,7 @@ class WorkspaceAgentClient:
                 if status.state == "failed":
                     raise AgentError(status.error)
                 if status.state == state:
-                    return status
+                    return
             time.sleep(_POLL_INTERVAL)
         detail = f": {last_unavailable}" if last_unavailable is not None else ""
         raise AgentUnavailable(
@@ -166,14 +130,14 @@ class WorkspaceAgentClient:
         target: str,
     ) -> object:
         try:
-            socket_path = self._resolve_socket()
+            port = self._resolve_port()
         except TransportError as exc:
             raise AgentUnavailable(f"workspace agent SSH forward is unavailable: {exc}") from exc
         try:
             with (
                 httpx.Client(
-                    transport=httpx.HTTPTransport(uds=str(socket_path)),
-                    base_url="http://localhost",
+                    base_url=f"http://127.0.0.1:{port}",
+                    transport=httpx.HTTPTransport(trust_env=False),
                     timeout=_DEFAULT_TIMEOUT,
                     trust_env=False,
                 ) as client,
@@ -186,7 +150,7 @@ class WorkspaceAgentClient:
                         raise AgentError("workspace agent response exceeds 64 KiB")
         except httpx.RequestError as exc:
             raise AgentUnavailable(
-                f"workspace agent at {socket_path} is unavailable: {exc}"
+                f"workspace agent on local port {port} is unavailable: {exc}"
             ) from exc
         try:
             decoded = json.loads(raw)

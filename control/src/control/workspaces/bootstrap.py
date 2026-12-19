@@ -13,17 +13,20 @@ from control.host.transport import PodmanTransport
 from control.operations import Progress
 from control.workspaces import (
     WORKSPACE_KEY_SECRET,
+    WORKSPACE_MANAGEMENT_PORTS,
+    WORKSPACE_PUBLIC_KEYS_PORT,
     WORKSPACE_SSH_PORT,
     ProviderSource,
     WorkspaceSpec,
     agent,
+    management_endpoint,
     provider,
+    public_keys,
     ssh,
 )
 
 _AGENT_START_TIMEOUT = 60.0
 _AGENT_READY_TIMEOUT = 15 * 60.0
-_SSH_HOST_KEY = "/etc/ssh/workspace/ssh_host_ed25519_key"
 
 
 def authorize_checkout(
@@ -41,19 +44,26 @@ def authorize_checkout(
         cast("str", created.id), container.container_image_id(created), status="running"
     )
     agent_client = agent.connect(workspace, transport, created)
+    resolve_keys_port = management_endpoint(
+        workspace, transport, created, WORKSPACE_PUBLIC_KEYS_PORT
+    )
     if credentials:
-        status = agent_client.wait_for("awaiting-provider", timeout=_AGENT_START_TIMEOUT)
+        agent_client.wait_for("awaiting-provider", timeout=_AGENT_START_TIMEOUT)
+        stage("reading workspace deploy key")
+        deploy_key = public_keys.read(resolve_keys_port, public_keys.DEPLOY_KEY)
+        blob = ssh.ed25519_blob(deploy_key)
+        if blob is None:
+            raise RuntimeError(f"invalid Git deploy public key for {workspace.id!r}")
+        deploy_public_key = f"ssh-ed25519 {blob.decode('ascii')}"
         stage("registering deploy keys")
         for source, token in credentials:
-            provider.register(source.type, token, source.repository, spec.id, status.public_key)
+            provider.register(source.type, token, source.repository, spec.id, deploy_public_key)
         stage("authorizing repository checkouts")
         agent_client.authorize_provider()
     stage("checking out sources" if spec.source else "preparing open path")
     agent_client.wait_for("ready", timeout=_AGENT_READY_TIMEOUT)
     stage("reading workspace SSH host key")
-    public_key = container.exec_stdout(
-        created, ["/usr/local/bin/ssh-keygen", "-y", "-P", "", "-f", _SSH_HOST_KEY], user="0"
-    )
+    public_key = public_keys.read(resolve_keys_port, public_keys.HOST_KEY)
     stage("writing ssh config")
     ssh.write_host_key(workspace, public_key)
     ssh.write_route(workspace)
@@ -64,6 +74,12 @@ def container_spec(
     data_path: str,
     forwarded_environment: dict[str, str],
 ) -> ContainerSpec:
+    if spec.container.network_mode in {"host", "none"}:
+        raise ValueError("Workspace management requires a network with a container IP")
+    for port in spec.container.ports:
+        if port.protocol == "tcp" and port.target in WORKSPACE_MANAGEMENT_PORTS:
+            raise ValueError(f"workspace management port {port.target}/tcp cannot be published")
+
     secret_path = f"/run/secrets/{WORKSPACE_KEY_SECRET}"
     if spec.encrypted and not any(
         secret.source == WORKSPACE_KEY_SECRET and secret.target in {None, secret_path}

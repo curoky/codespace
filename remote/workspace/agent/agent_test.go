@@ -26,8 +26,6 @@ func setupAgent(t *testing.T, sources []repositorySource) *workspaceAgent {
 	home := t.TempDir()
 	checkout := filepath.Join(home, "checkout")
 	executable(t, checkout, "#!/usr/bin/env bash\nexit 0\n")
-	require.NoError(t, os.MkdirAll(filepath.Join(home, ".ssh"), 0700))
-	require.NoError(t, os.WriteFile(filepath.Join(home, ".ssh/git_deploy_key_ed25519.pub"), []byte("ssh-ed25519 PUBLIC\n"), 0600))
 	return newAgent(sources, filepath.Join(home, "open path"), home, checkout)
 }
 
@@ -166,38 +164,22 @@ func TestRemovedPaseoConnectionReturnsNotFound(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, response.Code)
 }
 
-func TestInvalidBootstrapInputDoesNotCreateSocket(t *testing.T) {
+func TestSSHHostKeyIsNotAnAgentRoute(t *testing.T) {
+	worker := setupAgent(t, nil)
+	response := httptest.NewRecorder()
+	worker.handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/ssh-host-key", nil))
+	require.Equal(t, http.StatusNotFound, response.Code)
+}
+
+func TestInvalidBootstrapInput(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CODESPACE_OPEN_PATH", t.TempDir())
 	for _, source := range []string{"null", "{}", "[] {}", `[{"type":"unsupported"}]`, `[{"type":"git","extra":true}]`} {
 		t.Run(source, func(t *testing.T) {
 			t.Setenv("CODESPACE_SOURCES", source)
-			socket := filepath.Join(t.TempDir(), "agent.sock")
-			require.Error(t, serve(t.Context(), socket, "/missing"))
-			require.NoFileExists(t, socket)
+			require.Error(t, serve(t.Context(), "127.0.0.1:0", "/missing"))
 		})
 	}
-}
-
-func TestUnixSocketPermissionsAndShutdown(t *testing.T) {
-	// macOS Unix socket paths must fit within 103 bytes.
-	t.Setenv("TMPDIR", "/tmp")
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("CODESPACE_SOURCES", "[]")
-	t.Setenv("CODESPACE_OPEN_PATH", t.TempDir())
-	socket := filepath.Join(t.TempDir(), "agent.sock")
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan error, 1)
-	go func() { done <- serve(ctx, socket, "/missing") }()
-	defer func() {
-		cancel()
-		require.NoError(t, <-done)
-		require.NoFileExists(t, socket)
-	}()
-	require.Eventually(t, func() bool {
-		info, err := os.Stat(socket)
-		return err == nil && info.Mode().Perm() == 0666
-	}, time.Second, time.Millisecond)
 }
 
 func TestMultipleRepositoriesAndDetailLimit(t *testing.T) {

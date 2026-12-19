@@ -28,33 +28,17 @@ type _Endpoint = tuple[str, str, int]
 type _Workspace = tuple[str, str, tuple[str, ...]]
 
 
-@dataclass(frozen=True, slots=True)
-class _AgentForward:
-    path: Path
-    container_id: str
-
-
 @dataclass(slots=True)
 class _Master:
     session: ssh.SSHSession
     podman_path: Path
     client: PodmanClient
-    agents: dict[str, _AgentForward] = field(default_factory=dict)
 
     def close(self) -> None:
         with ExitStack() as cleanup:
             cleanup.callback(self.podman_path.unlink, missing_ok=True)
-            for agent in self.agents.values():
-                cleanup.callback(agent.path.unlink, missing_ok=True)
             cleanup.callback(self.session.close)
             self.client.close()  # type: ignore[no-untyped-call]
-
-    def remove_agent(self, remote: str) -> None:
-        agent = self.agents[remote]
-        if self.session.is_running():
-            ssh.control_forward(self.session.route, "cancel", f"{agent.path}:{remote}")
-        agent.path.unlink(missing_ok=True)
-        del self.agents[remote]
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,21 +122,6 @@ class PodmanTransport:
             finally:
                 state.lock.release()
         return unavailable
-
-    def forward_socket(self, host: str, remote_socket: str, *, connection_id: str) -> Path:
-        if not remote_socket.startswith("/"):
-            raise ssh.TransportError(f"remote Unix socket must be absolute: {remote_socket!r}")
-        with self._locked_host(host) as state:
-            master = self._master(host, state)
-            if existing := master.agents.get(remote_socket):
-                if existing.container_id == connection_id:
-                    return existing.path
-                master.remove_agent(remote_socket)
-            path = self._socket_path("agent", host, remote_socket)
-            path.unlink(missing_ok=True)
-            ssh.control_forward(master.session.route, "forward", f"{path}:{remote_socket}")
-            master.agents[remote_socket] = _AgentForward(path, connection_id)
-            return path
 
     def forward_published_port(
         self,
@@ -267,10 +236,6 @@ class PodmanTransport:
             for endpoint, forward in list(state.tcp.items()):
                 if remove(forward.container_id):
                     self._remove_tcp(state, endpoint)
-            if master := state.master:
-                for remote, agent in list(master.agents.items()):
-                    if remove(agent.container_id):
-                        master.remove_agent(remote)
 
     def _remove_tcp(self, state: _Host, endpoint: _Endpoint) -> None:
         forward = state.tcp[endpoint]

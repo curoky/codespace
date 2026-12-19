@@ -5,8 +5,11 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Callable
+from functools import partial
+from ipaddress import ip_address
 from pathlib import PurePosixPath
-from typing import Annotated, Literal, cast
+from typing import TYPE_CHECKING, Annotated, Literal, cast
 
 from podman import PodmanClient
 from podman.domain.containers import Container
@@ -16,11 +19,16 @@ from control.host.container import container_image_id, container_status, publish
 from control.host.spec import ContainerSpec, ImagePlatform, NonBlankString, PublishedPort
 from control.resources import LABEL_IMAGE, LABEL_KIND, HostId, Resource, ResourceId
 
+if TYPE_CHECKING:
+    from control.host.transport import PodmanTransport
+
 type GitProvider = Literal["github", "gitlab"]
 type PlatformSelection = Literal["native", "linux/amd64", "linux/arm64"]
 
 WORKSPACE_MOUNT = "/workspace"
-CONTROL_MOUNT = "/run/codespace-control"
+WORKSPACE_AGENT_PORT = 8089
+WORKSPACE_PUBLIC_KEYS_PORT = 8090
+WORKSPACE_MANAGEMENT_PORTS = (WORKSPACE_AGENT_PORT, WORKSPACE_PUBLIC_KEYS_PORT)
 WORKSPACE_KEY_SECRET = "codespace_workspace_key"  # noqa: S105 - secret identifier
 
 LABEL_PROJECT = "codespace.project"
@@ -223,7 +231,11 @@ def read_workspace(container: Container, host: str) -> Workspace:
         container_id=cast("str", container.id),
         image_id=container_image_id(container),
         status=container_status(container),
-        published_ports=published_ports(container),
+        published_ports=[
+            port
+            for port in published_ports(container)
+            if port.protocol != "tcp" or port.target not in WORKSPACE_MANAGEMENT_PORTS
+        ],
     )
     if container.name != actual.container_name:
         raise RuntimeError(
@@ -231,3 +243,28 @@ def read_workspace(container: Container, host: str) -> Workspace:
             f"expected name {actual.container_name!r}"
         )
     return actual
+
+
+def management_endpoint(
+    actual: Workspace, transport: PodmanTransport, running: Container, target: int
+) -> Callable[[], int]:
+    """Resolve a management port through the current Host SSH session on each request."""
+    networks = (running.attrs.get("NetworkSettings") or {}).get("Networks") or {}
+    for name in sorted(networks, key=lambda name: (name != "podman", name)):
+        network = networks[name]
+        for field in ("IPAddress", "GlobalIPv6Address"):
+            try:
+                address = ip_address(network.get(field, ""))
+            except ValueError:
+                continue
+            if address.is_loopback or address.is_unspecified:
+                continue
+            return partial(
+                transport.forward_tcp,
+                actual.host,
+                actual.host,
+                port=target,
+                connection_id=actual.container_id,
+                remote_host=str(address),
+            )
+    raise RuntimeError(f"workspace {actual.id!r} has no container IP for management port {target}")

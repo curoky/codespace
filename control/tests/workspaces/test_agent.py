@@ -1,4 +1,4 @@
-"""Tests for the fixed HTTP-over-UDS Workspace agent client."""
+"""Tests for the fixed HTTP Workspace agent client."""
 
 # ruff: noqa: S603, S607
 
@@ -6,8 +6,8 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import subprocess
-import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -28,14 +28,14 @@ def responses() -> list[httpx.Response]:
 
 @pytest.fixture
 def client(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, responses: list[httpx.Response]
+    monkeypatch: pytest.MonkeyPatch, responses: list[httpx.Response]
 ) -> agent.WorkspaceAgentClient:
     monkeypatch.setattr(
         httpx,
         "HTTPTransport",
         lambda **_kwargs: httpx.MockTransport(lambda _request: responses[-1]),
     )
-    return agent.WorkspaceAgentClient(lambda: tmp_path / "agent.sock")
+    return agent.WorkspaceAgentClient(lambda: 8089)
 
 
 def test_invalid_response_is_rejected(
@@ -46,7 +46,7 @@ def test_invalid_response_is_rejected(
     sleeps: list[float] = []
     monkeypatch.setattr(agent.time, "sleep", sleeps.append)
     responses.append(
-        httpx.Response(200, json={"state": "awaiting-provider", "public_key": None, "error": None})
+        httpx.Response(200, json={"state": "awaiting-provider", "error": "unexpected error"})
     )
 
     with pytest.raises(agent.AgentError, match="invalid status") as caught:
@@ -87,16 +87,16 @@ def test_malformed_http_error_is_rejected(
         client.git_state()
 
 
-def test_wait_retries_socket_availability_and_bootstrap_progress(
+def test_wait_retries_connection_failures_and_bootstrap_progress(
     client: agent.WorkspaceAgentClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     attempts: list[str] = []
     sleeps: list[float] = []
     responses = iter(
         [
-            agent.AgentUnavailable("socket not ready"),
-            agent.BootstrapStatus(state="starting", public_key=None, error=None),
-            agent.ProviderStatus(state="awaiting-provider", public_key="PUBLIC", error=None),
+            agent.AgentUnavailable("endpoint not ready"),
+            agent.BootstrapStatus(state="starting", error=None),
+            agent.BootstrapStatus(state="awaiting-provider", error=None),
         ]
     )
 
@@ -110,40 +110,34 @@ def test_wait_retries_socket_availability_and_bootstrap_progress(
     monkeypatch.setattr(client, "status", status)
     monkeypatch.setattr(agent.time, "sleep", sleeps.append)
 
-    ready = client.wait_for("awaiting-provider", timeout=1)
-
-    assert ready.public_key == "PUBLIC"
+    client.wait_for("awaiting-provider", timeout=1)
     assert len(attempts) == 3
     assert len(sleeps) == 2
 
 
-def test_wait_resolves_socket_again_after_ssh_disconnect(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_wait_resolves_port_again_after_ssh_disconnect(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    old_socket = tmp_path / "old.sock"
-    new_socket = tmp_path / "new.sock"
-    routes = iter([old_socket, None, new_socket])
+    routes = iter([8001, None, 8002])
 
-    def resolve() -> Path:
-        path = next(routes)
-        if path is None:
+    def resolve() -> int:
+        port = next(routes)
+        if port is None:
             raise TransportError("SSH master is reconnecting")
-        return path
+        return port
 
-    def respond(request: httpx.Request, *, uds: str) -> httpx.Response:
-        if uds == str(old_socket):
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.port == 8001:
             raise httpx.ConnectError("old listener disconnected", request=request)
-        assert uds == str(new_socket)
-        return httpx.Response(200, json={"state": "ready", "public_key": None, "error": None})
+        assert request.url.port == 8002
+        assert "Authorization" not in request.headers
+        return httpx.Response(200, json={"state": "ready", "error": None})
 
-    monkeypatch.setattr(
-        httpx,
-        "HTTPTransport",
-        lambda *, uds: httpx.MockTransport(lambda request: respond(request, uds=uds)),
-    )
+    monkeypatch.setattr(httpx, "HTTPTransport", lambda **_kwargs: httpx.MockTransport(respond))
     monkeypatch.setattr(agent.time, "sleep", lambda _seconds: None)
 
-    assert agent.WorkspaceAgentClient(resolve).wait_for("ready", timeout=1).state == "ready"
+    client = agent.WorkspaceAgentClient(resolve)
+    client.wait_for("ready", timeout=1)
 
 
 def test_wait_remains_bounded(
@@ -156,7 +150,7 @@ def test_wait_remains_bounded(
     monkeypatch.setattr(
         client,
         "status",
-        lambda: agent.BootstrapStatus(state="starting", public_key=None, error=None),
+        lambda: agent.BootstrapStatus(state="starting", error=None),
     )
 
     with pytest.raises(agent.AgentUnavailable, match="did not reach 'ready'"):
@@ -229,9 +223,12 @@ def test_stream_is_bounded_and_closed_on_failure(
         assert isinstance(caught.value.__cause__, httpx.ReadTimeout)
 
 
-def test_missing_socket_is_unavailable(tmp_path: Path) -> None:
-    with pytest.raises(agent.AgentUnavailable) as caught:
-        agent.WorkspaceAgentClient(lambda: tmp_path / "missing.sock").status()
+def test_unavailable_tcp_listener() -> None:
+    with socket.socket() as unused:
+        unused.bind(("127.0.0.1", 0))
+        client = agent.WorkspaceAgentClient(lambda: unused.getsockname()[1])
+        with pytest.raises(agent.AgentUnavailable) as caught:
+            client.status()
     assert isinstance(caught.value.__cause__, httpx.ConnectError)
 
 
@@ -256,32 +253,38 @@ def running_image_agent(
     helper = (
         Path(__file__).resolve().parents[3] / "remote/workspace/rootfs/opt/codespace/bin/checkout"
     )
-    with tempfile.TemporaryDirectory(prefix="agent-", dir="/tmp") as directory:
-        socket = Path(directory) / "agent.sock"
-        with subprocess.Popen(
-            [str(binary), "--socket", str(socket), "--checkout", str(helper)],
-            env={
-                **os.environ,
-                "HOME": str(home),
-                "CODESPACE_SOURCES": json.dumps(sources),
-                "CODESPACE_OPEN_PATH": str(home / "open path"),
-            },
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        ) as process:
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+    with subprocess.Popen(
+        [
+            str(binary),
+            "--listen",
+            f"127.0.0.1:{port}",
+            "--checkout",
+            str(helper),
+        ],
+        env={
+            **os.environ,
+            "HOME": str(home),
+            "CODESPACE_SOURCES": json.dumps(sources),
+            "CODESPACE_OPEN_PATH": str(home / "open path"),
+        },
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    ) as process:
+        try:
+            yield agent.WorkspaceAgentClient(lambda: port)
+        finally:
+            process.terminate()
             try:
-                yield agent.WorkspaceAgentClient(lambda: socket)
-            finally:
-                process.terminate()
-                try:
-                    stdout, stderr = process.communicate(timeout=5)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.communicate()
-                    raise
-                assert process.returncode == 0, stdout + stderr
-                assert not socket.exists()
+                stdout, stderr = process.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.communicate()
+                raise
+            assert process.returncode == 0, stdout + stderr
 
 
 def test_image_checkout_and_git_state_protocol(
@@ -318,7 +321,7 @@ def test_image_checkout_and_git_state_protocol(
         assert any("untracked.txt" in detail for detail in state.detail)
 
 
-def test_t3_pairing_over_agent_socket(workspace_agent_binary: Path, tmp_path: Path) -> None:
+def test_t3_pairing_over_agent_http(workspace_agent_binary: Path, tmp_path: Path) -> None:
     cli = tmp_path / ".local/opt/t3code/t3"
     cli.parent.mkdir(parents=True)
     cli.write_text("#!/bin/sh\nprintf '%s\\n' '{\"credential\":\"fixture-code\"}'\n")

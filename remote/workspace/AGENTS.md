@@ -22,7 +22,9 @@
   WSL 由本机配置。启用 root 密码时由 csecret 注入，保留发行版的 setuid `su`
   和静态 `sudo` 可用的密码 hash。凭据和轮换流程见 [use-secrets](rootfs/home/x/.codex/skills/use-secrets/SKILL.md)。
 - **SSH 身份**：`sshd` 首次启动生成 Ed25519 host key，私钥留在容器或 WSL 实例的本地文件系统。
-  容器重启复用该密钥，重建生成新密钥。控制面负责登记公钥和发布路由。
+  容器重启复用该密钥，重建生成新密钥。容器的
+  [rclone 公钥服务](rootfs/etc/s6/s6-rc.d/services/rclone-public-keys/run) 按固定白名单提供
+  SSH host 和 Git deploy 公钥，控制面经 Host SSH 转发到容器 IP 读取并完成登记。
 
 ## Main Flows
 

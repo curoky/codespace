@@ -64,7 +64,6 @@ project_defaults:
       - codespace-toolpack:/opt/toolpack:ro
       - ${RESOURCE_DATA}/workspace:/workspace.enc
       - ${RESOURCE_DATA}/podman:/opt/podman/data
-      - ${RESOURCE_DATA}/control:/run/codespace-control
       - ${RESOURCE_DATA}/cache/.t3:/home/x/.t3
       - ${RESOURCE_DATA}/cache/.codex-profile-llmbox/sessions:/home/x/.codex-profile-llmbox/sessions
       - ${RESOURCE_DATA}/cache/.codex-profile-llmbox/archived_sessions:/home/x/.codex-profile-llmbox/archived_sessions
