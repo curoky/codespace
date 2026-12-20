@@ -141,12 +141,14 @@ function renderRow(kind, name, item, hostState) {
 
   const actions = el("div", "row-actions");
   const dataset = { name, host: item.host };
+  const hasLogs = hostStatus === "online" && item.status !== null;
   if (op) {
     if (op.status === "failed") {
       if (op.error) {
         const err = el("p", "error-line", op.error);
         row.append(err);
       }
+      if (hasLogs) actions.append(btn("Logs", "logs", dataset));
       actions.append(btn("Dismiss", "dismiss", dataset));
     }
     row.append(actions);
@@ -168,6 +170,7 @@ function renderRow(kind, name, item, hostState) {
       sshBtn.title = `Copy ${item.ssh_command}`;
       actions.append(sshBtn);
       appendTunnels(actions, item.tunnels, dataset, kind);
+      if (hasLogs) actions.append(btn("Logs", "logs", dataset));
       const rebuildBtn = btn("Rebuild", "rebuild", dataset);
       rebuildBtn.disabled = disabled;
       actions.append(rebuildBtn);
@@ -180,6 +183,7 @@ function renderRow(kind, name, item, hostState) {
     applyBtn.title = item.desired_image;
     actions.append(applyBtn);
     appendTunnels(actions, item.tunnels, dataset, kind);
+    if (hasLogs) actions.append(btn("Logs", "logs", dataset));
     if (item.status !== null) {
       actions.append(btn("Remove", "delete", dataset));
     }
@@ -242,6 +246,11 @@ async function handleAction(event, kind) {
     return;
   }
 
+  if (action === "logs") {
+    await openLogs(`${name} @ ${host}`, `${base}/logs`);
+    return;
+  }
+
   if ((action === "delete" || action === "purge") && !window.confirm(
     `${action === "purge" ? "Purge container AND data" : "Delete container"} for ${name} on ${host}?`,
   )) {
@@ -261,6 +270,63 @@ async function handleAction(event, kind) {
     target.disabled = false;
     notify(error.message);
   }
+}
+
+async function openLogs(title, path) {
+  const dialog = el("dialog", "logs-dialog");
+  const heading = el("h2", "", `Logs · ${title}`);
+  heading.id = "logs-title";
+  dialog.setAttribute("aria-labelledby", heading.id);
+  const status = el("p", "muted");
+  status.setAttribute("role", "status");
+  const output = el("pre", "logs-output");
+  output.tabIndex = 0;
+  const refreshBtn = el("button", "btn", "Refresh");
+  refreshBtn.type = "button";
+  const closeBtn = el("button", "btn", "Close");
+  closeBtn.type = "button";
+  closeBtn.autofocus = true;
+  closeBtn.addEventListener("click", () => dialog.close());
+  const actions = el("div", "dialog-actions");
+  actions.append(refreshBtn, closeBtn);
+  dialog.append(heading, status, output, actions);
+
+  const controller = new AbortController();
+  dialog.addEventListener("close", () => {
+    controller.abort();
+    dialog.remove();
+  }, { once: true });
+
+  async function loadLogs() {
+    refreshBtn.disabled = true;
+    output.hidden = true;
+    status.hidden = false;
+    status.className = "muted";
+    status.textContent = "Loading logs…";
+    try {
+      const { logs } = await api(path, { signal: controller.signal, cache: "no-store" });
+      if (!dialog.open) return;
+      if (logs.trim()) {
+        output.textContent = logs;
+        output.hidden = false;
+        output.scrollTop = output.scrollHeight;
+        status.hidden = true;
+      } else {
+        status.textContent = "No logs available.";
+      }
+    } catch (error) {
+      if (!dialog.open) return;
+      status.className = "error-text";
+      status.textContent = error.message;
+    } finally {
+      refreshBtn.disabled = false;
+    }
+  }
+
+  refreshBtn.addEventListener("click", loadLogs);
+  document.body.append(dialog);
+  dialog.showModal();
+  await loadLogs();
 }
 
 async function openT3Pairing(button, pairPath) {
