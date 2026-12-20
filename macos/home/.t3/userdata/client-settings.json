@@ -31,7 +31,7 @@
   "confirmThreadUnpin": false,
   "diffFilesCollapsed": true,
   "diffIgnoreWhitespace": true,
-  "diffLayout": "stacked",
+  "diffLayout": "split",
   "environmentIdentificationMode": "artwork",
   "glassOpacity": 80,
   "fontSizeInterface": 16,
@@ -45,7 +45,9 @@
   "fontSmoothing": true,
   "onboardingCompletedAt": "2026-12-01T02:54:03.628Z",
   "githubStarPromptDismissed": true,
+  "labsWarningAccepted": false,
   "persistComposerContextStrip": false,
+  "sharedPanelWidth": false,
   "favorites": [],
   "providerModelPreferences": {},
   "pullRequestMergeMethodOverrides": {},
@@ -60,13 +62,16 @@
   "boringSidebarMultilineRows": true,
   "threadPopoutWindowsEnabled": false,
   "toolCallVisibility": "showAll",
+  "openThreadsAtLastUserMessage": false,
   "screenReaderAnnouncements": "status",
   "screenReaderWindowTitle": false,
   "threadDetailsUsageEnabled": false,
   "threadDetailsItems": {},
   "threadDetailsOrder": [],
   "sidebarRowLayout": {},
+  "sidebarRowLayoutSetAt": "",
   "sidebarWorkingShelfEnabled": false,
+  "sidebarThreadGroupTint": false,
   "sidebarProjectGroupingMode": "separate",
   "sidebarProjectGroupingOverrides": {
     "68908552-ccec-42c1-8574-51e2d86773eb:/workspace/codespace": "separate"
@@ -128,5 +133,6 @@
   "snapShotFlash": true,
   "snapShotAnimations": true,
   "wordWrap": false,
+  "broadcastMode": false,
   "mathRenderingEnabled": true
 }
