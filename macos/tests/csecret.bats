@@ -357,7 +357,7 @@ mode_of() {
   [ ! -e "$entries" ]
 }
 
-@test "Workspace gh-login validates the token and preserves startup on auth failure" {
+@test "Workspace gh-login validates the token and reports auth failure" {
   require_workspace_job_tools
   local gh="$BATS_TEST_TMPDIR/gh" log="$BATS_TEST_TMPDIR/s6.gh-login.log" token
   export GH_TEST_CALL="$BATS_TEST_TMPDIR/gh-called"
@@ -380,12 +380,10 @@ EOF
   rm "$plaintext"
   run_workspace_job auth/gh-login
   [ -e "$GH_TEST_CALL" ]
-  grep -Fq 'authenticated with GitHub' "$log"
 
   rm "$GH_TEST_CALL"
-  GH_TEST_STATUS=1 run_workspace_job auth/gh-login
+  GH_TEST_STATUS=42 run -42 run_workspace_job auth/gh-login
   [ -e "$GH_TEST_CALL" ]
-  grep -Fq 'automatic authentication failed' "$log"
 
   rm "$GH_TEST_CALL"
   for token in 'null' '""' '"fixture-token\n"' '"fixture-token\u0000"'; do
@@ -393,10 +391,9 @@ EOF
     "$csecret" encrypt-file "$plaintext"
     rm "$plaintext"
     : >"$log"
-    run_workspace_job auth/gh-login
+    run -1 run_workspace_job auth/gh-login
     [ ! -e "$GH_TEST_CALL" ]
     grep -Fq 'unable to load a non-blank, single-line GitHub token' "$log"
-    grep -Fq 'automatic authentication failed' "$log"
     run ! grep -Fq 'fixture-token' "$log"
   done
 }

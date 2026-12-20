@@ -4,7 +4,4 @@ redirfd -a 1 /var/log/s6.gh-login.log
 fdmove -c 2 1
 s6-setuidgid x
 s6-env HOME=/home/x
-# GitHub CLI auth is optional for the Workspace startup bundle.
-ifelse { bash /etc/s6/s6-rc.d/auth/gh-login/run.sh }
-{ echo "gh-login: authenticated with GitHub" }
-echo "gh-login: automatic authentication failed; startup continues"
+bash /etc/s6/s6-rc.d/auth/gh-login/run.sh
