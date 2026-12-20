@@ -33,7 +33,11 @@ s6-rc-init -c /etc/s6/db /run/service
 # 2. Start the wanted set of services by bringing up the bundle named after the
 #    runlevel ($rl, the maker's `default` bundle unless an image overrides it).
 echo "rc.init: bringing up runlevel $rl"
-bash /etc/s6/start-bundle.sh "$rl"
+s6-rc -v2 -up change "$rl" || {
+  status=$?
+  ((status == 1)) || exit "$status"
+  printf 's6 startup: one or more services failed in %s; continuing\n' "$rl" >&2
+}
 
 # 3. Container behaviour: run CMD if one was given, otherwise let the services
 #    keep running under the supervision tree.

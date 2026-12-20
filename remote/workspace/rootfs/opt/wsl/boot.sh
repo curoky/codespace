@@ -17,7 +17,11 @@ mkfifo /run/s6/.wsl-notify
   read -r _ <"/run/s6/.wsl-notify" || true
   rm -f /run/s6/.wsl-notify
   s6-rc-init -c /etc/s6/db /run/service
-  bash /etc/s6/start-bundle.sh wsl
+  s6-rc -v2 -up change wsl || {
+    status=$?
+    ((status == 1)) || exit "$status"
+    printf 's6 startup: one or more services failed in wsl; continuing\n' >&2
+  }
 } &
 
 exec 4>/run/s6/.wsl-notify
