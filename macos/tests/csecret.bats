@@ -77,6 +77,7 @@ run_workspace_job() {
     -e "s|/var/log/|$BATS_TEST_TMPDIR/|g" \
     -e "s|/etc/s6/s6-rc.d/|$jobs/|g" \
     -e "s|/opt/csecret/csecret.sh|$workspace_csecret|g" \
+    -e "s|/home/x/.codex/llmbox.config.toml.template|$HOME/.codex/llmbox.config.toml.template|g" \
     -e "s|/home/x/.local/opt/uv/tools/google-colab-cli/bin/python|${colab_python:-/home/x/.local/opt/uv/tools/google-colab-cli/bin/python}|g" \
     -e "s|/etc/hosts|$hosts|g" \
     -e "s|^cd /home/x$|cd $HOME|" \
@@ -284,11 +285,52 @@ mode_of() {
   cmp "$staged" "$target"
 }
 
+@test "macOS LLMBox maintenance runs the authenticated shared script with the checkout template" {
+  local rootfs="$repo/remote/workspace/rootfs"
+  local script="$rootfs/etc/s6/s6-rc.d/auth/codex-llmbox-init/llmbox-init.sh"
+  local template="$rootfs/home/x/.codex/llmbox.config.toml.template"
+  local maintenance="$repo/macos/maintenance/codex-llmbox.sh"
+  mkdir -p "$(dirname "$script")" "$(dirname "$template")" "$(dirname "$maintenance")"
+  cp "$BATS_TEST_DIRNAME/../maintenance/codex-llmbox.sh" "$maintenance"
+  printf '%s\n' fixture-template >"$template"
+  cat >"$script" <<'SCRIPT'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ $# == 1 && $(<"$1") == fixture-template ]]
+mkdir -p "$HOME/.codex"
+printf '%s\n' fixture-profile >"$HOME/.codex/llmbox.config.toml"
+printf '%s\n' fixture-auth >"$HOME/.codex/llmbox.auth.json"
+SCRIPT
+  "$csecret" encrypt-file "$script"
+  rm "$script"
+
+  # shellcheck disable=SC2329 # Invoked by the maintenance script.
+  go() {
+    [[ "$1" == build && "$4" == -o ]] || return 1
+    printf '%s\n' '#!/bin/sh' 'exit 0' >"$5"
+    chmod 700 "$5"
+  }
+  export -f go
+
+  run "$maintenance"
+  [ "$status" -eq 0 ]
+  [ -x "$HOME/.local/bin/codex-llmbox" ]
+  [ "$(<"$HOME/.codex/llmbox.config.toml")" = fixture-profile ]
+  [ "$(<"$HOME/.codex/llmbox.auth.json")" = fixture-auth ]
+
+  truncate_ciphertext "$script.gpg"
+  printf '%s\n' current-auth >"$HOME/.codex/llmbox.auth.json"
+  run "$maintenance"
+  [ "$status" -ne 0 ]
+  [ "$(<"$HOME/.codex/llmbox.auth.json")" = current-auth ]
+}
+
 @test "Workspace extra-init and LLMBox jobs decrypt and run their own scripts" {
   require_workspace_job_tools
   write_startup
   # shellcheck disable=SC2016 # HOME belongs to the fixture script's runtime.
-  printf '%s\n' '#!/usr/bin/env bash' '[[ $# == 0 ]] || exit 1' \
+  printf '%s\n' '#!/usr/bin/env bash' \
+    '[[ $# == 1 && $1 == "$HOME/.codex/llmbox.config.toml.template" ]] || exit 1' \
     'printf "%s\n" llmbox-ok >"$HOME/llmbox-ran"' >"$llmbox"
   "$csecret" encrypt-file "$startup"
   "$csecret" encrypt-file "$llmbox"
