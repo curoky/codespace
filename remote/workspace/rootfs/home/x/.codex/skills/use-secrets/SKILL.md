@@ -19,10 +19,9 @@ description: 使用 csecret 读取个人凭据；用户明确要求维护时更�
   （macOS 直接指定仓库脚本的路径）。
   Workspace 启动密文按消费者放在 `remote/workspace/rootfs/etc/s6/s6-rc.d/` 下：
   `init/hosts-init/hosts.txt.gpg`、`init/extra-init/extra-init.sh.gpg`、
-  `auth/codex-llmbox-init/llmbox-init.sh.gpg`。各 job 在容器和 WSL 启动时解密到密文旁，
-  s6 停止时不删除。
+  `auth/codex-llmbox-init/llmbox-init.sh.gpg`。各 job 运行时解密到密文旁，s6 停止时不删除。
   `hosts-init` 将原 `/etc/hosts` 备份为 `/etc/hosts.bk`，再追加 `hosts.txt` 的内容，不去重。
-  `hosts.txt` 可以只包含要追加的映射。`extra-init` 不等待 hosts 更新，以 `x` 执行自己的脚本。
+  `hosts.txt` 可以只包含要追加的映射。`extra-init` 按需启动，以 `x` 执行自己的脚本。
   启动脚本加密前用 `bash -n` 校验，不依赖交互式 profile，须可重复运行，且不得向 s6 日志输出凭据。
 - Linux 密文更新后须重建 image 或同步副本。控制面读取本地 `tools/csecret/secrets.json`：
   更新 provider token 后须重启；向 Host 分发 Workspace key 使用 `task secrets:sync`，
@@ -33,9 +32,8 @@ description: 使用 csecret 读取个人凭据；用户明确要求维护时更�
   `home/x/.ssh/workspace_login_key_ed25519.gpg`，将登录公钥写入 `etc/ssh/authorized_keys/x`。
   清理临时明文，协调 Workspace 重建与 macOS 登录私钥更新。Workspace host key 随容器重建轮换，
   由控制面登记新公钥。
-- LLMBox 重新 login 后，将 `~/.codex/llmbox.auth.json` 的 `access_token` 和
-  `expires_at`（UTC RFC3339）一起回存。Workspace 由 `llmbox-init.sh` 发布 profile/auth；
-  更新其中的值后重新加密 `llmbox-init.sh.gpg` 并同步，
-  否则重启会恢复旧凭据。macOS 维护流程仍从 JSON 密文读取 `llmbox_access_token` 和
-  `llmbox_expires_at`，两边都使用新凭据时须分别更新。
+- Workspace 启动和 macOS 维护共用 `llmbox-init.sh.gpg` 发布 profile/auth。
+  LLMBox 重新 login 后，将 `~/.codex/llmbox.auth.json` 的 `access_token` 和
+  `expires_at`（UTC RFC3339）一起回存脚本，再重新加密并同步到 Workspace。
+  装配会用密文里的凭据覆盖本机 auth。OAuth 登录参数由 JSON 密文提供。
   不存完整 auth JSON，不把凭据放进命令参数。

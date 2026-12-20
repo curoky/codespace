@@ -9,4 +9,4 @@ if { chgrp x $script }
 if { chmod 0640 $script }
 s6-setuidgid x
 s6-env HOME=/home/x
-bash $script
+bash $script /home/x/.codex/llmbox.config.toml.template

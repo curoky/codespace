@@ -77,8 +77,10 @@ crypt_file() {
   local status="$gpg_home/gpg.status"
   local -a options=(--decrypt)
   if [[ "$operation" == encrypt ]]; then
+    # Workspace's static GPG supports only uncompressed OpenPGP payloads.
     # A fixed S2K count avoids starting gpg-agent for passphrase calibration.
-    options=(--symmetric --force-ocb --cipher-algo AES256 --s2k-digest-algo SHA512 --s2k-count 65011712)
+    options=(--symmetric --force-ocb --cipher-algo AES256 --compress-algo none
+      --s2k-digest-algo SHA512 --s2k-count 65011712)
   fi
   gpg --no-options --homedir "$gpg_home" --quiet --batch --no-autostart \
     --pinentry-mode loopback --no-symkey-cache --passphrase-fd 0 --status-fd 3 \
