@@ -357,6 +357,50 @@ mode_of() {
   [ ! -e "$entries" ]
 }
 
+@test "Workspace gh-login validates the token and preserves startup on auth failure" {
+  require_workspace_job_tools
+  local gh="$BATS_TEST_TMPDIR/gh" log="$BATS_TEST_TMPDIR/s6.gh-login.log" token
+  export GH_TEST_CALL="$BATS_TEST_TMPDIR/gh-called"
+  mkdir -p "$jobs/auth/gh-login"
+  sed -e "s|/opt/csecret/csecret.sh|$workspace_csecret|" \
+    -e "s|/usr/local/store/gh/bin/gh|$gh|" \
+    "$s6_dir/auth/gh-login/run.sh" >"$jobs/auth/gh-login/run.sh"
+  cat >"$gh" <<'EOF'
+#!/usr/bin/env bash
+set -eu
+[[ "$*" == 'auth login --hostname github.com --git-protocol ssh --skip-ssh-key --insecure-storage --with-token' ]]
+[[ "$GH_PROMPT_DISABLED" == 1 && "$(cat)" == fixture-token ]]
+touch "$GH_TEST_CALL"
+exit "${GH_TEST_STATUS:-0}"
+EOF
+  chmod +x "$gh"
+
+  printf '%s\n' '{"codespace_workspace_key":"fixture-passphrase","github_token_public_read":"fixture-token"}' >"$plaintext"
+  "$csecret" encrypt-file "$plaintext"
+  rm "$plaintext"
+  run_workspace_job auth/gh-login
+  [ -e "$GH_TEST_CALL" ]
+  grep -Fq 'authenticated with GitHub' "$log"
+
+  rm "$GH_TEST_CALL"
+  GH_TEST_STATUS=1 run_workspace_job auth/gh-login
+  [ -e "$GH_TEST_CALL" ]
+  grep -Fq 'automatic authentication failed' "$log"
+
+  rm "$GH_TEST_CALL"
+  for token in 'null' '""' '"fixture-token\n"' '"fixture-token\u0000"'; do
+    printf '{"codespace_workspace_key":"fixture-passphrase","github_token_public_read":%s}\n' "$token" >"$plaintext"
+    "$csecret" encrypt-file "$plaintext"
+    rm "$plaintext"
+    : >"$log"
+    run_workspace_job auth/gh-login
+    [ ! -e "$GH_TEST_CALL" ]
+    grep -Fq 'unable to load a non-blank, single-line GitHub token' "$log"
+    grep -Fq 'automatic authentication failed' "$log"
+    run ! grep -Fq 'fixture-token' "$log"
+  done
+}
+
 @test "Workspace colab-login seeds, preserves, rotates, and rejects invalid refresh tokens" {
   require_workspace_job_tools
   local stub="$BATS_TEST_TMPDIR/colab-stub"
