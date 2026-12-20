@@ -122,8 +122,14 @@ mode_of() {
   cmp "$config_source" "$draft"
 }
 
-@test "csecret round-trips OCB ciphertext and get preserves the value byte for byte" {
+@test "csecret round-trips uncompressed OCB ciphertext and preserves the value byte for byte" {
   "$csecret" encrypt-file "$plaintext"
+  run --separate-stderr fixture_gpg --pinentry-mode loopback --passphrase-file "$workspace_key" \
+    --list-packets "$ciphertext"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *':literal data packet:'* ]]
+  [[ "$output" != *':compressed packet:'* ]]
+
   "$csecret" get fixture >"$BATS_TEST_TMPDIR/value"
   cmp "$BATS_TEST_TMPDIR/value" <(printf 'fixture-value\n')
   run --separate-stderr "$csecret" get empty
