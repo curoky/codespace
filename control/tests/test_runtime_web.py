@@ -11,12 +11,13 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
+from podman.errors import NotFound
 from pydantic import SecretStr
 from rich.console import Console
 from typer.testing import CliRunner
 
 from control import cli, credentials, deploy_keys, lifecycle, maintenance, podman, ssh_route
-from control.config import Config, ResourceConflict, Target
+from control.config import Config, ResourceConflict, ResourceKind, Target
 from control.runtime import HostInventory, OperationStore, Runtime
 from control.web.app import create_app
 
@@ -208,6 +209,48 @@ def test_web_dashboard_tunnels_and_t3_same_origin(
         assert good.headers["cache-control"] == "no-store"
         assert good.json() == {"address": "127.0.0.1", "port": 50010, "credential": "code-123"}
     assert transport.closed
+
+
+@pytest.mark.parametrize(
+    ("kind", "name", "route"),
+    [("workspace", "demo", "workspaces"), ("service", "vllm", "services")],
+)
+def test_web_container_logs(
+    kind: ResourceKind, name: str, route: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = _config()
+    target = config.require_target(kind, name, "cpu1")
+    contents = b"2026-12-20T03:00:00Z Container stopped\n"
+    container = SimpleNamespace(
+        labels=target.labels, status="exited", logs=lambda **_opts: iter([contents])
+    )
+    looked_up: list[str] = []
+    container_exists = True
+
+    def get_container(container_name: str) -> object:
+        looked_up.append(container_name)
+        if not container_exists:
+            raise NotFound("container was removed")
+        return container
+
+    transport = _FakeTransport(["cpu1"])
+    monkeypatch.setattr(
+        transport,
+        "client",
+        lambda _host: SimpleNamespace(containers=SimpleNamespace(get=get_container)),
+    )
+    runtime = Runtime(config, transport=transport, tokens={"github": "gh-tok"})  # type: ignore[arg-type]
+    client = TestClient(create_app(runtime=runtime))
+    url = f"/api/{route}/{name}/cpu1/logs"
+
+    response = client.get(url)
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json() == {"logs": contents.decode()}
+    container_exists = False
+    assert client.get(url).status_code == 404
+    assert client.get(f"/api/{route}/{name}/unconfigured/logs").status_code == 404
+    assert looked_up == [target.container_name, target.container_name]
 
 
 def test_inventory_reconnect_uses_exponential_backoff_and_resets_on_explicit_request(

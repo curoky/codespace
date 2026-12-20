@@ -233,6 +233,10 @@ def _create_router(runtime: Runtime, refresh: Callable[[str | None], None]) -> A
         with operations.run(target, reraise=True) as stage:
             return action(stage)
 
+    def read_logs(target: Target, response: Response) -> dict[str, str]:
+        response.headers["Cache-Control"] = "no-store"
+        return {"logs": lifecycle.read_logs(config, runtime.transport, target)}
+
     @api.get("/dashboard")
     async def dashboard(response: Response) -> dict[str, object]:
         response.headers["Cache-Control"] = "no-store"
@@ -289,6 +293,10 @@ def _create_router(runtime: Runtime, refresh: Callable[[str | None], None]) -> A
         await after_change(host, execute)
         return {"deleted": True, "data_removed": purge}
 
+    @api.get("/workspaces/{project}/{host}/logs")
+    def workspace_logs(project: IdPath, host: HostPath, response: Response) -> dict[str, str]:
+        return read_logs(Target("workspace", project, host), response)
+
     @api.post("/workspaces/{project}/{host}/pair-t3")
     def pair_t3(request: Request, project: IdPath, host: HostPath) -> JSONResponse:
         if request.url.hostname not in {"127.0.0.1", "localhost", "::1"} or request.headers.get(
@@ -343,6 +351,10 @@ def _create_router(runtime: Runtime, refresh: Callable[[str | None], None]) -> A
 
         removed = await after_change(host, execute)
         return {"removed": removed, "data_removed": purge}
+
+    @api.get("/services/{service}/{host}/logs")
+    def service_logs(service: IdPath, host: HostPath, response: Response) -> dict[str, str]:
+        return read_logs(Target("service", service, host), response)
 
     @api.delete("/services/{service}/{host}/operation")
     def dismiss_service_operation(service: IdPath, host: HostPath) -> dict[str, bool]:
