@@ -29,7 +29,7 @@
   "defaultAutoPull": true,
   "defaultModelSelection": {
     "instanceId": "codex",
-    "model": "gpt-6.2-sol",
+    "model": "gemini-4-neon",
     "options": [
       {
         "id": "reasoningEffort",
@@ -44,7 +44,7 @@
   "defaultThreadEnvMode": "local",
   "textGenerationModelSelection": {
     "instanceId": "codex",
-    "model": "gpt-6.2-sol",
+    "model": "gemini-4-neon",
     "options": [
       {
         "id": "reasoningEffort",

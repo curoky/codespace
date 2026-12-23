@@ -30,7 +30,7 @@
     "defaultModelSelection": {
       "value": {
         "instanceId": "codex",
-        "model": "gpt-6.2-sol",
+        "model": "gemini-4-neon",
         "options": [{ "id": "reasoningEffort", "value": "high" }]
       },
       "locked": false
@@ -38,7 +38,7 @@
     "textGenerationModelSelection": {
       "value": {
         "instanceId": "codex",
-        "model": "gpt-6.2-sol"
+        "model": "gemini-4-neon"
       },
       "locked": false
     },
