@@ -21,7 +21,7 @@ on:
 jobs:
   run-repository-checks:
     name: Run repository checks (Linux)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     env:
       UV_MANAGED_PYTHON: 'true'
     permissions:

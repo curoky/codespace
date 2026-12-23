@@ -23,7 +23,7 @@ concurrency:
 jobs:
   prune-completed-runs:
     name: Prune expired completed workflow runs
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     permissions:
       actions: write
     env:
