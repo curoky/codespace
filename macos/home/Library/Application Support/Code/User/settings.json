@@ -434,5 +434,7 @@
   "chat.agentHost.multipleChatProviders.enabled": true,
   "window.openFoldersInNewWindow": "on",
   "editor.experimentalGpuAcceleration": "on",
-  "editor.textMateWebAssembly": true
+  "editor.textMateWebAssembly": true,
+  "AI.ide.computerUse.appApprovalMode": "full_access",
+  "AI.ide.computerUse.lockedUse.enable": true
 }
