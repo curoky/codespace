@@ -10,6 +10,7 @@ description: 使用 csecret 读取个人凭据；用户明确要求维护时更�
   Workspace（含 WSL）只读 `/run/secrets/codespace_workspace_key`；macOS 只读脚本真实路径旁
   `tools/csecret/secrets.json` 中的 `codespace_workspace_key`。
   不链接到 Home、不入 Git 或镜像，不在日志或命令参数中传递真实凭据。
+  通过 `gh` 访问私有仓库或执行 Actions 写操作时，按 `use-github` skill 选择对应的 `github_token_*`。
 - 仅用户明确要求维护时，在仓库的 `tools/csecret/` 执行 `task decrypt`，编辑
   `secrets.json`，再执行 `task encrypt`。两个任务处理完整 JSON，包括 `codespace_workspace_key`。
   macOS 首次恢复时先从可信备份准备一个权限为 `0600`、仅含该 key 的本地 `secrets.json`；
