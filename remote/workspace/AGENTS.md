@@ -60,6 +60,8 @@ LLVM 不带完整 SDK 或 sysroot；LLDB 自带 CPython，升级 LLVM 时核对 
   启动并验证无 Toolpack 的容器。改服务行为时检查实际启停、认证、readiness 和状态；
   AI 入口加查模型权限，T3 加查 policy/PTY。改[共享 s6](../runtime/s6/) 时，
   也构建受影响的 [Service 镜像](../../.github/workflows/publish-service-container-images.yaml)，验证 graph 和启停。
+- **浏览器调试**：改 Chromium、Xvfb、`CHROME_PATH` 或字体配置时，在离线容器中验证
+  浏览器启动、DevTools 和字体解析，见 [Chromium and Xvfb](../../.agents/skills/test-workspace/references/validation.md#chromium-and-xvfb)。
 - **Toolpack**：按 [Toolpack 验证](../../.agents/skills/test-workspace/references/integration.md#toolpack)
   本地构建并实际只读挂载，检查权限与 runtime 绑定。
 - **WSL**：在 [Windows](../../windows/AGENTS.md) 验证导入、启动与 SSH。

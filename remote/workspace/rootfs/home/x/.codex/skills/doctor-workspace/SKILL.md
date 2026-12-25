@@ -129,6 +129,11 @@ agent 并行深入：按 System/Image 或具体异常分工，各自只补查负
   不直接跑可能初始化 storage 的 local `podman info`，不拉取、创建或 prune。
 - Toolpack 的可选链接允许悬空；只有当前启用能力明确需要该 payload 时才报告故障。
   LLVM 未做真实编译/链接就标明验证边界，不为证明可用而自行运行 build 或安装 sysroot。
+- 排查 Chromium 时，在子 Shell 加载 `/etc/profile.d/app.sh`，核对
+  `command -v chromium Xvfb xvfb-run`、`CHROME_PATH` 的可执行性和
+  `timeout 10 "$CHROME_PATH" --version`。检查 `/etc/fonts/conf.d/99-reject-type1.conf` 与
+  `/usr/local/share/fonts/truetype/DejaVuSerif.ttf` 是否可读。实际浏览器启动和字体渲染由
+  Xvfb 下的项目测试或镜像验收确认。
 - 疑似代理或 TLS 问题只核对相关配置和脱敏后的 proxy host/port；不关闭证书校验、
   绕过代理/访问控制或自动修改系统时间。kernel log 无权限就记录限制，不提权获取。
 - 快速版本与健康查询不验证真实 LLM 授权、所有 CLI 功能、LLVM 编译链接或 GPU 工作负载，

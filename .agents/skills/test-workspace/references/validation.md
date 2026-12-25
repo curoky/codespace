@@ -115,6 +115,19 @@ Rust 这里验证实际 compiler，不以 doctor 的 toolchain metadata 代替�
 '
 ```
 
+## Chromium and Xvfb
+
+在离线 smoke 容器中以 `x` 加载 `/etc/profile.d/app.sh`。检查 `CHROME_PATH` 可执行，
+确认 Nix profile 提供 `chromium`、`Xvfb` 和 `xvfb-run`，并检查 `bm` 安装的
+DejaVu 字体能从 `/usr/local/share/fonts` 读取。
+
+用 `mktemp -d` 创建独立浏览器 profile。调用方保持 `FONTCONFIG_FILE` 未设置，执行
+`xvfb-run -a "$CHROME_PATH" --user-data-dir="$profile" --remote-debugging-port=0 about:blank`。
+限时等待 profile 内的 `DevToolsActivePort`，读取首行端口并查询回环地址上的 `/json/version`。
+验证字体改动时，确认 Fontconfig 加载了 `/etc/fonts/conf.d/99-reject-type1.conf`，
+并在本地测试页的 DevTools Rendered Fonts 面板核对实际渲染的 DejaVu 字体。
+结束后停止浏览器并清理 profile。
+
 ## Per-job Evidence
 
 **不是每个 job 都要单独读日志，但每个预期 job 都要有判定。** 启动日志和状态用于全覆盖；

@@ -63,7 +63,8 @@ target="$name"
    longrun 是否持续运行且达到自己的 readiness；不能只看容器是 running 或服务被列为 active。
 2. **验证实际能力**：复用测试容器内 [doctor-workspace](references/validation.md#doctor-baseline)
    已覆盖的只读环境检查；没有可用依赖时直接做最小探针。以 `x` 验证工作区写入和 HTTP 读回，
-   再按服务清单补齐 doctor 未覆盖的验收和受影响服务的行为测试。
+   再按服务清单补齐 doctor 未覆盖的验收和受影响服务的行为测试。浏览器和字体改动按
+   [Chromium and Xvfb](references/validation.md#chromium-and-xvfb) 验证。
 3. **看必要的日志**：先看容器启动总日志。对异常、重启、受影响的 job，或不能仅凭状态/探针
    确认结果的 job，单独查日志或产物；状态稳定且功能已通过的 job 不逐份翻日志。
    离线模式的缺凭据、缺网络和依赖阻塞要有证据，不能当作通过。
