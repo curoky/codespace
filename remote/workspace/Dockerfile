@@ -89,14 +89,15 @@ FROM docker.io/debian:13 AS stage_java
 RUN apt-get update -y \
   && apt-get install -y --no-install-recommends ca-certificates \
   && rm -rf /var/lib/apt/lists/*
-ADD --checksum=sha256:27eda854481d20806d918b30cdd417c6bed4fd15882e24f3595dc8ae7fb5d095 \
-  https://github.com/adoptium/temurin8-binaries/releases/download/jdk8u514-b01/OpenJDK8U-jdk_x64_linux_hotspot_8u514b01.tar.gz \
-  /tmp/openjdk8.tar.gz
+# ADD --checksum=sha256:27eda854481d20806d918b30cdd417c6bed4fd15882e24f3595dc8ae7fb5d095 \
+#   https://github.com/adoptium/temurin8-binaries/releases/download/jdk8u514-b01/OpenJDK8U-jdk_x64_linux_hotspot_8u514b01.tar.gz \
+#   /tmp/openjdk8.tar.gz
 ADD --checksum=sha256:005e57ee860978acfeeff1be2b30f770664fe2b941e9b803c61c76992086d107 \
   https://github.com/adoptium/temurin27-binaries/releases/download/jdk-27.0.1.1%2B4/OpenJDK27U-jdk_x64_linux_hotspot_27.0.1.1_4.tar.gz \
   /tmp/openjdk27.tar.gz
-RUN mkdir -p /home/x/.local/opt/java/openjdk8 /home/x/.local/opt/java/openjdk27 \
-  && tar -xzf /tmp/openjdk8.tar.gz --strip-components=1 -C /home/x/.local/opt/java/openjdk8 \
+# RUN mkdir -p /home/x/.local/opt/java/openjdk8 \
+#   && tar -xzf /tmp/openjdk8.tar.gz --strip-components=1 -C /home/x/.local/opt/java/openjdk8
+RUN mkdir -p /home/x/.local/opt/java/openjdk27 \
   && tar -xzf /tmp/openjdk27.tar.gz --strip-components=1 -C /home/x/.local/opt/java/openjdk27
 
 ADD --checksum=sha256:52005a6a0783dee2fd324aea1cc7cc29e6239a700f2eea94f9dd685d072e3491 \
@@ -148,14 +149,15 @@ FROM stage_python AS stage_node
 RUN apt-get update -y \
   && apt-get install -y --no-install-recommends ca-certificates libatomic1 patchelf xz-utils \
   && rm -rf /var/lib/apt/lists/*
-ADD --checksum=sha256:2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369 \
-  https://nodejs.org/dist/v24.23.0/node-v24.23.0-linux-x64.tar.xz \
-  /tmp/node24.tar.xz
+# ADD --checksum=sha256:2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369 \
+#   https://nodejs.org/dist/v24.23.0/node-v24.23.0-linux-x64.tar.xz \
+#   /tmp/node24.tar.xz
 ADD --checksum=sha256:9d71dc178e15eb59247e7acfc863b1ad501d0c8feffbec81ff775d43cfb0e8f1 \
   https://nodejs.org/dist/v26.14.0/node-v26.14.0-linux-x64.tar.xz \
   /tmp/node26.tar.xz
-RUN mkdir -p /home/x/.local/opt/node/nodejs24 /home/x/.local/opt/node/nodejs26/lib /home/x/.local/opt/node/tools/bin \
-  && tar -xJf /tmp/node24.tar.xz --strip-components=1 -C /home/x/.local/opt/node/nodejs24 \
+# RUN mkdir -p /home/x/.local/opt/node/nodejs24 \
+#   && tar -xJf /tmp/node24.tar.xz --strip-components=1 -C /home/x/.local/opt/node/nodejs24
+RUN mkdir -p /home/x/.local/opt/node/nodejs26/lib /home/x/.local/opt/node/tools/bin \
   && tar -xJf /tmp/node26.tar.xz --strip-components=1 -C /home/x/.local/opt/node/nodejs26 \
   && cp -L /usr/lib/x86_64-linux-gnu/libatomic.so.1 /home/x/.local/opt/node/nodejs26/lib/ \
   && patchelf --set-rpath '$ORIGIN/../lib' /home/x/.local/opt/node/nodejs26/bin/node
@@ -207,12 +209,12 @@ RUN export NIX_CONFIG='filter-syscalls = false' \
   && nix-channel --add https://nixos.org/channels/nixpkgs-unstable nixpkgs \
   && nix-channel --update \
   && nix-env -iA \
-    nixpkgs.codex nixpkgs.claude-code nixpkgs.antigravity-cli \
+    nixpkgs.codex nixpkgs.antigravity-cli \
+#   nixpkgs.claude-code \
     nixpkgs.xvfb nixpkgs.xvfb-run nixpkgs.chromium nixpkgs.bun nixpkgs.gcc16 \
     nixpkgs.osquery \
     -p /nix/var/nix/profiles/default \
-  && nix-collect-garbage -d \
-  && nix-store --optimise
+  && nix-collect-garbage -d
 
 # --------------------------------- Runtime ----------------------------------
 FROM ${BASE_IMAGE} AS workspace
