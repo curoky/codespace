@@ -23,7 +23,7 @@ concurrency:
 jobs:
   prune-untagged-images:
     name: Prune untagged images from selected GHCR packages
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     permissions:
       packages: write
     steps:
