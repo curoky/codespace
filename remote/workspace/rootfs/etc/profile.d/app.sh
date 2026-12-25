@@ -108,6 +108,7 @@ add_path_linux "$HOME/.local/state/nix/profiles/profile/bin"
 
 # chromium
 # Let tools honoring CHROME_PATH launch the Nix Chromium binary directly.
+# xvfb-run provides a default FONTCONFIG_FILE that includes /etc/fonts/conf.d.
 export_linux CHROME_PATH=/nix/var/nix/profiles/default/bin/chromium
 
 # cuda

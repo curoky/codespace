@@ -16,6 +16,9 @@ alwaysApply: true
 | Go | runtime 在 `~/.local/opt/go`，切换时将目标 `bin` 放到 PATH 首位；用户安装的命令在 `~/go/bin`。 |
 | C/C++ | LLVM SDK 在 `~/.local/opt/llvm`，需挂载 Toolpack 后使用；GNU GCC 由 Nix 提供，不默认使用发行版旧 compiler。CUDA/Framework 的独立 compiler 约束不随默认工具链切换。 |
 
+- **Chromium 调试**：`/etc/profile.d/app.sh` 导出 `CHROME_PATH`。支持该变量的项目可运行
+  `xvfb-run -a pnpm check`，按项目替换 `pnpm check`。`xvfb-run` 提供 `FONTCONFIG_FILE`
+  默认值，由 Fontconfig 加载镜像的系统规则和预装的 DejaVu 字体。
 - 隔离 CLI 的固定 runtime binding 不随项目 PATH 切换，不为切换项目工具链而重装或改写全局 CLI。
 - 确认缺少系统软件、全局 CLI 或 runtime 后，说明用途和安装方式，由用户手动安装，不擅自修改全局环境。
 - 构建和运行开发容器使用 `/opt/podman/bin/podman`，它连接 Workspace 内的用户级 rootless Podman，不是 Host rootful Podman 的管理入口。
