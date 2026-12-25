@@ -29,7 +29,7 @@ jobs:
     env:
       DEFAULT_PACKAGES: *default_packages
     steps:
-      - uses: dataaxiom/ghcr-cleanup-action@ac45a8c04b1eb4b27974ca79a0a74f344c93664b # v1.3.0
+      - uses: dataaxiom/ghcr-cleanup-action@v1.3.0
         with:
           packages: ${{ inputs.packages || env.DEFAULT_PACKAGES }}
           delete-untagged: true
