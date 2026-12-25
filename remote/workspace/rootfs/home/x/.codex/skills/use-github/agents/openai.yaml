@@ -1,4 +1,4 @@
 interface:
-  display_name: "Debug GitHub"
-  short_description: "Debug GitHub access, Actions, and authentication failures."
-  default_prompt: "Use $debug-github to diagnose this GitHub or GitHub Actions issue."
+  display_name: "Use GitHub"
+  short_description: "Use gh CLI and GitHub API with scoped tokens for private repos and Actions."
+  default_prompt: "Use $use-github to run GitHub CLI or Actions operations with the right token."
