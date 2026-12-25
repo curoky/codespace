@@ -9,7 +9,7 @@ on:
     inputs:
       packages:
         description: Comma-separated GHCR package names
-        default: codespace,codespace-cache
+        default: &default_packages codespace,codespace-cache
         type: string
       apply:
         description: Delete the selected images instead of previewing
@@ -26,10 +26,12 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       packages: write
+    env:
+      DEFAULT_PACKAGES: *default_packages
     steps:
       - uses: dataaxiom/ghcr-cleanup-action@ac45a8c04b1eb4b27974ca79a0a74f344c93664b # v1.3.0
         with:
-          packages: ${{ inputs.packages }}
+          packages: ${{ inputs.packages || env.DEFAULT_PACKAGES }}
           delete-untagged: true
           # Newly uploaded manifests may not yet have their final tags.
           older-than: 1 day
