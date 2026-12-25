@@ -37,6 +37,38 @@
       }
     ]
   },
+  "projectSettingsOverrides": {
+    "bc26a029-9e7a-472a-90c5-252369db52f2": {
+      "defaultModelSelection": {
+        "instanceId": "antigravity",
+        "model": "gemini-4-neon"
+      }
+    },
+    "8854eb10-9b64-4374-be64-1a3403eb08d3": {
+      "defaultModelSelection": {
+        "instanceId": "antigravity",
+        "model": "gemini-4-neon"
+      }
+    },
+    "cd477827-6a1e-4af6-be55-c300a867cba0": {
+      "defaultModelSelection": {
+        "instanceId": "antigravity",
+        "model": "gemini-4-neon"
+      }
+    },
+    "2c855c4e-63a4-44d7-aeaf-a8e9f47e1abb": {
+      "defaultModelSelection": {
+        "instanceId": "antigravity",
+        "model": "gemini-4-neon"
+      }
+    },
+    "86a497d6-aaa5-43b6-b90f-119bcecef6fc": {
+      "defaultModelSelection": {
+        "instanceId": "antigravity",
+        "model": "gemini-4-neon"
+      }
+    }
+  },
   "projectSettingsFolded": true,
   "providerDisplayNamesMigrated": true,
   "githubStarPromptDismissed": true,
