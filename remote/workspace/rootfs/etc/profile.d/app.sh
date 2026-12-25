@@ -106,6 +106,10 @@ export_linux BUILDAH_ISOLATION=chroot
 add_path /nix/var/nix/profiles/default/bin
 add_path_linux "$HOME/.local/state/nix/profiles/profile/bin"
 
+# chromium
+# Let tools honoring CHROME_PATH launch the Nix Chromium binary directly.
+export_linux CHROME_PATH=/nix/var/nix/profiles/default/bin/chromium
+
 # cuda
 export_linux CUDA_HOME=/usr/local/cuda
 add_path_linux /usr/local/cuda/bin
