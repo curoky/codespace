@@ -38,7 +38,7 @@ ADD --checksum=sha256:af8720bd1e0d71d84f3da6cbf0d8ac93fc1bc381e868f173c880a3f134
 # Ship only the native C++ toolchain. LLDB resolves its bundled dependencies from lib/.
 RUN sdk=/opt/toolpack/home/x/.local/opt/llvm/llvm23.1.8 \
   && mkdir -p "$sdk" \
-  && tar --zstd -xf /tmp/llvm.tar.zst -C "$sdk" --strip-components=1 --no-same-owner \
+  && tar -I 'zstd --long=30' -xf /tmp/llvm.tar.zst -C "$sdk" --strip-components=1 --no-same-owner \
     --wildcards --anchored --no-wildcards-match-slash \
     --exclude='*/lib/clang/23/finclude' \
     --exclude='*/lib/clang/23/lib/*/libflang_rt.runtime.a' \
