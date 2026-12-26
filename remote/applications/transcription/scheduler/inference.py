@@ -1,7 +1,7 @@
 import asyncio
 import json
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -24,7 +24,7 @@ class Models:
         self.loads = [0] * len(self.instances)
 
     @asynccontextmanager
-    async def acquire(self, model: str) -> AsyncIterator[Instance]:
+    async def acquire(self, model: str) -> AsyncGenerator[Instance]:
         indices = [i for i, instance in enumerate(self.instances) if instance.model == model]
         if not indices:
             raise ValueError(f"model is not deployed: {model}")

@@ -10,7 +10,7 @@ RUN rm -f /etc/s6/s6-rc.d/default/contents.d/miniserve-logs \
   && mkdir -p /data/asr \
   && chown x:x /data/asr /opt/asr/scheduler
 USER x
-RUN uv python install 3.14.7 \
+RUN uv python install 3.14.11 \
   && uv sync --locked --no-dev --project /opt/asr/scheduler \
   && rm -rf "$HOME/.cache/uv"
 USER root

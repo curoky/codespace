@@ -1,5 +1,5 @@
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -9,7 +9,7 @@ from protocol import InferenceRequest, InferenceResult
 
 
 @contextmanager
-def uploaded(file: UploadFile | None, options: str) -> Iterator[InferenceRequest]:
+def uploaded(file: UploadFile | None, options: str) -> Generator[InferenceRequest]:
     request = InferenceRequest.model_validate_json(options)
     with tempfile.TemporaryDirectory(prefix="inference-", dir="/data/asr") as temporary:
         if file is not None:

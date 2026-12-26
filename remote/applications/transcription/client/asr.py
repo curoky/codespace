@@ -200,7 +200,8 @@ async def prepare(
     ]
     process = await blocking(subprocess.run, command, stderr=subprocess.PIPE, check=False)
     if process.returncode:
-        raise ValueError(process.stderr.decode())
+        stderr = process.stderr
+        raise ValueError(stderr.decode() if isinstance(stderr, bytes) else str(stderr))
 
 
 async def process(

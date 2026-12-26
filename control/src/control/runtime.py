@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 import time
 from collections.abc import Callable, Collection, Generator
 from contextlib import contextmanager
@@ -101,7 +102,7 @@ class OperationStore:
             del self._operations[target.id]
             return True
 
-    def list(self) -> list[Operation]:
+    def list(self) -> builtins.list[Operation]:
         with self._lock:
             return [self._operations[key] for key in sorted(self._operations)]
 

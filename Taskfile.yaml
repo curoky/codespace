@@ -14,8 +14,6 @@ vars:
   ASR_SERVICE: remote/applications/transcription
   GO_MODULES: tools
   PYTHON_SOURCES: control {{.ASR_SERVICE}} {{.WORKSPACE_DOCTOR}} {{.WORKSPACE_IMAGE}}/tests
-  # GitHub Actions exports CI=true; local checks reuse Mypy's native caches.
-  MYPY_FLAGS: '{{if eq .CI "true"}}--no-incremental{{end}}'
 
 tasks:
   default:
@@ -94,7 +92,7 @@ tasks:
         xargs -0 shellcheck
 
   typecheck:
-    desc: 运行 strict Mypy 与 Go vet
+    desc: 运行 ty 与 Go vet
     deps:
       - task: typecheck:codespace
       - task: typecheck:doctor
@@ -105,19 +103,19 @@ tasks:
     internal: true
     dir: control
     cmds:
-      - uv run mypy {{.MYPY_FLAGS}} src/control
+      - uv run ty check --error-on-warning --extra-search-path src src/control
 
   typecheck:doctor:
     internal: true
     cmds:
-      - uv run --project {{.WORKSPACE_IMAGE}} mypy --strict {{.MYPY_FLAGS}} {{.WORKSPACE_DOCTOR}}
+      - uv run --project {{.WORKSPACE_IMAGE}} ty check --error-on-warning {{.WORKSPACE_DOCTOR}}
 
   typecheck:asr:
     internal: true
     cmds:
       - >-
-        MYPYPATH={{.ASR_SERVICE}} uv run --project {{.ASR_SERVICE}}/scheduler mypy --strict {{.MYPY_FLAGS}}
-        --cache-dir {{.ASR_SERVICE}}/scheduler/.mypy_cache
+        uv run --project {{.ASR_SERVICE}}/scheduler ty check --error-on-warning
+        --extra-search-path {{.ASR_SERVICE}}
         {{.ASR_SERVICE}}/scheduler {{.ASR_SERVICE}}/models/audio.py
         {{.ASR_SERVICE}}/models/engine.py {{.ASR_SERVICE}}/models/start.py {{.ASR_SERVICE}}/protocol.py {{.ASR_SERVICE}}/execution.py
         {{.ASR_SERVICE}}/client/asr.py {{.ASR_SERVICE}}/models/vllm.py {{.ASR_SERVICE}}/regression/run.py

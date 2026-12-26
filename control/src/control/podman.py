@@ -12,7 +12,7 @@ import socket
 import subprocess
 import tempfile
 import time
-from collections.abc import Callable, Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Generator, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
@@ -504,7 +504,7 @@ class HostTransport:
             state.close_master()
 
     @contextmanager
-    def _locked_host(self, host: str) -> Iterator[_HostState]:
+    def _locked_host(self, host: str) -> Generator[_HostState]:
         if host not in self._hosts:
             raise TransportError(f"unknown host: {host}")
         state = self._hosts[host]

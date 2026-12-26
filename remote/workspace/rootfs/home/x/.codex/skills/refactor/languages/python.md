@@ -5,7 +5,7 @@
 ## 0. 基线
 
 - **版本**:官方最新稳定 Python(落地核实);提交 `.python-version`。
-- **类型检查**:`mypy`(CI 严格门禁)/`pyright`(编辑器反馈),开 strict。
+- **类型检查**:`ty`(Astral Rust 类型检查器,搭配 `uv` + `ruff` 一体化,启用 `--error-on-warning`)。
 - 标准库优先(`pathlib`、`zoneinfo`、`subprocess`、`logging`、`secrets`、`json`、`asyncio`),够用不引三方。
 
 ## 现代化改写映射（旧 → 新）
@@ -86,7 +86,7 @@
 | Web/API | `fastapi` | 必须；配 `pydantic` 和 async。 |
 | 包/环境 | `uv` | 必须。 |
 | Lint/格式化 | `ruff` | 必须；`ruff check` + `ruff format`。 |
-| 类型检查 | `mypy` / `pyright` | 必须；CI 严格门禁偏 `mypy`，编辑器反馈偏 `pyright`。 |
+| 类型检查 | `ty` | 必须；纯 Rust 工具链，与 `uv`/`ruff` 统一。 |
 | ORM | `sqlalchemy` / `sqlmodel` | 必须；复杂查询用 `sqlalchemy` 2.0，FastAPI 模型复用用 `sqlmodel`，轻量只读脚本可用标准库 `sqlite3`。 |
 | 迁移 | `alembic` | 必须。 |
 | DataFrame | `polars` / `pandas` | 新项目性能优先 `polars`；既有 pandas 生态用 `pandas`。 |
@@ -107,7 +107,7 @@
 | --- | --- |
 | 包/环境/版本 | `uv`，提交 `uv.lock`。 |
 | Lint/格式化 | `ruff`，`ruff check` + `ruff format`。 |
-| 类型检查 | `mypy` / `pyright`，开启 strict。 |
+| 类型检查 | `ty check --error-on-warning`。 |
 | 测试 | `pytest` + `pytest-cov`。 |
 
-- pre-commit 用 `lefthook` 对暂存 Python 文件跑 `ruff check` 与 `ruff format --check`；CI 跑全项目 `ruff check`、`ruff format --check`、strict `mypy`/`pyright` 与 `pytest`。
+- pre-commit 用 `lefthook` 对暂存 Python 文件跑 `ruff check` 与 `ruff format --check`；CI 跑全项目 `ruff check`、`ruff format --check`、`ty check --error-on-warning` 与 `pytest`。
