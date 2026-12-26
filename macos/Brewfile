@@ -59,6 +59,7 @@ cask "julyx10/lap/lap"
 # cask "lyricsx" # https://github.com/ddddxxx/LyricsX
 
 brew "bash"
+brew "biome"
 brew "bun"
 brew "gcc"
 # brew "bats-core"

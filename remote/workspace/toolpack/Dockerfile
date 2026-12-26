@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.9.0
+# syntax=docker/dockerfile:1.29.0
 
 # ---------------------------------- Binman ----------------------------------
 FROM docker.io/debian:13 AS stage_bm
@@ -25,20 +25,20 @@ RUN /out/bin/bm --prefix /tmp/uv install --no-link uv \
 # ----------------------------------- LLVM -----------------------------------
 FROM docker.io/debian:13 AS stage_llvm
 RUN apt-get update -y \
-  && apt-get install -y --no-install-recommends libatomic1 libncurses6 patchelf xz-utils
-ADD --checksum=sha256:18d3b71c62d87d2593e10fb8043b2c7484f3467fd2628c0055ff4629bfe48d78 \
-  https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/LLVM-23.1.7-Linux-X64.tar.xz \
-  /tmp/llvm.tar.xz
+  && apt-get install -y --no-install-recommends libatomic1 libncurses6 patchelf zstd
+ADD --checksum=sha256:d14d3b1a4aa77813d489e79ea27c9dd8f9d560f6be416ece307dffaf8e3a4c0b \
+  https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.8/LLVM-23.1.8-Linux-X64.tar.zst \
+  /tmp/llvm.tar.zst
 
 # Match the CPython ABI required by liblldb, independently of stage_python.
-ADD --checksum=sha256:5fb0ad8fb10728de5e0edc7d70b816263cbeed6760cea9d0bcd9846fd2039589 \
-  https://github.com/astral-sh/python-build-standalone/releases/download/20261201/cpython-3.14.10%2B20261201-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz \
+ADD --checksum=sha256:af8720bd1e0d71d84f3da6cbf0d8ac93fc1bc381e868f173c880a3f134bd0b19 \
+  https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.14.11%2B20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz \
   /tmp/lldb-python.tar.gz
 
 # Ship only the native C++ toolchain. LLDB resolves its bundled dependencies from lib/.
-RUN sdk=/opt/toolpack/home/x/.local/opt/llvm/llvm23.1.7 \
+RUN sdk=/opt/toolpack/home/x/.local/opt/llvm/llvm23.1.8 \
   && mkdir -p "$sdk" \
-  && tar -xJf /tmp/llvm.tar.xz -C "$sdk" --strip-components=1 --no-same-owner \
+  && tar --zstd -xf /tmp/llvm.tar.zst -C "$sdk" --strip-components=1 --no-same-owner \
     --wildcards --anchored --no-wildcards-match-slash \
     --exclude='*/lib/clang/23/finclude' \
     --exclude='*/lib/clang/23/lib/*/libflang_rt.runtime.a' \
@@ -75,7 +75,7 @@ ENV UV_TOOL_DIR=/opt/toolpack/home/x/.local/opt/uv/tools \
   UV_PYTHON_BIN_DIR=/opt/toolpack/home/x/.local/opt/uv/bin
 RUN apt-get update -y \
   && apt-get install -y --no-install-recommends ca-certificates \
-  && uv python install --no-bin 3.9.25 3.10.22 3.11.18 3.12.16 3.13.18 3.14.10 3.15.2 \
+  && uv python install --no-bin 3.9.25 3.10.22 3.11.18 3.12.16 3.13.18 3.14.11 3.15.3 \
   && uv tool install tensorboard==2.22.0 \
     --python /opt/toolpack/home/x/.local/opt/uv/python/cpython-3.12.16-linux-x86_64-gnu/bin/python3.12 \
     --with tensorboard-plugin-profile==2.24.2 --with "setuptools==84.2.1"
@@ -118,7 +118,7 @@ RUN java-tool \
 # ---------------------------------- NVIDIA ----------------------------------
 # CUDA 12.2 is the newest toolkit supported by the target Host's 535 driver.
 FROM docker.io/nvidia/cuda:12.2.2-devel-ubuntu22.04 AS cuda_source
-FROM nvcr.io/nvidia/devtools/nsight-systems-cli:2026.3.1-ubuntu22.04 AS nsys_source
+FROM nvcr.io/nvidia/devtools/nsight-systems-cli:2026.5.1-ubuntu22.04 AS nsys_source
 
 # --------------------------------- Payload ----------------------------------
 FROM docker.io/debian:13 AS payload
@@ -142,7 +142,7 @@ RUN /opt/toolpack/home/x/.local/opt/llvm/llvm23/bin/clang --version \
   && test ! -e /opt/toolpack/home/x/.local/opt/java/openjdk27 \
   && test -x /opt/toolpack/usr/local/cuda-12.2/bin/nvcc \
   && test -x /opt/toolpack/opt/nvidia/nsight-compute/2023.2.2/ncu \
-  && test -x /opt/toolpack/opt/nvidia/nsight-systems-cli/2026.3.1/bin/nsys \
+  && test -x /opt/toolpack/opt/nvidia/nsight-systems-cli/2026.5.1/bin/nsys \
   && test ! -e /opt/toolpack/usr/local/bin/bm \
   && test ! -e /opt/toolpack/usr/local/store/binman \
   && test ! -e /opt/toolpack/usr/local/profile \
@@ -160,8 +160,8 @@ RUN /opt/toolpack/home/x/.local/opt/llvm/llvm23/bin/clang --version \
   && /opt/toolpack/home/x/.local/opt/uv/python/cpython-3.11.18-linux-x86_64-gnu/bin/python3.11 --version \
   && /opt/toolpack/home/x/.local/opt/uv/python/cpython-3.12.16-linux-x86_64-gnu/bin/python3.12 --version \
   && /opt/toolpack/home/x/.local/opt/uv/python/cpython-3.13.18-linux-x86_64-gnu/bin/python3.13 --version \
-  && /opt/toolpack/home/x/.local/opt/uv/python/cpython-3.14.10-linux-x86_64-gnu/bin/python3.14 --version \
-  && /opt/toolpack/home/x/.local/opt/uv/python/cpython-3.15.2-linux-x86_64-gnu/bin/python3.15 --version \
+  && /opt/toolpack/home/x/.local/opt/uv/python/cpython-3.14.11-linux-x86_64-gnu/bin/python3.14 --version \
+  && /opt/toolpack/home/x/.local/opt/uv/python/cpython-3.15.3-linux-x86_64-gnu/bin/python3.15 --version \
   && /opt/toolpack/home/x/.local/opt/uv/bin/tensorboard --version
 
 # --------------------------------- Toolpack ---------------------------------

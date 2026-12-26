@@ -74,7 +74,7 @@ installs:
     - makeself
     # - mcfly
     # - miniserve
-    - ncdu_1
+    # - ncdu_1
     # - nerd-fonts-fira-code
     # - nerd-fonts-ubuntu-mono
     - netcat
@@ -84,6 +84,7 @@ installs:
     - oras
     - parallel
     # - patchelf
+    - pixi
     # - pkgconf
     - pnpm
     - poppler
@@ -96,6 +97,7 @@ installs:
     - ripgrep
     - rsync
     - ruff
+    - rumdl
     # - scc
     - shellcheck
     - shfmt
@@ -106,8 +108,9 @@ installs:
     # - supercronic
     - tesseract
     # - tmux-plugins
-    # - tokei
+    - tokei
     # - tree
+    - ty
     # - tzdata
     - unzip
     # - util-linux

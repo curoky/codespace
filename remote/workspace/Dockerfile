@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.9.0
+# syntax=docker/dockerfile:1.29.0
 # Bake selects the runtime base; fixed build-stage images are declared inline.
 ARG BASE_IMAGE
 
@@ -41,15 +41,15 @@ COPY remote/workspace/scripts/install-conda-environment.sh /home/x/.local/opt/co
 FROM docker.io/debian:13 AS stage_rust
 ENV CARGO_HOME=/home/x/.local/opt/rust/cargo RUSTUP_HOME=/home/x/.local/opt/rust/rustup
 ENV PATH=/home/x/.local/opt/rust/cargo/bin:${PATH}
-ADD --checksum=sha256:b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55 \
-  https://static.rust-lang.org/rustup/archive/1.29.3/x86_64-unknown-linux-gnu/rustup-init \
+ADD --checksum=sha256:dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13 \
+  https://static.rust-lang.org/rustup/archive/1.29.4/x86_64-unknown-linux-gnu/rustup-init \
   /tmp/rustup-init
 # rustc and llvm-tools ship the same shared library in two locations. Keep both paths.
 RUN apt-get update -y \
   && apt-get install -y --no-install-recommends ca-certificates curl \
   && rm -rf /var/lib/apt/lists/* \
   && chmod 0755 /tmp/rustup-init \
-  && /tmp/rustup-init -y --profile minimal --no-modify-path --default-toolchain 1.100.1 \
+  && /tmp/rustup-init -y --profile minimal --no-modify-path --default-toolchain 1.101.0 \
   && rm /tmp/rustup-init \
   && rustup component add clippy rustfmt rust-src rust-analyzer llvm-tools \
   && rust_lib="$(rustc --print sysroot)/lib" \
@@ -113,12 +113,12 @@ COPY --from=stage_workspace_tools /out/java-tool /home/x/.local/opt/java/java-to
 ARG PREFER_IPV6=false
 RUN --mount=type=cache,target=/home/x/.cache/coursier \
   java-tool \
-    install maven@3.9.16 org.apache.maven:apache-maven:3.9.16 \
+    install maven@3.10.3 org.apache.maven:apache-maven:3.10.3 \
     --extract --type zip --classifier bin --prefer-ipv6="$PREFER_IPV6" \
     --executable mvn=bin/mvn --executable mvnDebug=bin/mvnDebug \
     --executable mvnyjp=bin/mvnyjp --inherit-java \
   && java-tool \
-    install lemminx@0.40.0 org.eclipse.lemminx:org.eclipse.lemminx:0.40.0 \
+    install lemminx@0.40.1 org.eclipse.lemminx:org.eclipse.lemminx:0.40.1 \
     --prefer-ipv6="$PREFER_IPV6" \
     --repository https://repo.eclipse.org/content/repositories/lemminx-releases/ \
     --main lemminx=org.eclipse.lemminx.XMLServerLauncher
@@ -135,11 +135,11 @@ RUN --mount=type=cache,target=/root/.cache/uv \
   apt-get update -y \
   && apt-get install -y --no-install-recommends ca-certificates \
   && rm -rf /var/lib/apt/lists/* \
-  && uv python install --default 3.15.2 \
+  && uv python install --default 3.15.3 \
   && uv tool install copyparty==1.20.29 --python "$UV_PYTHON_BIN_DIR/python3.15" \
   && uv tool install licenseheaders==0.8.8 --python "$UV_PYTHON_BIN_DIR/python3.15" \
-  && uv tool install netron==9.3.9 --python "$UV_PYTHON_BIN_DIR/python3.15" \
-  && uv tool install mitmproxy==12.3.1 --python "$UV_PYTHON_BIN_DIR/python3.15" \
+  && uv tool install netron==9.4.2 --python "$UV_PYTHON_BIN_DIR/python3.15" \
+  && uv tool install mitmproxy==12.3.2 --python "$UV_PYTHON_BIN_DIR/python3.15" \
   && uv tool install git-filter-repo==2.47.0 --python "$UV_PYTHON_BIN_DIR/python3.15" \
   && uv tool install google-colab-cli==0.8.1 --with keyrings.alt==5.0.2 --python "$UV_PYTHON_BIN_DIR/python3.15" \
   && uv tool install dool==1.3.8 --python "$UV_PYTHON_BIN_DIR/python3.15"
@@ -149,11 +149,11 @@ FROM stage_python AS stage_node
 RUN apt-get update -y \
   && apt-get install -y --no-install-recommends ca-certificates libatomic1 patchelf xz-utils \
   && rm -rf /var/lib/apt/lists/*
-# ADD --checksum=sha256:2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369 \
-#   https://nodejs.org/dist/v24.23.0/node-v24.23.0-linux-x64.tar.xz \
+# ADD --checksum=sha256:e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17 \
+#   https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.xz \
 #   /tmp/node24.tar.xz
-ADD --checksum=sha256:9d71dc178e15eb59247e7acfc863b1ad501d0c8feffbec81ff775d43cfb0e8f1 \
-  https://nodejs.org/dist/v26.14.0/node-v26.14.0-linux-x64.tar.xz \
+ADD --checksum=sha256:382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae \
+  https://nodejs.org/dist/v26.15.1/node-v26.15.1-linux-x64.tar.xz \
   /tmp/node26.tar.xz
 # RUN mkdir -p /home/x/.local/opt/node/nodejs24 \
 #   && tar -xJf /tmp/node24.tar.xz --strip-components=1 -C /home/x/.local/opt/node/nodejs24
@@ -166,13 +166,13 @@ COPY --from=stage_sb /usr/local/store/pnpm/bin/pnpm /usr/local/bin/pnpm
 ENV HOME=/home/x PATH=/home/x/.local/opt/node:${PATH}
 COPY --from=stage_workspace_tools /out/node-tool /home/x/.local/opt/node/node-tool
 RUN node-tool install defuddle@0.19.13 \
-  && node-tool install markdownlint-cli2@0.24.2 \
-  && node-tool install prettier@3.10.2
+  && node-tool install markdownlint-cli2@0.25.0 \
+  && node-tool install prettier@3.10.3
 
 # --------------------------------- T3 Code ----------------------------------
 FROM docker.io/debian:13 AS stage_t3code
-ADD --checksum=sha256:f1ba7ef3a640126cfdffd328e2ddbc3d634aa251189889f10b2242a481d413ca \
-  https://github.com/pingdotgg/t3code/releases/download/v0.1.16/t3-0.1.16-linux-x64.tar.gz \
+ADD --checksum=sha256:f0e117ca1fd9319a6161db432f99db7f51ef26d59e1efdb5dd3001eab97f75b2 \
+  https://github.com/pingdotgg/t3code/releases/download/v0.1.18/t3-0.1.18-linux-x64.tar.gz \
   /tmp/t3code.tar.gz
 RUN mkdir -p /home/x/.local/opt/t3code \
   && tar -xzf /tmp/t3code.tar.gz --strip-components=1 -C /home/x/.local/opt/t3code \
@@ -180,13 +180,13 @@ RUN mkdir -p /home/x/.local/opt/t3code \
 
 # ------------------------- NVIDIA Container Toolkit ------------------------
 FROM docker.io/debian:13 AS stage_nvidia_container_toolkit
-ADD --checksum=sha256:8faf7f3abbd13606d7a8519cec00f49fba407e136328850453ac1f0f94a0652f \
-  https://github.com/NVIDIA/nvidia-container-toolkit/releases/download/v1.20.2/nvidia-container-toolkit_1.20.2_deb_amd64.tar.gz \
+ADD --checksum=sha256:59bd786c3d22f1ec03d8ce05c1f2df15022a547c27aaedee1e0aec93753aa690 \
+  https://github.com/NVIDIA/nvidia-container-toolkit/releases/download/v1.20.3/nvidia-container-toolkit_1.20.3_deb_amd64.tar.gz \
   /tmp/nvidia-container-toolkit.tar.gz
 RUN tar -xzf /tmp/nvidia-container-toolkit.tar.gz -C /tmp \
   && install -d /opt/nvidia-container-toolkit \
   && dpkg-deb --fsys-tarfile \
-    /tmp/release-v1.20.2-stable/packages/ubuntu18.04/amd64/nvidia-container-toolkit-base_1.20.2-1_amd64.deb \
+    /tmp/release-v1.20.3-stable/packages/ubuntu18.04/amd64/nvidia-container-toolkit-base_1.20.3-1_amd64.deb \
     | tar -x -C /opt/nvidia-container-toolkit --strip-components=3 \
       ./usr/bin/nvidia-ctk \
       ./usr/bin/nvidia-cdi-hook
@@ -245,7 +245,7 @@ COPY --link --chown=5230:5230 --from=stage_nix /home/x/.nix-defexpr /home/x/.nix
 COPY --link --chown=5230:5230 --from=stage_nix /home/x/.nix-channels /home/x/.nix-channels
 COPY --link --chown=5230:5230 --from=stage_nix /home/x/.local/state/nix /home/x/.local/state/nix
 COPY --link --chown=5230:5230 --from=stage_python /home/x/.local/opt/uv /home/x/.local/opt/uv
-COPY --link --chown=5230:5230 --from=stage_conda /home/x/.local/opt/conda /home/x/.local/opt/conda
+# COPY --link --chown=5230:5230 --from=stage_conda /home/x/.local/opt/conda /home/x/.local/opt/conda
 COPY --link --chown=5230:5230 --from=stage_node /home/x/.local/opt/node /home/x/.local/opt/node
 COPY --link --chown=5230:5230 --from=stage_t3code /home/x/.local/opt/t3code /home/x/.local/opt/t3code
 COPY --link --chown=5230:5230 --from=stage_go /home/x/.local/opt/go /home/x/.local/opt/go

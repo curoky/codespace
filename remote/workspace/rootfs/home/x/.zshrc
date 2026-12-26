@@ -41,7 +41,7 @@ if [[ -r /run/s6/container_environment/HTTP_PROXY ]]; then
 fi
 
 # conda
-source "$HOME/.local/opt/conda/etc/profile.d/conda.sh"
+# source "$HOME/.local/opt/conda/etc/profile.d/conda.sh"
 
 # history
 source "$ZSH/lib/history.zsh"
@@ -53,11 +53,11 @@ fpath=(
   "$HOME/.local/share/zsh/site-functions"
   /usr/local/share/zsh/site-functions
   "$ZSH/custom/plugins/zsh-completions/src"
-  "$ZSH/custom/plugins/conda-zsh-completion"
+  # "$ZSH/custom/plugins/conda-zsh-completion"
   "$HOME/.nix-profile/share/zsh/site-functions"
   /usr/local/profile/go/share/zsh/site-functions
   /usr/local/store/radare2/share/zsh/site-functions
-  "$HOME/.local/opt/rust/rustup/toolchains/1.100.1-x86_64-unknown-linux-gnu/share/zsh/site-functions"
+  "$HOME/.local/opt/rust/rustup/toolchains/1.101.0-x86_64-unknown-linux-gnu/share/zsh/site-functions"
   "${fpath[@]}"
 )
 

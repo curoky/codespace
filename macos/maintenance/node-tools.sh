@@ -23,5 +23,5 @@ install -m 0755 "$work_dir/node-tool" "$node_tool"
 
 export PATH="$node_root:$HOME/.local/bin:$PATH"
 node-tool install defuddle@0.19.13
-node-tool install markdownlint-cli2@0.24.2
-node-tool install prettier@3.10.2
+node-tool install markdownlint-cli2@0.25.0
+node-tool install prettier@3.10.3

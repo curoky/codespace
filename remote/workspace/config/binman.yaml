@@ -14,6 +14,7 @@ installs:
     - bazelisk
     # - binman
     # - binutils
+    - biome
     - bison
     - buildah
     - buildifier
@@ -101,7 +102,7 @@ installs:
     # - mcfly
     - miniserve
     # - mise
-    - ncdu_1
+    # - ncdu_1
     # - nerd-fonts-fira-code
     # - nerd-fonts-ubuntu-mono
     - netcat
@@ -120,6 +121,7 @@ installs:
     - parallel
     - patchelf
     - perl
+    - pixi
     - pkgconf
     - pnpm
     # - podman5
@@ -138,7 +140,8 @@ installs:
     - ripgrep
     - rsync
     - ruff
-    - scc
+    - rumdl
+    # - scc
     - shadow
     - shellcheck
     - shfmt
@@ -153,6 +156,7 @@ installs:
     - tmux-plugins
     - tokei
     - tree
+    - ty
     - tzdata
     - unzip
     # - util-linux
@@ -199,11 +203,11 @@ installs:
     link-to: profile/go
 
   - packages:
-    - clang-tools-18
-    - clang-tools-19
-    - clang-tools-20
-    - clang-tools-21
-    - clang-tools-22
+    # - clang-tools-18
+    # - clang-tools-19
+    # - clang-tools-20
+    # - clang-tools-21
+    # - clang-tools-22
     - clang-tools-23
 
     link-to: profile/clang-tools

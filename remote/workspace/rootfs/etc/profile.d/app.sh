@@ -64,7 +64,10 @@ add_path "$UV_PYTHON_BIN_DIR"
 add_path_linux /opt/toolpack/home/x/.local/opt/uv/bin
 
 # conda
-add_path_linux "$HOME/.local/opt/conda/condabin"
+# add_path_linux "$HOME/.local/opt/conda/condabin"
+
+# pixi
+add_path "$HOME/.pixi/bin"
 
 # Optional Toolpack
 add_path_linux /opt/toolpack/usr/local/bin
@@ -114,7 +117,7 @@ export_linux CHROME_PATH=/nix/var/nix/profiles/default/bin/chromium
 # cuda
 export_linux CUDA_HOME=/usr/local/cuda
 add_path_linux /usr/local/cuda/bin
-add_path_linux /opt/toolpack/opt/nvidia/nsight-systems-cli/2026.3.1/bin
+add_path_linux /opt/toolpack/opt/nvidia/nsight-systems-cli/2026.5.1/bin
 export_linux LD_LIBRARY_PATH=/usr/local/cuda/lib64
 
 # kerberos

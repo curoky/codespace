@@ -1,7 +1,7 @@
 # --------------------------------- Builder ----------------------------------
-FROM docker.io/library/node:22.23.5-bookworm-slim AS build
+FROM docker.io/library/node:22.24.0-bookworm-slim AS build
 
-ARG CHATBOX_VERSION=v1.24.4
+ARG CHATBOX_VERSION=v1.25.2
 
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates curl patch \
