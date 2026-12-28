@@ -76,6 +76,7 @@ installs:
     # - gost
     - graphviz
     - gzip
+    - hurl
     - imagemagick
     # - indent
     # - inetutils
@@ -83,14 +84,20 @@ installs:
     # - iptables
     - iputils
     - jq
+    - kopia
     - krb5
     - lark-cli
     - lefthook
     - less
     - libarchive
+    - libavif
     - libcap
+    - libheif
     - libjpeg
+    - libjxl
+    - libtiff
     - libtool
+    - libwebp
     - lsb-release
     - lsof
     # - lua5_5
@@ -136,6 +143,7 @@ installs:
     # - qemu-user
     - qpdf
     - rclone
+    - restic
     # - rime-plugins
     - ripgrep
     - rsync
