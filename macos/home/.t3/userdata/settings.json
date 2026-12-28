@@ -29,7 +29,7 @@
   "defaultAutoPull": true,
   "defaultModelSelection": {
     "instanceId": "codex",
-    "model": "gemini-4-neon",
+    "model": "agentplan/gpt-6.2-sol",
     "options": [
       {
         "id": "reasoningEffort",
