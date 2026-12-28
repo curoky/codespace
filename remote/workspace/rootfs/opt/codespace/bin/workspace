@@ -50,19 +50,14 @@ validate_workspace_path() {
 
 cmd_ready() {
   local timeout=60
-  local open_path=""
   while (($# > 0)); do
     case "$1" in
       --timeout)
         timeout="${2:?missing value for --timeout}"
         shift 2
         ;;
-      --open-path)
-        open_path="${2:?missing value for --open-path}"
-        shift 2
-        ;;
       *)
-        printf 'usage: workspace ready [--timeout seconds] [--open-path path]\n' >&2
+        printf 'usage: workspace ready [--timeout seconds]\n' >&2
         return 2
         ;;
     esac
@@ -85,11 +80,6 @@ cmd_ready() {
     sleep 0.2
   done
 
-  if [[ -n "$open_path" ]]; then
-    validate_workspace_path "$open_path"
-    mkdir -p -- "$open_path"
-  fi
-
   local ssh_host_key deploy_key
   ssh_host_key="$(tr -d '\r\n' <"$SSH_HOST_KEY")"
   deploy_key="$(tr -d '\r\n' <"$DEPLOY_KEY")"
@@ -97,6 +87,15 @@ cmd_ready() {
     --arg ssh_host_key "$ssh_host_key" \
     --arg deploy_key "$deploy_key" \
     '{ssh_host_key: $ssh_host_key, deploy_key: $deploy_key}'
+}
+
+cmd_prepare() {
+  if (($# != 1)); then
+    printf 'usage: workspace prepare <open-path>\n' >&2
+    return 2
+  fi
+  validate_workspace_path "$1"
+  mkdir -p -- "$1"
 }
 
 record_source() {
@@ -165,9 +164,10 @@ main() {
   case "$command" in
     ready) cmd_ready "$@" ;;
     checkout) cmd_checkout "$@" ;;
+    prepare) cmd_prepare "$@" ;;
     pair-t3) cmd_pair_t3 "$@" ;;
     *)
-      printf 'usage: workspace <ready|checkout|pair-t3> [args ...]\n' >&2
+      printf 'usage: workspace <ready|checkout|prepare|pair-t3> [args ...]\n' >&2
       return 2
       ;;
   esac

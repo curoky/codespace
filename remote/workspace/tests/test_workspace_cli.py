@@ -7,23 +7,22 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
 _WORKSPACE_CLI = Path(__file__).resolve().parents[1] / "rootfs/opt/codespace/bin/workspace"
 _CHECKOUT_CLI = Path(__file__).resolve().parents[1] / "rootfs/opt/codespace/bin/checkout"
 
 
-def test_ready_returns_public_keys_and_creates_open_path(tmp_path: Path) -> None:
+def test_ready_returns_public_keys_without_creating_workspace(tmp_path: Path) -> None:
     workspace_root = tmp_path / "workspace"
-    workspace_root.mkdir()
     host_key = tmp_path / "ssh_host_ed25519_key.pub"
     deploy_key = tmp_path / "git_deploy_key_ed25519.pub"
     host_key.write_text("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAhost host\n", encoding="utf-8")
     deploy_key.write_text(
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAdeploy codespace\n", encoding="utf-8"
     )
-    open_path = workspace_root / "nested/dir"
-
     result = subprocess.run(
-        [str(_WORKSPACE_CLI), "ready", "--timeout", "2", "--open-path", str(open_path)],
+        [str(_WORKSPACE_CLI), "ready", "--timeout", "2"],
         env={
             **os.environ,
             "WORKSPACE_SERVICE_DIR": str(tmp_path / "no-services"),
@@ -37,14 +36,15 @@ def test_ready_returns_public_keys_and_creates_open_path(tmp_path: Path) -> None
         timeout=10,
     )
 
-    assert open_path.is_dir()
+    assert not workspace_root.exists()
     assert json.loads(result.stdout) == {
         "ssh_host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAhost host",
         "deploy_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAdeploy codespace",
     }
 
 
-def test_checkout_clones_and_records_source_idempotently(tmp_path: Path) -> None:
+@pytest.mark.parametrize("open_suffix", ["", "nested/dir"])
+def test_ready_checkout_and_prepare_are_idempotent(tmp_path: Path, open_suffix: str) -> None:
     workspace_root = tmp_path / "workspace"
     workspace_root.mkdir()
     remote = tmp_path / "origin.git"
@@ -76,24 +76,63 @@ def test_checkout_clones_and_records_source_idempotently(tmp_path: Path) -> None
     )
 
     target = workspace_root / "repo"
+    open_path = target / open_suffix
+    host_key = tmp_path / "ssh_host_ed25519_key.pub"
+    deploy_key = tmp_path / "git_deploy_key_ed25519.pub"
+    host_key.write_text("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAhost host\n", encoding="utf-8")
+    deploy_key.write_text(
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAdeploy codespace\n", encoding="utf-8"
+    )
     sources_file = tmp_path / "state/sources.json"
     cli_env = {
         **git_env,
         "WORKSPACE_SERVICE_DIR": str(tmp_path / "no-services"),
+        "WORKSPACE_SSH_HOST_KEY": str(host_key),
+        "WORKSPACE_DEPLOY_KEY": str(deploy_key),
         "WORKSPACE_ROOT": str(workspace_root),
         "WORKSPACE_CHECKOUT_BIN": str(_CHECKOUT_CLI),
         "CODESPACE_SOURCES_FILE": str(sources_file),
     }
 
-    subprocess.run(
-        [str(_WORKSPACE_CLI), "checkout", str(remote), str(target)], env=cli_env, check=True
-    )
-    subprocess.run(
-        [str(_WORKSPACE_CLI), "checkout", str(remote), str(target)], env=cli_env, check=True
-    )
+    for _ in range(2):
+        existed = target.exists()
+        subprocess.run([str(_WORKSPACE_CLI), "ready", "--timeout", "2"], env=cli_env, check=True)
+        assert target.exists() == existed
+        subprocess.run(
+            [str(_WORKSPACE_CLI), "checkout", str(remote), str(target)], env=cli_env, check=True
+        )
+        subprocess.run([str(_WORKSPACE_CLI), "prepare", str(open_path)], env=cli_env, check=True)
 
+    assert open_path.is_dir()
+    assert (target / ".git").is_dir()
     assert (target / "hello.txt").read_text(encoding="utf-8") == "hi\n"
     assert json.loads(sources_file.read_text(encoding="utf-8")) == [str(target)]
+
+
+def test_prepare_creates_open_path_without_sources(tmp_path: Path) -> None:
+    workspace_root = tmp_path / "workspace"
+    open_path = workspace_root / "nested/dir"
+    subprocess.run(
+        [str(_WORKSPACE_CLI), "prepare", str(open_path)],
+        env={**os.environ, "WORKSPACE_ROOT": str(workspace_root)},
+        check=True,
+    )
+    assert open_path.is_dir()
+
+
+@pytest.mark.parametrize("path", ["relative", "{parent}/outside", "{root}/../outside"])
+def test_prepare_rejects_invalid_paths(tmp_path: Path, path: str) -> None:
+    workspace_root = tmp_path / "workspace"
+    result = subprocess.run(
+        [str(_WORKSPACE_CLI), "prepare", path.format(parent=tmp_path, root=workspace_root)],
+        env={**os.environ, "WORKSPACE_ROOT": str(workspace_root)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert not workspace_root.exists()
+    assert not (tmp_path / "outside").exists()
 
 
 def test_ready_waits_when_service_dir_exists_without_services(tmp_path: Path) -> None:

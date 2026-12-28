@@ -98,8 +98,9 @@ class _FakeTransport:
         )
 
 
+@pytest.mark.parametrize("failed_command", [None, "checkout", "prepare"])
 def test_deploy_and_remove_workspace_uses_cohesive_container_cli(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failed_command: str | None
 ) -> None:
     monkeypatch.setattr(ssh_route, "SSH_ROUTES_DIR", tmp_path / "workspaces")
     monkeypatch.setattr(ssh_route, "SSH_KNOWN_HOSTS_DIR", tmp_path / "known_hosts.d")
@@ -135,6 +136,8 @@ def test_deploy_and_remove_workspace_uses_cohesive_container_cli(
 
     def fake_exec(_c: object, _name: str, cmd: list[str], **_kw: object) -> tuple[int, str, str]:
         exec_calls.append(cmd)
+        if cmd[1] == failed_command:
+            return (1, "", "command failed")
         if cmd[1] == "ready":
             return (
                 0,
@@ -160,6 +163,23 @@ def test_deploy_and_remove_workspace_uses_cohesive_container_cli(
         lambda prov, tok, repo, title: revoked.append((prov, tok, repo, title)) or 1,
     )
 
+    if failed_command is not None:
+        with pytest.raises(RuntimeError, match="command failed"):
+            lifecycle.deploy_workspace(
+                config,
+                transport,  # type: ignore[arg-type]
+                {"github": "gh-tok"},
+                "demo",
+                "cpu1",
+                mode="create",
+            )
+        assert [cmd[1] for cmd in exec_calls] == (
+            ["ready", "checkout"]
+            if failed_command == "checkout"
+            else ["ready", "checkout", "prepare"]
+        )
+        return
+
     lifecycle.deploy_workspace(
         config,
         transport,  # type: ignore[arg-type]
@@ -179,8 +199,6 @@ def test_deploy_and_remove_workspace_uses_cohesive_container_cli(
             "ready",
             "--timeout",
             "60",
-            "--open-path",
-            "/workspace/demo",
         ],
         [
             "/opt/codespace/bin/workspace",
@@ -188,6 +206,7 @@ def test_deploy_and_remove_workspace_uses_cohesive_container_cli(
             "git@github.com:curoky/demo.git",
             "/workspace/demo",
         ],
+        ["/opt/codespace/bin/workspace", "prepare", "/workspace/demo"],
     ]
     assert registered == [
         ("github", "gh-tok", "curoky/demo", "workspace:demo@cpu1", f"ssh-ed25519 {_DEPLOY_BLOB}")

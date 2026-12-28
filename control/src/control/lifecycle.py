@@ -131,8 +131,7 @@ def deploy_workspace(
         podman.create_container(client, target, image, run_options, hostname=target.ssh_alias)
 
     stage("waiting for workspace")
-    open_path = config.open_path(project)
-    keys = _workspace_ready(client, target, open_path)
+    keys = _workspace_ready(client, target)
     stage("writing ssh route")
     ssh_route.write_host_key(target, keys["ssh_host_key"])
     ssh_route.write_route(target)
@@ -165,12 +164,23 @@ def deploy_workspace(
             detail = stderr.strip() or f"exit code {exit_code}"
             raise RuntimeError(f"workspace checkout failed for {source.clone_url!r}: {detail}")
 
+    # Opening a directory before checkout would make a fresh repository target unusable.
+    stage("preparing open path")
+    exit_code, _stdout, stderr = podman.exec_container(
+        client,
+        target.container_name,
+        [_WORKSPACE_CLI, "prepare", config.open_path(project)],
+    )
+    if exit_code != 0:
+        detail = stderr.strip() or f"exit code {exit_code}"
+        raise RuntimeError(f"workspace {target.id!r} failed to prepare open path: {detail}")
 
-def _workspace_ready(client: PodmanClient, target: Target, open_path: str) -> dict[str, str]:
+
+def _workspace_ready(client: PodmanClient, target: Target) -> dict[str, str]:
     exit_code, stdout, stderr = podman.exec_container(
         client,
         target.container_name,
-        [_WORKSPACE_CLI, "ready", "--timeout", "60", "--open-path", open_path],
+        [_WORKSPACE_CLI, "ready", "--timeout", "60"],
         timeout=_READY_TIMEOUT,
     )
     if exit_code != 0:
