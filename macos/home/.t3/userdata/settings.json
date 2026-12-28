@@ -1,4 +1,5 @@
 {
+  "favorites": [],
   "providerModelPreferences": {
     "codex": {
       "hiddenModels": [
@@ -67,6 +68,12 @@
         "instanceId": "antigravity",
         "model": "gemini-4-neon"
       }
+    },
+    "b6c4abf8-9f16-46eb-9a10-480528d2eb42": {
+      "defaultModelSelection": {
+        "instanceId": "antigravity",
+        "model": "gemini-4-neon"
+      }
     }
   },
   "projectSettingsFolded": true,
@@ -74,20 +81,11 @@
   "githubStarPromptDismissed": true,
   "idleCompaction": "onReturn",
   "defaultThreadEnvMode": "local",
-  "textGenerationModelSelection": {
-    "instanceId": "codex",
-    "model": "gemini-4-neon",
-    "options": [
-      {
-        "id": "reasoningEffort",
-        "value": "high"
-      }
-    ]
-  },
   "providerInstances": {
     "codex": {
       "driver": "codex",
       "displayName": "Codex LLMBox",
+      "enabled": true,
       "usageAccess": "denied",
       "config": {
         "binaryPath": "/opt/homebrew/bin/codex",
