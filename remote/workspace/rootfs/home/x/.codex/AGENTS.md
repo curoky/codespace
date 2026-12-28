@@ -18,7 +18,8 @@
   `xvfb-run -a pnpm check`，按项目替换 `pnpm check`。`xvfb-run` 提供 `FONTCONFIG_FILE`
   默认值，由 Fontconfig 加载镜像的系统规则和预装的 DejaVu 字体。
 - 隔离 CLI 的固定 runtime binding 不随项目 PATH 切换，不为切换项目工具链而重装或改写全局 CLI。
-- 确认缺少系统软件、全局 CLI 或 runtime 后，说明用途和安装方式，由用户手动安装，不擅自修改全局环境。
+- 确认缺少系统软件、全局 CLI 或 runtime 时，禁止自行安装或临时下载执行（如 `npx`/`dlx`/`uvx`/`curl | sh`）；
+  立即停止并询问用户，说明缺失工具、用途与安装方式，待用户安装后再继续。
 - `gh` 默认使用公开只读凭据；访问私有仓库、触发或操作 GitHub Actions 及需要更高权限的 GitHub API 时，按 `use-github` skill 切换 token。
 - 构建和运行开发容器使用 `/opt/podman/bin/podman`，它连接 Workspace 内的用户级 rootless Podman，不是 Host rootful Podman 的管理入口。
 

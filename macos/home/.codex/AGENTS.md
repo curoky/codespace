@@ -20,8 +20,8 @@
   Java CLI 用 `java-tool` 安装到 `~/.local/opt/java/tools`，不使用 Homebrew 安装 JDK。
 - standalone tools 由 `macos/binman.yaml` 声明并安装到 `~/.local`；Homebrew 软件
   由 `macos/Brewfile` 声明。
-- 缺少系统软件、全局 CLI 或 runtime 时，说明用途并使用
-  `.agents/skills/manage-macos-environment` 中对应的 maintenance 操作，不执行未声明的临时安装。
+- 确认缺少系统软件、全局 CLI 或 runtime 时，禁止自行安装或临时下载执行（如 `npx`/`dlx`/`uvx`/`curl | sh`）；
+  立即停止并询问用户，说明缺失工具、用途及对应 `manage-macos-environment` 安装方式，待用户安装后再继续。
 
 ## Engineering Principles
 
