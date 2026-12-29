@@ -20,7 +20,7 @@ from pydantic import (
 )
 
 CONFIG_PATH = Path("/etc/codespace/config.yaml")
-RUNTIME_DIR = Path("/run/codespace")
+RUNTIME_DIR = Path("/tmp/codespace")  # noqa: S108 - private directory on the container tmpfs
 LISTEN_ADDRESS = "0.0.0.0"  # noqa: S104 - the dedicated bridge is published on Mac loopback
 WEB_PORT = 8003
 DYNAMIC_PORTS = range(40000, 41000)

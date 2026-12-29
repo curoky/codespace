@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
 from ipaddress import ip_address
 from typing import cast
 
@@ -18,7 +19,32 @@ from control.shared.config import (
     ResourceKind,
     Target,
 )
-from control.shared.protocol import ContainerInfo, PublishedPort
+
+
+@dataclass(frozen=True, slots=True)
+class PublishedPort:
+    target: int
+    published: int
+    host_ip: str
+    protocol: str
+
+
+@dataclass(frozen=True, slots=True)
+class ContainerInfo:
+    """Normalized runtime state for one managed Workspace or Service container."""
+
+    kind: ResourceKind
+    name: str
+    host: str
+    container_id: str
+    image: str
+    status: str
+    ip: str | None
+    published_ports: list[PublishedPort] = field(default_factory=list)
+
+    @property
+    def target(self) -> Target:
+        return Target(self.kind, self.name, self.host)
 
 
 def list_containers(

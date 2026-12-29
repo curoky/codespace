@@ -2,47 +2,36 @@
 
 ## Scope
 
-从 Mac 的 Podman Machine 管理 Linux Host 上的 Workspace、Service 和 SSH 转发。Web 提供本机
-HTTP API，独立的隧道进程监听远端容器事件并管理 OpenSSH。开发或评审前先读 [DESIGN.md](DESIGN.md)。
+在 Mac 的 rootful Podman Machine 中运行一个本地 HTTP 服务，管理远端 Linux Host 上的 Workspace、
+Service 和访问它们的 SSH 转发。整个 Control 容器一起替换。镜像、挂载和现场验收见 [DESIGN.md](DESIGN.md)。
 
 ## Key Contracts
 
-- **业务入口与所有权。** 目标为本机 HTTP API 和 Dashboard，部署及维护操作统一由 Web 执行。
-  隧道进程独占每台 Host 的两个 OpenSSH master。管理连接承载 Host 命令与 Podman API，数据连接
-  承载 Workspace 和 Service 的 TCP 转发，两者分别重连。Web 读取实际状态或限时等待，Mac SSH 别名
-  由隧道进程维护。改动 socket 命名或转发前，先读 [Socket layout](DESIGN.md#socket-layout) 和
-  [Connection recovery](DESIGN.md#connection-recovery)。
-- **配置与私有镜像。** 每个 `(project/service, host)` 至多一个实例。[示例](config.example.yaml) 与
-  [schema](src/control/shared/config.py) 定义部署配置，`container` 按 Compose 语义透传 Podman。
-  GHCR 发布 Web、Tunnel 和 s6 的通用镜像。`control/config.yaml` 与 `tools/csecret/secrets.json`
-  仅由 Mac 的 [Dockerfile.private](Dockerfile.private) 写入本地私有镜像。
-  Mac 端只有 `~/.ssh/codespace/` 用于持久写回。远端 Host 认证输入按实际来源独立只读挂载，
-  Workspace 登录私钥归 Mac 客户端。改动前先读 [Mounts and file access](DESIGN.md#mounts-and-file-access)。
-- **实例与信任。** Web 的变更和配对按 Host 互斥，按完整容器 ID 执行。Web 登记经受信 Host 取得的
-  Workspace host 公钥，隧道进程只发布登记匹配的别名，按实例和端点回收转发，并带断线退避。
-  T3 配对要求本机同源请求并禁止缓存。Workspace deploy 私钥由 Workspace 持有。
-- **远端影响。** Workspace 镜像拥有容器内约定，Control 通过 `podman exec -u x` 调用
-  [workspace](../remote/workspace/rootfs/opt/codespace/bin/workspace)，专用环境和路径由镜像管理。
-  远端 rootful Podman API 经 SSH 访问。受管容器中，远端 Host socket 的挂载仅授予 Image Maintenance。
-  删除默认保留数据，维护默认 dry-run，prune 只清理可证实受管且已闲置的对象，跨 Host 按项报告结果。
+- 每个 `(project/service, host)` 至多一个实例。[部署配置](config.example.yaml) 及其
+  [schema](src/control/shared/config.py) 定义 placement 与 Compose 风格的容器选项。
+- 每台 Host 共用一条 OpenSSH master。Tunnel 串行更新该 Host 的监听和别名，Web 读取已发布的快照。
+  部署、删除和配对按 Host 互斥，获取实例后按完整容器 ID 操作。
+- Web 从受信 Host 的 `workspace ready` 登记实例及其公钥。只有登记匹配且端口已绑定时才发布
+  Workspace SSH 别名。T3 配对要求本机同源请求，返回的凭据禁止缓存。
+- 日常删除保留远端数据。维护默认 dry-run，prune 只清理可确认归属且已闲置的资源。受管容器中只有
+  Image Maintenance 可挂载远端 Host 的 Podman socket。Workspace 内的操作通过
+  [workspace CLI](../remote/workspace/rootfs/opt/codespace/bin/workspace) 以用户 `x` 执行。
 
-## Source layout
+## Main Flows
 
-| Python 包 | 进程与职责 |
+1. 在 Mac 运行 `task control:rebuild` 拉取通用镜像，构建含本机配置与凭据的私有镜像，替换容器并检查首页。
+   Machine 运行且私有镜像就绪时可直接运行 [Bash 启动器](start-container.sh)。
+2. Control 启动后读取配置、清理生成的旧别名并为每台 Host 启动扫描。断线后的重连、端口选择和 SSH
+   路由写回见 [Tunnel lifecycle](DESIGN.md#tunnel-lifecycle)。
+3. 运行 `task check` 和 `uv run --project control --locked pytest control/tests`。修改 Workspace CLI 合同时
+   同步运行 [Workspace CLI 测试](../remote/workspace/tests/test_workspace_cli.py)。端口发布、跳板与配对在目标 Mac 验收。
+
+## Architecture
+
+| 入口 | 职责 |
 | --- | --- |
-| [control.web](src/control/web/) | 公共 HTTP、部署、维护、T3 配对和 Workspace 公钥登记。[HostAccess](src/control/web/host_access.py) 通过私有 HTTP 获取转发状态，通过管理 socket 执行 Host 命令和 Podman 操作。 |
-| [control.tunnel](src/control/tunnel/) | [私有 HTTP 服务](src/control/tunnel/app.py) 启动每台 Host 的 [worker](src/control/tunnel/worker.py)，负责建立和恢复两条 SSH 连接、按事件更新转发、发布 Mac SSH 别名。 |
-| [control.shared](src/control/shared/) | 两端共用的配置、[HTTP 消息结构](src/control/shared/protocol.py)、[socket 路径](src/control/shared/sockets.py)、只读容器清单与 SSH 文件格式。 |
-
-进程专属代码放入其所属包。两个进程包只依赖自己的实现和 `control.shared`，共享包独立于两端。
-
-## Development and validation
-
-[发布工作流](../.github/workflows/publish-control-container-image.yaml) 从 `control/` 构建
-[通用镜像](Dockerfile)。Mac 运行 `task control:rebuild` 更新私有镜像并替换容器。
-已有镜像可通过[启动器](start-container.py) 离线重建。只读认证挂载在 Mac 一次性声明，
-公钥登记留在唯一的可写挂载，socket 和路由由 Tunnel 重建。见 [Deployment](DESIGN.md#deployment)。
-
-运行 `task check` 与 `uv run --project control --locked pytest control/tests`。变更 Workspace
-交互合同时同步运行 [Workspace CLI 测试](../remote/workspace/tests/test_workspace_cli.py)。
-T3、SSH 认证与 loopback 端口发布从目标 Mac 验收。
+| [Web](src/control/web/app.py) · [Runtime](src/control/web/runtime.py) | 公共 HTTP、Dashboard、每台 Host 的后台循环与业务操作锁。 |
+| [Lifecycle](src/control/web/lifecycle.py) · [Maintenance](src/control/web/maintenance.py) | 部署、删除、配对与远端维护。需要转发时直接调用该 Host 的 Tunnel。 |
+| [HostConnection](src/control/host.py) · [Host commands](src/control/host_commands.py) | 管理 SSH master，提供 Podman client、SSH 命令与转发原语。 |
+| [Tunnel](src/control/tunnel/manager.py) | 根据运行实例选择端点，增删实际监听、发布别名和快照。 |
+| [Shared](src/control/shared/) | 配置、只读 Podman 清单与持久的 SSH 登记格式。 |

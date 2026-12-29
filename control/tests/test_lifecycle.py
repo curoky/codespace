@@ -9,10 +9,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from control.shared import inventory, ssh_files
+from control import host_commands
+from control.shared import ssh_files
 from control.shared.config import Config, ResourceConflict, Target
-from control.shared.sockets import SSHRoute
-from control.web import containers, deploy_keys, host_commands, lifecycle
+from control.web import containers, deploy_keys, lifecycle
 
 _HOST_BLOB = base64.b64encode(
     b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + b"\x11" * 32
@@ -52,26 +52,20 @@ def _config() -> Config:
     )
 
 
-class _FakeTransport:
+class _FakeTunnels:
     def __init__(self) -> None:
-        self.closed_forwards: list[tuple[str, str]] = []
-        self.forwarded: list[tuple[str, str, int, bool, int]] = []
-        self._client = SimpleNamespace(name="fake-client")
+        self.connection = SimpleNamespace(client=object())
+        self.released: list[str] = []
+        self.forwarded: list[tuple[str, int]] = []
 
-    def client(self, _host: str) -> object:
-        return self._client
+    def release(self, cid: str) -> None:
+        self.released.append(cid)
 
-    def route(self, host: str) -> SSHRoute:
-        return SSHRoute(host)
+    def forget_container(self, cid: str) -> None:
+        assert cid in self.released
 
-    def data_paths(self, _host: str) -> host_commands.HostDataPaths:
-        return host_commands.HostDataPaths("/home/ops/codespace")
-
-    def wait_released(self, host: str, container_id: str) -> None:
-        self.closed_forwards.append((host, container_id))
-
-    def port(self, host: str, cid: str, port: int, *, demand: bool, wait: int = 20) -> int:
-        self.forwarded.append((host, cid, port, demand, wait))
+    def ensure_port(self, cid: str, port: int) -> int:
+        self.forwarded.append((cid, port))
         return 50010
 
 
@@ -82,7 +76,12 @@ def test_deploy_and_remove_workspace_uses_cohesive_container_cli(
     monkeypatch.setattr(ssh_files, "SSH_KNOWN_HOSTS_DIR", tmp_path / "known_hosts.d")
 
     config = _config()
-    transport = _FakeTransport()
+    tunnels = _FakeTunnels()
+    monkeypatch.setattr(
+        host_commands,
+        "resolve_data_paths",
+        lambda _: host_commands.HostDataPaths("/home/ops/codespace"),
+    )
     created_calls: list[tuple[Target, str, dict[str, object], str | None]] = []
     exec_calls: list[list[str]] = []
     registered: list[tuple[str, str, str, str, str]] = []
@@ -145,7 +144,7 @@ def test_deploy_and_remove_workspace_uses_cohesive_container_cli(
         with pytest.raises(RuntimeError, match="command failed"):
             lifecycle.deploy_workspace(
                 config,
-                transport,  # type: ignore[arg-type]
+                tunnels,  # type: ignore[arg-type]
                 {"github": "gh-tok"},
                 "demo",
                 "cpu1",
@@ -160,7 +159,7 @@ def test_deploy_and_remove_workspace_uses_cohesive_container_cli(
 
     lifecycle.deploy_workspace(
         config,
-        transport,  # type: ignore[arg-type]
+        tunnels,  # type: ignore[arg-type]
         {"github": "gh-tok"},
         "demo",
         "cpu1",
@@ -195,7 +194,7 @@ def test_deploy_and_remove_workspace_uses_cohesive_container_cli(
     monkeypatch.setattr(host_commands, "list_data_dirs", lambda _r, root: [f"{root}/demo"])
     lifecycle.remove_workspace(
         config,
-        transport,  # type: ignore[arg-type]
+        tunnels,  # type: ignore[arg-type]
         {"github": "gh-tok"},
         "demo",
         "cpu1",
@@ -203,12 +202,17 @@ def test_deploy_and_remove_workspace_uses_cohesive_container_cli(
     )
     assert revoked == [("github", "gh-tok", "curoky/demo", "workspace:demo@cpu1")]
     assert purged == [("/home/ops/codespace/workspaces", "/home/ops/codespace/workspaces/demo")]
-    assert transport.closed_forwards == [("cpu1", "1" * 64)]
+    assert tunnels.released == ["1" * 64]
     assert not (tmp_path / "known_hosts.d/space-demo-cpu1").exists()
 
 
 def test_retry_delete_after_provider_failure(monkeypatch: pytest.MonkeyPatch) -> None:
-    config, transport = _config(), _FakeTransport()
+    config, tunnels = _config(), _FakeTunnels()
+    monkeypatch.setattr(
+        host_commands,
+        "resolve_data_paths",
+        lambda _: host_commands.HostDataPaths("/home/ops/codespace"),
+    )
     remaining = [
         SimpleNamespace(id="a" * 64, stop=lambda **kw: None, remove=lambda: remaining.clear())
     ]
@@ -228,11 +232,11 @@ def test_retry_delete_after_provider_failure(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(host_commands, "list_data_dirs", lambda *_: [])
     with pytest.raises(RuntimeError, match="failed to revoke"):
         lifecycle.remove_workspace(
-            config, transport, {"github": "fixture"}, "demo", "cpu1", purge=True
+            config, tunnels, {"github": "fixture"}, "demo", "cpu1", purge=True
         )
     assert not remaining
     assert lifecycle.remove_workspace(
-        config, transport, {"github": "fixture"}, "demo", "cpu1", purge=True
+        config, tunnels, {"github": "fixture"}, "demo", "cpu1", purge=True
     ) == (False, False)
     assert revoked == ["workspace:demo@cpu1", "workspace:demo@cpu1"]
 
@@ -241,7 +245,7 @@ def test_pair_t3_requires_same_ready_instance_and_port(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     config = _config()
-    transport = _FakeTransport()
+    tunnels = _FakeTunnels()
     running = SimpleNamespace(
         id="1" * 64,
         attrs={
@@ -259,29 +263,28 @@ def test_pair_t3_requires_same_ready_instance_and_port(
         lambda _c, _name, cmd, **_kw: (0, json.dumps({"credential": "pair-xyz"}), ""),
     )
 
-    pairing = lifecycle.pair_t3(config, transport, "demo", "cpu1")  # type: ignore[arg-type]
+    pairing = lifecycle.pair_t3(config, tunnels, "demo", "cpu1")  # type: ignore[arg-type]
     assert pairing.port == 50010
     assert pairing.credential.get_secret_value() == "pair-xyz"
-    assert transport.forwarded == [
-        ("cpu1", "1" * 64, 8040, False, 20),
-        ("cpu1", "1" * 64, 8040, False, 0),
+    assert tunnels.forwarded == [
+        ("1" * 64, 8040),
+        ("1" * 64, 8040),
     ]
 
     stopped = SimpleNamespace(id="1" * 64, attrs={"State": {"Status": "exited"}})
     monkeypatch.setattr(containers, "require_container", lambda _c, _t: stopped)
     with pytest.raises(ResourceConflict, match="not running"):
-        lifecycle.pair_t3(config, transport, "demo", "cpu1")  # type: ignore[arg-type]
+        lifecycle.pair_t3(config, tunnels, "demo", "cpu1")  # type: ignore[arg-type]
 
 
 def test_pairing_discards_credential_when_alias_moves(monkeypatch: pytest.MonkeyPatch) -> None:
     config = _config()
-    transport = _FakeTransport()
+    tunnels = _FakeTunnels()
     old, new = (
         SimpleNamespace(id=char * 64, attrs={"State": {"Status": "running"}}) for char in ("a", "b")
     )
     instances = iter((old, new))
     monkeypatch.setattr(containers, "require_container", lambda client, target: next(instances))
-    monkeypatch.setattr(inventory, "published_ports", lambda container: [])
 
     def issue(
         client: object, cid: str, command: list[str], *, timeout: float
@@ -291,7 +294,7 @@ def test_pairing_discards_credential_when_alias_moves(monkeypatch: pytest.Monkey
 
     monkeypatch.setattr(containers, "exec_container", issue)
     with pytest.raises(ResourceConflict, match="changed during pairing"):
-        lifecycle.pair_t3(config, transport, "demo", "cpu1")  # type: ignore[arg-type]
+        lifecycle.pair_t3(config, tunnels, "demo", "cpu1")  # type: ignore[arg-type]
 
 
 def test_enroll_matches_preexisting_pinned_key(
@@ -326,8 +329,8 @@ def test_enroll_matches_preexisting_pinned_key(
 
     monkeypatch.setattr(containers, "exec_container", execute)
     with pytest.raises(ResourceConflict, match="differs"):
-        lifecycle.enroll_workspace(cfg, _FakeTransport(), "demo", "cpu1")  # type: ignore[arg-type]
+        lifecycle.enroll_workspace(cfg, _FakeTunnels(), "demo", "cpu1")  # type: ignore[arg-type]
     assert path.read_text() == previous
     public_key = _HOST_BLOB
-    assert lifecycle.enroll_workspace(cfg, _FakeTransport(), "demo", "cpu1") == cid  # type: ignore[arg-type]
+    assert lifecycle.enroll_workspace(cfg, _FakeTunnels(), "demo", "cpu1") == cid  # type: ignore[arg-type]
     assert ssh_files.enrolled(target, cid)

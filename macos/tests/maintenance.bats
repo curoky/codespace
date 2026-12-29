@@ -61,6 +61,26 @@ setup() {
   [ ! -e "$HOME/.atuin/data" ]
 }
 
+@test "Kerberos profile uses a private cache directory before the first ticket is issued" {
+  local profile="$HOME/Library/Preferences/edu.mit.Kerberos" cache="$HOME/.local/state/krb5"
+  mkdir -p "$HOME/Library/Preferences"
+  printf 'old profile\n' >"$BATS_TEST_TMPDIR/old-profile"
+  ln -s "$BATS_TEST_TMPDIR/old-profile" "$profile"
+
+  run "$MACOS_DIR/maintenance/home-links.sh"
+  [ "$status" -eq 0 ]
+  [ ! -L "$profile" ]
+  [ "$(<"$BATS_TEST_TMPDIR/old-profile")" = 'old profile' ]
+  grep -Fx "default_cc_name = FILE:$cache/krb5_ccache" "$profile"
+  grep -Fx "default_ccache_name = FILE:$cache/krb5_ccache" "$profile"
+  [ -d "$cache" ]
+  [ ! -e "$cache/krb5_ccache" ]
+  printf 'fixture ticket\n' >"$cache/krb5_ccache"
+  run "$MACOS_DIR/maintenance/home-links.sh"
+  [ "$status" -eq 0 ]
+  [ "$(<"$cache/krb5_ccache")" = 'fixture ticket' ]
+}
+
 @test "Atuin login reads credentials from the fixed checkout without a Home launcher" {
   local cli="$HOME/workspace/codespace/tools/csecret/csecret.sh"
   mkdir -p "$(dirname "$cli")"

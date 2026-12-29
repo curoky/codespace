@@ -1,1 +1,1 @@
-"""Contracts and readers used by both Control processes."""
+"""Control configuration, inventory and Workspace SSH file formats."""

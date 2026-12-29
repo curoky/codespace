@@ -20,6 +20,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import Scope
 
+from control.host import TransportError
 from control.shared.config import (
     HostId,
     ResourceConflict,
@@ -29,8 +30,7 @@ from control.shared.config import (
     describe_error,
     load_config,
 )
-from control.shared.protocol import Forward
-from control.shared.sockets import TransportError
+from control.tunnel.manager import Forward
 from control.web import lifecycle, maintenance
 from control.web.runtime import Operation, Progress, Runtime
 
@@ -98,7 +98,7 @@ def _tunnel_views(tunnels: list[Forward]) -> list[dict[str, object]]:
 
 def build_dashboard(runtime: Runtime) -> dict[str, object]:
     config = runtime.config
-    views = runtime.transport.snapshots()
+    views = [tunnels.view for tunnels in runtime.hosts.values()]
     containers = {(i.kind, i.name, i.host): i for v in views for i in v.containers}
     tunnels = {
         (v.host, i.target.id): [f for f in v.forwards if f.container_id == i.container_id]
@@ -109,10 +109,8 @@ def build_dashboard(runtime: Runtime) -> dict[str, object]:
     hosts = [
         {
             "id": v.host,
-            "status": "online" if v.verified else "offline" if not v.management else "loading",
-            "container_count": len(v.containers) if v.verified else None,
-            "management": v.management,
-            "forwarding": v.forwarding,
+            "status": v.status,
+            "container_count": len(v.containers) if v.status == "online" else None,
             "error": v.error,
         }
         for v in views
@@ -201,7 +199,7 @@ def build_dashboard(runtime: Runtime) -> dict[str, object]:
         services.append({"id": service_id, "hosts": placements})
 
     return {
-        "refreshing": False,
+        "refreshing": any(view.status == "loading" for view in views),
         "busy": any(op.status in {"queued", "running"} for op in operations.values()),
         "hosts": hosts,
         "projects": projects,
@@ -233,7 +231,12 @@ def _create_router(runtime: Runtime) -> APIRouter:
 
     def read_logs(target: Target, response: Response) -> dict[str, str]:
         response.headers["Cache-Control"] = "no-store"
-        return {"logs": operations.redact(lifecycle.read_logs(config, runtime.transport, target))}
+        config.require_target(target.kind, target.name, target.host)
+        return {
+            "logs": operations.redact(
+                lifecycle.read_logs(runtime.hosts[target.host].connection, target)
+            )
+        }
 
     @api.get("/dashboard")
     def dashboard(response: Response) -> dict[str, object]:
@@ -252,7 +255,7 @@ def _create_router(runtime: Runtime) -> APIRouter:
             target,
             background,
             lambda stage: lifecycle.deploy_workspace(
-                config, runtime.transport, runtime.tokens, project, host, mode=mode, stage=stage
+                config, runtime.hosts[host], runtime.tokens, project, host, mode=mode, stage=stage
             ),
         )
 
@@ -279,7 +282,7 @@ def _create_router(runtime: Runtime) -> APIRouter:
                 target,
                 lambda stage: lifecycle.remove_workspace(
                     config,
-                    runtime.transport,
+                    runtime.hosts[host],
                     runtime.tokens,
                     project,
                     host,
@@ -300,7 +303,7 @@ def _create_router(runtime: Runtime) -> APIRouter:
         target = config.require_target("workspace", project, host)
         cid = run_now(
             target,
-            lambda _stage: lifecycle.enroll_workspace(config, runtime.transport, project, host),
+            lambda _stage: lifecycle.enroll_workspace(config, runtime.hosts[host], project, host),
         )
         return {"container_id": cid}
 
@@ -313,7 +316,9 @@ def _create_router(runtime: Runtime) -> APIRouter:
         target = config.require_target("workspace", project, host)
         pairing = run_now(
             target,
-            lambda stage: lifecycle.pair_t3(config, runtime.transport, project, host, stage=stage),
+            lambda stage: lifecycle.pair_t3(
+                config, runtime.hosts[host], project, host, stage=stage
+            ),
         )
         return JSONResponse(
             {
@@ -336,7 +341,7 @@ def _create_router(runtime: Runtime) -> APIRouter:
             target,
             background,
             lambda stage: lifecycle.apply_service(
-                config, runtime.transport, service, host, stage=stage
+                config, runtime.hosts[host], service, host, stage=stage
             ),
         )
 
@@ -352,7 +357,7 @@ def _create_router(runtime: Runtime) -> APIRouter:
             return run_now(
                 target,
                 lambda stage: lifecycle.remove_service(
-                    config, runtime.transport, service, host, purge=purge, stage=stage
+                    config, runtime.hosts[host], service, host, purge=purge, stage=stage
                 ),
             )
 
@@ -371,11 +376,9 @@ def _create_router(runtime: Runtime) -> APIRouter:
     @api.get("/status")
     def status() -> dict[str, object]:
         hosts = []
-        for view in runtime.transport.snapshots():
+        for tunnels in runtime.hosts.values():
+            view = tunnels.view
             item = view.model_dump()
-            item["status"] = (
-                "online" if view.verified else "offline" if not view.management else "loading"
-            )
             for row, info in zip(item["containers"], view.containers, strict=True):
                 if info.kind == "workspace":
                     row["ssh_alias"] = info.target.ssh_alias
@@ -406,7 +409,7 @@ def _create_router(runtime: Runtime) -> APIRouter:
     def secrets_sync(options: ApplyOptions = DEFAULT_APPLY) -> dict[str, object]:
         return maintain(
             lambda host: maintenance.sync_secrets(
-                config, runtime.transport, host, apply=options.apply
+                config, runtime.hosts[host].connection, apply=options.apply
             )
         )
 
@@ -414,7 +417,7 @@ def _create_router(runtime: Runtime) -> APIRouter:
     def toolpack_sync(options: ToolpackOptions = DEFAULT_TOOLPACK) -> dict[str, object]:
         return maintain(
             lambda host: maintenance.sync_toolpack(
-                config, runtime.transport, host, apply=options.apply, force=options.force
+                config, runtime.hosts[host].connection, apply=options.apply, force=options.force
             )
         )
 
@@ -422,7 +425,7 @@ def _create_router(runtime: Runtime) -> APIRouter:
     def prune_workspaces(options: ApplyOptions = DEFAULT_APPLY) -> dict[str, object]:
         return maintain(
             lambda host: maintenance.prune_workspaces(
-                config, runtime.transport, host, apply=options.apply
+                config, runtime.hosts[host].connection, apply=options.apply
             )
         )
 
@@ -430,7 +433,7 @@ def _create_router(runtime: Runtime) -> APIRouter:
     def prune_keys(options: ApplyOptions = DEFAULT_APPLY) -> dict[str, object]:
         return maintain(
             lambda host: maintenance.prune_deploy_keys(
-                config, runtime.transport, host, runtime.tokens, apply=options.apply
+                config, runtime.hosts[host].connection, runtime.tokens, apply=options.apply
             )
         )
 
@@ -450,10 +453,8 @@ def create_app(*, runtime: Runtime | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
-        try:
+        with runtime.running():
             yield
-        finally:
-            runtime.transport.close()
 
     app = FastAPI(
         title="codespace", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None

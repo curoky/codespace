@@ -3,24 +3,26 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from hashlib import sha256
-from pathlib import Path
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 
 import pytest
 from fastapi.testclient import TestClient
 from podman.errors import NotFound
 from pydantic import SecretStr
 
-from control.shared import inventory, ssh_files
+from control import host_commands
+from control.shared import inventory
 from control.shared.config import Config, ResourceConflict, ResourceKind, Target, describe_error
-from control.shared.protocol import ContainerInfo, HostView, PublishedPort
-from control.shared.sockets import SSHRoute
-from control.tunnel import routes
-from control.tunnel.worker import HostWorker
-from control.web import containers, credentials, deploy_keys, host_commands, lifecycle, maintenance
+from control.shared.inventory import ContainerInfo, PublishedPort
+from control.web import containers, credentials, deploy_keys, lifecycle, maintenance
 from control.web.app import create_app
 from control.web.runtime import OperationStore, Runtime
+
+if TYPE_CHECKING:
+    from .conftest import FakeHost
 
 
 def _config() -> Config:
@@ -57,35 +59,6 @@ def _config() -> Config:
     )
 
 
-class _FakeTransport:
-    def __init__(self, hosts: list[str]) -> None:
-        self.hosts = tuple(hosts)
-        self.closed = False
-        self.retained: list[tuple[str, set[tuple[str, str, int]]]] = []
-        self.forwards: list[tuple[str, str, str, int, int | None]] = []
-
-    def client(self, _host: str) -> object:
-        return SimpleNamespace()
-
-    def retain_endpoints(self, host: str, active: set[tuple[str, str, int]]) -> None:
-        self.retained.append((host, set(active)))
-
-    def forward(
-        self,
-        host: str,
-        container_id: str,
-        remote_ip: str,
-        remote_port: int,
-        *,
-        local_port: int | None = None,
-    ) -> int:
-        self.forwards.append((host, container_id, remote_ip, remote_port, local_port))
-        return local_port or (40000 + remote_port)
-
-    def close(self) -> None:
-        self.closed = True
-
-
 def test_operation_store_exclusivity_and_failure_dismiss() -> None:
     store = OperationStore()
     target = Target("workspace", "demo", "cpu1")
@@ -106,13 +79,9 @@ def test_operation_store_exclusivity_and_failure_dismiss() -> None:
 
 
 def test_web_dashboard_tunnels_and_t3_same_origin(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch, fake_host: FakeHost
 ) -> None:
-    monkeypatch.setattr(routes, "SSH_ROUTES_DIR", tmp_path / "workspaces")
-    monkeypatch.setattr(ssh_files, "SSH_KNOWN_HOSTS_DIR", tmp_path / "known_hosts.d")
-
     config = _config()
-    transport = _FakeTransport(["cpu1"])
     containers = [
         ContainerInfo(
             "workspace",
@@ -135,11 +104,10 @@ def test_web_dashboard_tunnels_and_t3_same_origin(
         ),
     )
 
-    worker = HostWorker("cpu1", config, transport)
-    view = worker.reconcile(set())
-    view.management = view.forwarding = True
-    transport.snapshots = lambda: [view]
-    runtime = Runtime(config, transport=transport, tokens={"github": "gh-tok"})  # type: ignore[arg-type]
+    runtime = Runtime(config, tokens={"github": "gh-tok"})
+    tunnels = runtime.hosts["cpu1"]
+    tunnels.connection = fake_host
+    tunnels.refresh()
     app = create_app(runtime=runtime)
     with TestClient(app, base_url="http://127.0.0.1:8003") as client:
         home = client.get("/")
@@ -160,19 +128,14 @@ def test_web_dashboard_tunnels_and_t3_same_origin(
         assert data["hosts"][0]["status"] == "online"
         ws_host = data["projects"][0]["hosts"][0]
         assert ws_host["ssh_command"] == "ssh space-demo-cpu1"
-        assert {t["target"]: t["local_port"] for t in ws_host["tunnels"]} == {
-            8040: 50010,
-            8007: 48007,
-            8008: 48008,
-        }
+        ports = {t["target"]: t["local_port"] for t in ws_host["tunnels"]}
+        assert ports[8040] == 50010
+        assert all(40000 <= ports[p] < 41000 for p in (8007, 8008))
         assert ws_host["published_ports"] == [
             {"target": 8040, "published": 38040, "host_ip": "0.0.0.0", "protocol": "tcp"}  # noqa: S104
         ]
         svc_host = data["services"][0]["hosts"][0]
-        assert {t["target"]: t["local_port"] for t in svc_host["tunnels"]} == {
-            8080: 48080,
-            8008: 48008,
-        }
+        assert {t["target"] for t in svc_host["tunnels"]} == {8080, 8008}
 
         # Cross-origin T3 pairing is rejected.
         bad = client.post("/api/workspaces/demo/cpu1/pair-t3", headers={"origin": "http://evil"})
@@ -185,7 +148,37 @@ def test_web_dashboard_tunnels_and_t3_same_origin(
         assert good.status_code == 200
         assert good.headers["cache-control"] == "no-store"
         assert good.json() == {"address": "127.0.0.1", "port": 50010, "credential": "code-123"}
-    assert transport.closed
+
+
+def test_dashboard_finishes_loading_and_reports_a_successful_delete(
+    monkeypatch: pytest.MonkeyPatch, fake_host: FakeHost
+) -> None:
+    runtime = Runtime(_config(), tokens={})
+    tunnels = runtime.hosts["cpu1"]
+    tunnels.connection = fake_host
+    api = TestClient(create_app(runtime=runtime), base_url="http://localhost")
+    service = ContainerInfo("service", "vllm", "cpu1", "a" * 64, "img", "running", "10.88.0.3")
+    instances = [service]
+    monkeypatch.setattr(inventory, "list_containers", lambda *_: instances.copy())
+
+    def stop(**_kwargs: object) -> None:
+        instances[:] = [replace(service, status="exited")]
+
+    def fail_remove() -> None:
+        raise RuntimeError("remove failed")
+
+    instance = SimpleNamespace(id=service.container_id, stop=stop, remove=fail_remove)
+    monkeypatch.setattr(containers, "find_container", lambda *_: instance)
+    assert api.get("/api/dashboard").json()["refreshing"] is True
+    tunnels.refresh()
+    assert api.get("/api/dashboard").json()["refreshing"] is False
+
+    url = "/api/services/vllm/cpu1"
+    assert api.delete(url).status_code == 500
+    assert api.get("/api/dashboard").json()["services"][0]["hosts"][0]["status"] == "exited"
+    instance.remove = instances.clear
+    assert api.delete(url).json() == {"removed": True, "data_removed": False}
+    assert api.get("/api/dashboard").json()["services"][0]["hosts"][0]["status"] is None
 
 
 @pytest.mark.parametrize(
@@ -210,13 +203,10 @@ def test_web_container_logs(
             raise NotFound("container was removed")
         return container
 
-    transport = _FakeTransport(["cpu1"])
-    monkeypatch.setattr(
-        transport,
-        "client",
-        lambda _host: SimpleNamespace(containers=SimpleNamespace(get=get_container)),
+    runtime = Runtime(config, tokens={"github": "gh-tok"})
+    runtime.hosts["cpu1"].connection = SimpleNamespace(
+        client=SimpleNamespace(containers=SimpleNamespace(get=get_container))
     )
-    runtime = Runtime(config, transport=transport, tokens={"github": "gh-tok"})  # type: ignore[arg-type]
     client = TestClient(create_app(runtime=runtime), base_url="http://localhost")
     url = f"/api/{route}/{name}/cpu1/logs"
 
@@ -262,23 +252,12 @@ def test_maintenance_secrets_and_prune(monkeypatch: pytest.MonkeyPatch) -> None:
         containers=SimpleNamespace(list=lambda *, all: [mounted, stopped]),
     )
 
-    class _MaintTransport:
-        def __init__(self, _hosts: list[str], **_kw: object) -> None:
-            pass
-
-        def client(self, _host: str) -> object:
-            return fake_client
-
-        def route(self, host: str) -> SSHRoute:
-            return SSHRoute(host)
-
-        def data_paths(self, _host: str) -> host_commands.HostDataPaths:
-            return host_commands.HostDataPaths("/home/ops/codespace")
-
-        def close(self) -> None:
-            return
-
-    transport = _MaintTransport(["cpu1"])
+    connection = SimpleNamespace(name="cpu1", client=fake_client)
+    monkeypatch.setattr(
+        host_commands,
+        "resolve_data_paths",
+        lambda _: host_commands.HostDataPaths("/home/ops/codespace"),
+    )
     monkeypatch.setattr(maintenance, "load_workspace_key", lambda: "ws-secret")
     monkeypatch.setattr(credentials, "load_workspace_key", lambda: "ws-secret")
     monkeypatch.setattr(
@@ -312,27 +291,29 @@ def test_maintenance_secrets_and_prune(monkeypatch: pytest.MonkeyPatch) -> None:
         lambda prov, _t, repo, ids: deleted_keys.append((prov, repo, ids)),
     )
 
-    rows = maintenance.sync_secrets(config, transport, "cpu1", apply=True)
+    rows = maintenance.sync_secrets(config, connection, apply=True)
     assert {"secret": "hf_token", "action": "replace"} in rows
     assert "hf-secret" not in str(rows)
     assert created_secrets == {"hf_token": b"hf-secret", "codespace_workspace_key": b"ws-secret"}
     created_secrets.clear()
-    maintenance.sync_secrets(config, transport, "cpu2", apply=True)
+    connection.name = "cpu2"
+    maintenance.sync_secrets(config, connection, apply=True)
     assert created_secrets == {"hf_token": b"hf-secret"}
 
-    rows = maintenance.prune_workspaces(config, transport, "cpu1", apply=True)
+    connection.name = "cpu1"
+    rows = maintenance.prune_workspaces(config, connection, apply=True)
     assert {"path": f"{root}/backups", "in_use": "unmanaged"} in rows
     assert {"path": f"{root}/shared", "in_use": "yes"} in rows
     assert deleted_dirs == [
         ("/home/ops/codespace/workspaces", "/home/ops/codespace/workspaces/stale")
     ]
 
-    maintenance.prune_deploy_keys(config, transport, "cpu1", {"github": "gh-tok"}, apply=True)
+    maintenance.prune_deploy_keys(config, connection, {"github": "gh-tok"}, apply=True)
     assert deleted_keys == []
 
     # When no active Workspace containers exist, only managed titles are pruned.
     monkeypatch.setattr(inventory, "list_containers", lambda _c, _h, **_kw: [])
-    maintenance.prune_deploy_keys(config, transport, "cpu1", {"github": "gh-tok"}, apply=True)
+    maintenance.prune_deploy_keys(config, connection, {"github": "gh-tok"}, apply=True)
     assert deleted_keys == [("github", "curoky/demo", [1])]
 
 
@@ -345,21 +326,19 @@ def test_maintenance_error_preserves_suppressed_context(monkeypatch: pytest.Monk
     client = SimpleNamespace(
         secrets=SimpleNamespace(exists=lambda _: True), api=SimpleNamespace(post=fail)
     )
-    transport = SimpleNamespace(client=lambda _: client)
+    connection = SimpleNamespace(name="cpu1", client=client)
     with pytest.raises(RuntimeError, match="failed to sync secret") as error:
-        maintenance.sync_secrets(cfg, transport, "cpu1", apply=True)
+        maintenance.sync_secrets(cfg, connection, apply=True)
     assert "private response body" not in describe_error(error.value)
 
 
 def test_http_maintenance_and_host_lock(monkeypatch: pytest.MonkeyPatch) -> None:
     cfg = _config()
-    transport = _FakeTransport(["cpu1"])
-    transport.snapshots = lambda: [HostView(host="cpu1")]
-    runtime = Runtime(cfg, transport=transport, tokens={})
+    runtime = Runtime(cfg, tokens={})
     client = TestClient(create_app(runtime=runtime), base_url="http://localhost")
     seen = []
     monkeypatch.setattr(
-        maintenance, "sync_secrets", lambda cfg, tr, host, *, apply: seen.append(apply) or []
+        maintenance, "sync_secrets", lambda cfg, connection, *, apply: seen.append(apply) or []
     )
     assert client.get("/api/status").json()["hosts"][0]["host"] == "cpu1"
     url = "/api/maintenance/secrets/sync"

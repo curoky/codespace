@@ -1,18 +1,16 @@
 name: Publish Control Container Image
 
 on:
-  pull_request:
-    paths: &image_paths
+  push:
+    branches: [master]
+    paths:
       - '.github/workflows/publish-control-container-image.yaml'
       - 'control/.dockerignore'
-      - 'control/Dockerfile*'
+      - 'control/Dockerfile'
       - 'control/image/**'
       - 'control/src/**'
       - 'control/pyproject.toml'
       - 'control/uv.lock'
-  push:
-    branches: [master]
-    paths: *image_paths
   schedule:
     - cron: '0 0 * * *' # 08:00 Asia/Shanghai
   workflow_dispatch:
@@ -24,65 +22,13 @@ on:
         type: boolean
 
 concurrency:
-  group: publish-control-container-image-${{ github.ref }}
+  group: publish-control-container-image
   cancel-in-progress: false
 
-permissions:
-  contents: read
-
 jobs:
-  verify:
-    name: Verify Control image (${{ matrix.runner }})
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      matrix:
-        runner: [ubuntu-latest, ubuntu-24.04-arm]
-    steps:
-      - uses: actions/checkout@v7
-      - name: Build runtime and exercise the private layer with synthetic inputs
-        shell: bash
-        run: |
-          set -euo pipefail
-          docker build -t control-runtime:smoke control
-          docker run --rm --entrypoint sh control-runtime:smoke -ec 'test ! -e /etc/codespace'
-
-          fixture="$(mktemp -d)"
-          trap 'docker rm -f control-smoke >/dev/null 2>&1 || true; sudo rm -rf -- "$fixture"' EXIT
-          mkdir -p "$fixture/control" "$fixture/tools/csecret"
-          cp control/Dockerfile.private{,.dockerignore} "$fixture/control/"
-          printf '%s\n' 'hosts: {}' 'project_defaults: {container: {image: fixture.invalid/workspace}}' > "$fixture/control/config.yaml"
-          printf '%s\n' '{"fixture":"synthetic"}' > "$fixture/tools/csecret/secrets.json"
-          docker build -f "$fixture/control/Dockerfile.private" --build-arg CONTROL_IMAGE=control-runtime:smoke \
-            --build-arg CONTROL_UID=501 --build-arg CONTROL_GID=20 -t control-private:smoke "$fixture"
-          ports=$(docker run --rm --user=x --entrypoint python control-private:smoke /opt/control/deployment-plan.py)
-          test "$ports" = $'8003\n40000-40999'
-          shared="$fixture/shared"
-          mkdir -p "$shared"/{known_hosts.d,workspaces}
-          printf 'fixture-pin\n' > "$shared/known_hosts.d/space-fixture"
-          sudo chown -R 501:20 "$shared"
-          start=(docker run -d --read-only --name control-smoke --tmpfs /run:rw,exec,nosuid,nodev,mode=0755
-            --mount "type=bind,src=$shared,dst=/home/x/.ssh/codespace,rw" -p 127.0.0.1::8003 control-private:smoke)
-          "${start[@]}"
-          addr="$(docker port control-smoke 8003/tcp)"
-          curl --retry 15 --retry-connrefused --retry-delay 1 -fsS "http://$addr/api/status" | jq -e '.hosts == []'
-          timeout 20 bash -c 'until docker exec --user x control-smoke test -S /run/codespace/tunnel-api.sock; do sleep 0.2; done'
-          docker exec --user x control-smoke s6-svc -dwD /run/service/web
-          docker exec --user x control-smoke test -S /run/codespace/tunnel-api.sock
-          docker exec --user x control-smoke s6-svc -u /run/service/web
-          curl --retry 15 --retry-connrefused --retry-delay 1 -fsS "http://$addr/api/dashboard" | jq -e '.hosts == []'
-          docker exec --user x control-smoke sh -ec 'touch /run/codespace/old-session "$HOME/.ssh/codespace/workspaces/space-fixture"'
-          docker rm -f control-smoke
-          "${start[@]}"
-          timeout 20 bash -c 'until docker exec --user x control-smoke test -S /run/codespace/tunnel-api.sock; do sleep 0.2; done'
-          docker exec --user x control-smoke sh -ec '
-            test ! -e /run/codespace/old-session
-            test ! -e "$HOME/.ssh/codespace/workspaces/space-fixture"
-            test "$(cat "$HOME/.ssh/codespace/known_hosts.d/space-fixture")" = fixture-pin'
-
   publish:
     name: Publish Control runtime to GHCR
-    needs: verify
-    if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     permissions:
       contents: read

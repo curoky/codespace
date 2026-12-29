@@ -1,1 +1,1 @@
-"""SSH tunnel process and private HTTP API."""
+"""Maintain SSH forwards and Workspace aliases from live Host inventory."""

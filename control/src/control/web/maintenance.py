@@ -13,6 +13,8 @@ from podman import PodmanClient
 from podman.domain.containers import Container
 from podman.errors import APIError, NotFound, PodmanError
 
+from control import host_commands
+from control.host import HostConnection
 from control.shared import inventory
 from control.shared.config import (
     WORKSPACE_KEY_SECRET,
@@ -22,9 +24,8 @@ from control.shared.config import (
     Target,
     container_secret_names,
 )
-from control.web import containers, deploy_keys, host_commands
+from control.web import containers, deploy_keys
 from control.web.credentials import load_workspace_key
-from control.web.host_access import HostAccess
 
 _DIGEST_MARKER = ".codespace-toolpack-digest"
 _CLIENT_TIMEOUT = 30 * 60.0
@@ -35,7 +36,8 @@ type Usage = Literal["yes", "no", "unmanaged"]
 type Rows = list[dict[str, str]]
 
 
-def sync_secrets(config: Config, transport: HostAccess, host: str, *, apply: bool) -> Rows:
+def sync_secrets(config: Config, connection: HostConnection, *, apply: bool) -> Rows:
+    host = connection.name
     values = {name: value.encode() for name, value in config.secrets.items()}
     if any(
         WORKSPACE_KEY_SECRET
@@ -46,7 +48,7 @@ def sync_secrets(config: Config, transport: HostAccess, host: str, *, apply: boo
         values[WORKSPACE_KEY_SECRET] = load_workspace_key().encode()
     if not values:
         return []
-    client = transport.client(host)
+    client = connection.client
     rows = []
     for name in sorted(values):
         exists = client.secrets.exists(name)
@@ -63,16 +65,14 @@ def sync_secrets(config: Config, transport: HostAccess, host: str, *, apply: boo
     return rows
 
 
-def sync_toolpack(
-    config: Config, transport: HostAccess, host: str, *, apply: bool, force: bool
-) -> Rows:
+def sync_toolpack(config: Config, connection: HostConnection, *, apply: bool, force: bool) -> Rows:
     image = config.project_defaults.toolpack_image
     if image is None:
         raise ValueError("project_defaults.toolpack_image must be configured")
     volume = config.project_defaults.toolpack_volume
     # Pull and fill can take considerably longer than an inventory request.
     with closing(
-        PodmanClient(base_url=transport.client(host).api.base_url.geturl(), timeout=_CLIENT_TIMEOUT)
+        PodmanClient(base_url=connection.client.api.base_url.geturl(), timeout=_CLIENT_TIMEOUT)
     ) as client:
         if apply:
             _pull_toolpack(client, image)
@@ -161,12 +161,13 @@ def _fill_toolpack(
         raise RuntimeError(f"Toolpack fill failed ({code}): {detail}")
 
 
-def prune_workspaces(config: Config, transport: HostAccess, host: str, *, apply: bool) -> Rows:
-    root = transport.data_paths(host).workspaces
-    paths = host_commands.list_data_dirs(transport.route(host), root)
+def prune_workspaces(config: Config, connection: HostConnection, *, apply: bool) -> Rows:
+    host = connection.name
+    root = host_commands.resolve_data_paths(connection).workspaces
+    paths = host_commands.list_data_dirs(connection, root)
     if not paths:
         return []
-    client = transport.client(host)
+    client = connection.client
     managed = {
         PurePosixPath(root, name)
         for name, project in config.projects.items()
@@ -201,8 +202,9 @@ def prune_workspaces(config: Config, transport: HostAccess, host: str, *, apply:
 
 
 def prune_deploy_keys(
-    config: Config, transport: HostAccess, host: str, tokens: dict[GitProvider, str], *, apply: bool
+    config: Config, connection: HostConnection, tokens: dict[GitProvider, str], *, apply: bool
 ) -> Rows:
+    host = connection.name
     repositories: dict[tuple[GitProvider, str], set[str]] = defaultdict(set)
     for name, project in config.projects.items():
         if host in project.hosts:
@@ -214,8 +216,7 @@ def prune_deploy_keys(
     if not repositories:
         return []
     active = {
-        i.target.id
-        for i in inventory.list_containers(transport.client(host), host, kind="workspace")
+        i.target.id for i in inventory.list_containers(connection.client, host, kind="workspace")
     }
     rows = []
     for (provider, repo), managed in sorted(repositories.items()):

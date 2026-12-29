@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import builtins
 from collections.abc import Callable, Generator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from threading import Lock
+from threading import Event, Lock
 from typing import Literal
 
 from loguru import logger
 from pydantic import BaseModel, ConfigDict
 
+from control.host import HostConnection
 from control.shared.config import (
+    RUNTIME_DIR,
     Config,
     GitProvider,
     ResourceConflict,
@@ -19,8 +22,9 @@ from control.shared.config import (
     Target,
     describe_error,
 )
+from control.tunnel import routes
+from control.tunnel.manager import HostTunnels
 from control.web import credentials
-from control.web.host_access import HostAccess
 
 type OperationStatus = Literal["queued", "running", "failed"]
 type Progress = Callable[[str], None]
@@ -128,12 +132,30 @@ class Runtime:
         self,
         config: Config,
         *,
-        transport: HostAccess | None = None,
         tokens: dict[GitProvider, str] | None = None,
     ) -> None:
         self.config = config
         self.tokens = (
             tokens if tokens is not None else credentials.load_tokens(config.required_providers())
         )
-        self.transport = transport or HostAccess(sorted(config.hosts))
+        self.hosts = {
+            name: HostTunnels(config, HostConnection(name)) for name in sorted(config.hosts)
+        }
         self.operations = OperationStore((*self.tokens.values(), *config.secrets.values()))
+
+    @contextmanager
+    def running(self) -> Generator[None]:
+        RUNTIME_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+        routes.clear_routes()
+        stop = Event()
+        try:
+            with ThreadPoolExecutor(max_workers=max(1, len(self.hosts))) as workers:
+                for tunnels in self.hosts.values():
+                    workers.submit(tunnels.run, stop)
+                try:
+                    yield
+                finally:
+                    stop.set()
+        finally:
+            for tunnels in self.hosts.values():
+                tunnels.connection.close()

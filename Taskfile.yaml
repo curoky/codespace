@@ -33,7 +33,8 @@ tasks:
           --build-arg "CONTROL_IMAGE=$runtime" \
           --build-arg "CONTROL_UID=${owner%:*}" --build-arg "CONTROL_GID=${owner#*:}" \
           -t localhost/codespace-control:private .
-      - control/start-container.py
+      - control/start-container.sh
+      - curl --noproxy '*' -fsS --retry 20 --retry-delay 1 --retry-connrefused --max-time 2 --retry-max-time 20 -o /dev/null http://127.0.0.1:8003/
 
   default:
     desc: 列出所有可用 task

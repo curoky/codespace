@@ -21,7 +21,7 @@ def write_route(target: Target, container_id: str, port: int) -> None:
 
 
 def clear_routes() -> None:
-    """The sole route publisher rebuilds generated files after acquiring its daemon lock."""
+    """Discard generated aliases when the Control container starts."""
     for path in SSH_ROUTES_DIR.glob("space-*"):
         path.unlink(missing_ok=True)
 
