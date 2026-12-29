@@ -39,8 +39,9 @@ hosts:
         - /usr/local/[[mask]]:/usr/local/[[mask]]:ro
 
 project_defaults:
-  # Forward unpublished container ports through Host SSH (published TCP ports are forwarded automatically).
-  tunnel_remote_ports: [8007, 8008]
+  # Container TCP port -> offset from the base in each placement.
+  # Keep offsets stable. Each endpoint accepts one Host binding in the Compose container.ports list.
+  endpoints: {22: 0, 8040: 1, 8007: 2, 8008: 3}
   toolpack_volume: codespace-toolpack
   toolpack_image: ghcr.io/curoky/codespace:workspace-toolpack
   # Options under `container` follow Compose service syntax and pass through to Podman.
@@ -86,10 +87,11 @@ project_defaults:
       - ${RESOURCE_DATA}/cache/.trae-cn-server/extensions:/home/x/.trae-cn-server/extensions
 
 projects:
+  # hosts maps each Host to a permanent port base. Reserve a fresh block for each placement.
   codespace:
     source:
       - {type: github, repository: curoky/codespace}
-    hosts: [cpu1, h100, cpu2]
+    hosts: {cpu1: 41000, h100: 41010, cpu2: 41020}
     container:
       volumes:
         # Replacing the /workspace.enc mount with /workspace disables encryption.
@@ -97,17 +99,17 @@ projects:
 
   learn-ml:
     source: [{type: github, repository: curoky/learn-ml}]
-    hosts: [h100]
+    hosts: {h100: 41030}
 
   tabgrove:
     source: [{type: github, repository: curoky/tabgrove}]
-    hosts: [cpu1]
+    hosts: {cpu1: 41040}
 
   standalone-binaries:
     source: [{type: github, repository: curoky/standalone-binaries}]
-    hosts: [cpu1, h100]
-    # Fix Mac loopback ports per container port and Host.
-    tunnel_local_ports:
+    hosts: {cpu1: 41050, h100: 41060}
+    # Override the Mac port for this placement. container.ports can specify a different Host port.
+    local_ports:
       8040: {cpu1: 50010, h100: 50020}
     container:
       volumes:
@@ -115,15 +117,15 @@ projects:
 
   automation:
     source: [{type: github, repository: curoky/automation}]
-    hosts: [cpu1, cpu2]
+    hosts: {cpu1: 41070, cpu2: 41080}
 
   userscripts:
     source: [{type: github, repository: curoky/userscripts}]
-    hosts: [cpu1]
+    hosts: {cpu1: 41090}
 
   private-repo:
     source: [{type: git, url: "git@git.example.com:team/private-repo"}]
-    hosts: [cpu1]
+    hosts: {cpu1: 41100}
     # Open the Workspace root instead of the default first checkout directory.
     open_path: /workspace
     container:
@@ -134,12 +136,12 @@ projects:
 
   gitlab-repo:
     source: [{type: gitlab, repository: example-group/example-project}]
-    hosts: [cpu1]
+    hosts: {cpu1: 41110}
 
 services:
   image-maintenance:
-    hosts: [cpu1, cpu2, h100]
-    tunnel_remote_ports: [8008]
+    hosts: {cpu1: 41120, cpu2: 41130, h100: 41140}
+    endpoints: {8008: 0}
     container:
       image: ghcr.io/curoky/codespace:service-image-maintenance
       pull_policy: always
@@ -149,9 +151,9 @@ services:
       restart: unless-stopped
 
   credential-share:
-    hosts: [cpu1, cpu2, h100]
+    hosts: {cpu1: 41150, cpu2: 41160, h100: 41170}
     # Only include 8081 here if this deployment also supplies the external LLM gateway.
-    tunnel_remote_ports: [8008]
+    endpoints: {8008: 0}
     # Credential files live in the container and are lost on recreation.
     container:
       image: ghcr.io/curoky/codespace:service-credential-share
@@ -161,8 +163,8 @@ services:
       restart: unless-stopped
 
   transcription-scheduler:
-    hosts: [h100]
-    tunnel_remote_ports: [8080]
+    hosts: {h100: 41180}
+    endpoints: {8080: 0}
     container:
       image: ghcr.io/curoky/codespace:service-transcription-scheduler
       pull_policy: always
@@ -172,7 +174,7 @@ services:
       restart: unless-stopped
 
   transcription-models:
-    hosts: [h100]
+    hosts: {h100: 41190}
     container:
       image: ghcr.io/curoky/codespace:service-transcription-models
       pull_policy: always
@@ -193,8 +195,8 @@ services:
       restart: unless-stopped
 
   vllm:
-    hosts: [h100]
-    tunnel_remote_ports: [8080, 8008]
+    hosts: {h100: 41200}
+    endpoints: {8080: 0, 8008: 1}
     container:
       image: ghcr.io/curoky/codespace:service-vllm
       pull_policy: always
@@ -209,8 +211,8 @@ services:
       restart: unless-stopped
 
   sglang:
-    hosts: [h100]
-    tunnel_remote_ports: [8080, 8008]
+    hosts: {h100: 41210}
+    endpoints: {8080: 0, 8008: 1}
     container:
       image: ghcr.io/curoky/codespace:service-sglang
       pull_policy: always
@@ -225,8 +227,8 @@ services:
       restart: unless-stopped
 
   chatbox:
-    hosts: [h100]
-    tunnel_remote_ports: [8080, 8008]
+    hosts: {h100: 41220}
+    endpoints: {8080: 0, 8008: 1}
     container:
       image: ghcr.io/curoky/codespace:service-chatbox
       pull_policy: always

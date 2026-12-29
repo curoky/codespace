@@ -8,9 +8,7 @@ from pathlib import Path
 import pytest
 
 from control.shared import ssh_files
-from control.shared.config import Target
-from control.tunnel import routes
-from control.web import enrollment
+from control.shared.config import Config, Target
 
 _VALID_BLOB = base64.b64encode(
     b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + b"\x42" * 32
@@ -26,24 +24,32 @@ def test_ed25519_validation() -> None:
     assert ssh_files.ed25519_public_key(f"ssh-ed25519 {wrong_prefix}") is None
 
 
-def test_route_is_owned_by_trusted_instance(
+def test_configured_alias_and_instance_pin_have_independent_lifetimes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(routes, "SSH_ROUTES_DIR", tmp_path / "routes")
+    directory = tmp_path / "routes"
     monkeypatch.setattr(ssh_files, "SSH_KNOWN_HOSTS_DIR", tmp_path / "pins")
     target = Target("workspace", "demo", "cpu1")
     cid = "a" * 64
     assert not ssh_files.enrolled(target, cid)
-    enrollment.write_host_key(target, cid, _VALID_KEY)
-    assert ssh_files.enrolled(target, cid)
-    assert not ssh_files.enrolled(target, "b" * 64)
-    routes.write_route(target, cid, 40001)
-    path = tmp_path / "routes" / target.ssh_alias
+    cfg = Config.model_validate(
+        {
+            "hosts": {"cpu1": {}},
+            "project_defaults": {"container": {"image": "test"}},
+            "projects": {"demo": {"hosts": {"cpu1": 40001}, "source": []}},
+        }
+    )
+    ssh_files.publish_routes(cfg, directory)
+    path = directory / target.ssh_alias
     assert "HostName 127.0.0.1" in path.read_text() and "Port 40001" in path.read_text()
     assert path.stat().st_mode & 0o777 == 0o600
-    enrollment.forget_host_key(target, "b" * 64)
-    assert ssh_files.enrolled(target, cid)
-    routes.retain_routes("cpu1", {})
-    assert not path.exists()
-    enrollment.forget_host_key(target, cid)
     assert not ssh_files.enrolled(target, cid)
+    ssh_files.write_host_key(target, cid, _VALID_KEY)
+    assert ssh_files.enrolled(target, cid)
+    assert not ssh_files.enrolled(target, "b" * 64)
+    ssh_files.publish_routes(
+        Config.model_validate({"hosts": {}, "project_defaults": {"container": {"image": "test"}}}),
+        directory,
+    )
+    assert not path.exists()
+    assert ssh_files.enrolled(target, cid)

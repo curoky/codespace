@@ -1,6 +1,7 @@
 const T3_PORT = 8040;
-let pollTimer = null;
-let refreshInFlight = false;
+let layout;
+const live = new Map();
+const requests = new Map();
 let toastTimer = null;
 
 const hostsEl = document.querySelector("#hosts");
@@ -26,39 +27,60 @@ async function api(path, options = {}) {
 }
 
 async function refresh() {
-  if (refreshInFlight) return;
-  refreshInFlight = true;
-  pollStatusEl.textContent = "Refreshing…";
   try {
-    const data = await api("/api/dashboard", { cache: "no-store" });
-    if ((data.busy || data.refreshing) && !pollTimer) {
-      pollTimer = window.setInterval(() => refresh(), 1500);
-    } else if (!data.busy && !data.refreshing && pollTimer) {
-      window.clearInterval(pollTimer);
-      pollTimer = null;
-    }
-    pollStatusEl.textContent = data.refreshing ? "Refreshing…" : data.busy ? "Running…" : "";
-    const selection = window.getSelection();
-    if (selection && !selection.isCollapsed && selection.toString().trim()) return;
-    render(data);
+    layout = await api("/api/dashboard", { cache: "no-store" });
+    render();
+    await Promise.all(layout.hosts.map(refreshHost));
   } catch (error) {
-    pollStatusEl.textContent = "";
     notify(error.message);
-  } finally {
-    refreshInFlight = false;
   }
 }
 
-function render(data) {
-  const hostMap = new Map(data.hosts.map((h) => [h.id, h]));
-  const online = data.hosts.filter((h) => h.status === "online").length;
+async function refreshHost(host) {
+  const request = Symbol();
+  requests.set(host, request);
+  while (requests.get(host) === request) {
+    let result;
+    try {
+      result = await api(`/api/hosts/${encodeURIComponent(host)}`, {
+        cache: "no-store", signal: AbortSignal.timeout(65_000),
+      });
+    } catch (error) {
+      result = { host, status: "error", error: error.message, containers: [], operations: [] };
+    }
+    if (requests.get(host) !== request) return;
+    live.set(host, result);
+    render();
+    if (result.status !== "loading" && !result.operations.some(op => op.status !== "failed")) {
+      requests.delete(host);
+      return;
+    }
+    await new Promise(resolve => window.setTimeout(resolve, 1500));
+  }
+}
+
+function placement(kind, name, configured) {
+  const result = live.get(configured.host);
+  const info = result?.containers.find(c => c.kind === kind && c.name === name);
+  const operation = result?.operations.find(op => op.kind === kind && op.name === name);
+  return { status: null, endpoints: [], ...configured, ...info, operation };
+}
+
+function render() {
+  const data = layout;
+  const hosts = data.hosts.map(host =>
+    live.get(host) ?? { host, status: "loading", containers: [], operations: [] }
+  );
+  const hostMap = new Map(hosts.map(h => [h.host, h]));
+  pollStatusEl.textContent = hosts.some(h => h.status === "loading") ? "Refreshing…" : "";
+  const online = hosts.filter((h) => h.status === "online").length;
   hostsSummaryEl.textContent = data.hosts.length ? `${online}/${data.hosts.length} online` : "";
   hostsEl.replaceChildren(
-    ...data.hosts.map((host) => {
+    ...hosts.map((host) => {
       const chip = el("div", `host-chip ${host.status}`);
-      chip.append(el("span", `dot ${stateClass(host.status)}`), el("strong", "", host.id));
+      chip.append(el("span", `dot ${stateClass(host.status)}`), el("strong", "", host.host));
       if (host.status === "online") {
-        chip.append(el("span", "muted", `${host.container_count ?? 0}`));
+        chip.append(el("span", "muted", `${host.containers.length}`));
       } else {
         chip.append(el("span", "muted", host.status));
       }
@@ -89,7 +111,7 @@ function render(data) {
   );
 
   const runningServices = data.services.reduce(
-    (sum, s) => sum + s.hosts.filter((h) => h.status === "running").length,
+    (sum, s) => sum + s.hosts.filter((h) => placement("service", s.id, h).status === "running").length,
     0,
   );
   const totalServices = data.services.reduce((sum, s) => sum + s.hosts.length, 0);
@@ -110,7 +132,8 @@ function render(data) {
   );
 }
 
-function renderRow(kind, name, item, hostState) {
+function renderRow(kind, name, configured, hostState) {
+  const item = placement(kind, name, configured);
   const row = el("div", "row");
   const hostStatus = hostState?.status ?? "offline";
   const op = item.operation;
@@ -156,11 +179,10 @@ function renderRow(kind, name, item, hostState) {
     return row;
   }
 
-  const disabled = hostStatus !== "online";
+  if (hostStatus !== "online") return row;
   if (kind === "workspace") {
     if (item.status === null) {
       const createBtn = btn("Create", "create", dataset, "primary");
-      createBtn.disabled = disabled;
       createBtn.title = item.desired_image;
       actions.append(createBtn);
     } else {
@@ -170,23 +192,17 @@ function renderRow(kind, name, item, hostState) {
         sshBtn.title = `Copy ${item.ssh_command}`;
         actions.append(sshBtn);
       }
-      appendTunnels(actions, item.tunnels, dataset, kind);
-      if (item.status === "running" && !disabled && !item.tunnels.some(t => t.target === T3_PORT)) {
-        actions.append(btn("T3", "pair-t3", dataset));
-      }
+      if (item.status === "running") appendEndpoints(actions, item.endpoints, dataset, kind);
       if (hasLogs) actions.append(btn("Logs", "logs", dataset));
-      const rebuildBtn = btn("Rebuild", "rebuild", dataset);
-      rebuildBtn.disabled = disabled;
-      actions.append(rebuildBtn);
-      actions.append(btn("Delete", "delete", dataset));
-      actions.append(btn("Purge", "purge", dataset, "danger"));
+      actions.append(btn("Rebuild", "rebuild", dataset));
     }
+    actions.append(btn("Delete", "delete", dataset));
+    actions.append(btn("Purge", "purge", dataset, "danger"));
   } else {
     const applyBtn = btn(item.status === null ? "Apply" : "Reapply", "apply", dataset, "primary");
-    applyBtn.disabled = disabled;
     applyBtn.title = item.desired_image;
     actions.append(applyBtn);
-    appendTunnels(actions, item.tunnels, dataset, kind);
+    if (item.status === "running") appendEndpoints(actions, item.endpoints, dataset, kind);
     if (hasLogs) actions.append(btn("Logs", "logs", dataset));
     if (item.status !== null) {
       actions.append(btn("Remove", "delete", dataset));
@@ -197,29 +213,29 @@ function renderRow(kind, name, item, hostState) {
   return row;
 }
 
-function appendTunnels(container, tunnels, dataset, kind) {
-  for (const tunnel of tunnels) {
-    if (kind === "workspace" && tunnel.target === 22) continue;
-    const isT3 = kind === "workspace" && tunnel.target === T3_PORT;
-    const caption = isT3 ? "T3" : String(tunnel.target);
-    if (tunnel.local_port === null) {
+function appendEndpoints(container, endpoints, dataset, kind) {
+  for (const entry of endpoints) {
+    if (kind === "workspace" && entry.target === 22) continue;
+    const isT3 = kind === "workspace" && entry.target === T3_PORT;
+    const caption = isT3 ? "T3" : String(entry.target);
+    if (!entry.ready) {
       const failed = el("button", "btn", caption);
       failed.type = "button";
       failed.disabled = true;
-      failed.title = tunnel.error || "Tunnel unavailable";
+      failed.title = `Expected Host publication ${entry.host_ip || "*"}:${entry.published} → ${entry.target}/tcp`;
       container.append(failed);
     } else if (isT3) {
       const pairBtn = btn(caption, "pair-t3", dataset);
-      const via = tunnel.published !== null ? `${tunnel.host_ip}:${tunnel.published} → ` : "";
-      pairBtn.title = `Pair T3 Code on 127.0.0.1:${tunnel.local_port} → ${via}:${tunnel.target}`;
+      const via = `${entry.host_ip || "*"}:${entry.published} → `;
+      pairBtn.title = `Pair T3 Code on 127.0.0.1:${entry.local_port} → ${via}:${entry.target}`;
       container.append(pairBtn);
     } else {
-      const href = `http://127.0.0.1:${tunnel.local_port}/`;
+      const href = `http://127.0.0.1:${entry.local_port}/`;
       const a = link(caption, href);
       a.target = "_blank";
       a.rel = "noopener noreferrer";
-      const via = tunnel.published !== null ? `${tunnel.host_ip}:${tunnel.published} → ` : "";
-      a.title = `127.0.0.1:${tunnel.local_port} → ${via}:${tunnel.target}`;
+      const via = `${entry.host_ip || "*"}:${entry.published} → `;
+      a.title = `127.0.0.1:${entry.local_port} → ${via}:${entry.target}`;
       container.append(a);
     }
   }
@@ -270,10 +286,10 @@ async function handleAction(event, kind) {
     if (action === "delete") await api(`${base}?purge=false`, { method: "DELETE" });
     if (action === "purge") await api(`${base}?purge=true`, { method: "DELETE" });
     if (action === "dismiss") await api(`${base}/operation`, { method: "DELETE" });
-    await refresh();
   } catch (error) {
-    target.disabled = false;
     notify(error.message);
+  } finally {
+    await refreshHost(host);
   }
 }
 

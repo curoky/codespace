@@ -10,14 +10,14 @@ Mac 在本地用 [Dockerfile.private](Dockerfile.private) 加入 `control/config
 失败时重建任务在替换运行容器前结束。这两个文件以明文保存在私有镜像及其本地构建缓存中，私有镜像只在本机使用。
 
 [启动器](start-container.sh) 在 Mac 的 rootful Podman Machine 中运行一个容器。Web 以用户 `x` 启动，
-通过专用 bridge 在 Mac 的 IPv4 loopback 同号发布 Dashboard、固定端口和动态池。
-[镜像内的端口清单](image/ports.py) 与 Tunnel 读取同一份配置，池内固定端口只发布一次。
+通过专用 bridge 在 Mac 的 IPv4 loopback 同号发布 Dashboard 和声明的固定入口。
+[镜像内的端口清单](image/ports.py) 和远端部署读取同一份配置，每个 Mac 端口只发布一次。
 容器根文件系统只读，SSH socket 和票据工作副本位于 tmpfs 的 `/tmp/codespace/`。
 
 ## Mounts and file access
 
 Control 只写回 Mac 上的 `~/.ssh/codespace/known_hosts.d/` 和 `~/.ssh/codespace/workspaces/`，
-两者分别作为目录挂载。Web 在前者持久登记 Workspace host 公钥与完整容器 ID，Tunnel 在后者原子更新
+两者分别作为目录挂载。Web 在前者持久登记 Workspace host 公钥与完整容器 ID，Control 启动时在后者原子更新
 别名。Mac 的 [SSH 配置](../macos/home/.ssh/config) 通过 Include 读取别名并校验公钥。
 Mac 客户端从 `~/.ssh/codespace-client/` 读取登录私钥和 Git 信任文件。
 
@@ -28,32 +28,39 @@ Mac 客户端从 `~/.ssh/codespace-client/` 读取登录私钥和 Git 信任文�
 设为当前 Mac 用户的 `~/.local/state/krb5/krb5_ccache`。启动器创建并只读挂载这个专用目录。首次
 签发或续票替换文件后，Control 在下一次 SSH 握手时读取新票据，各 Host 用自己的工作副本完成 GSSAPI 认证。
 
-## Tunnel lifecycle
+## Fixed endpoints
 
-每台 Host 有一条 OpenSSH master，同时承载 Host 命令、转至远端 `/run/podman/podman.sock` 的 Unix
-socket 和 TCP 转发。Web 启动后每台 Host 立即进行首次扫描，每轮结束后等五秒再扫描。Dashboard 读取内存
-快照。某台 Host 离线时，该 Host 的管理和转发一起中断。重连后从实际清单重建监听。
+每个部署位置的 `hosts` 声明稳定的起始端口。模板 `endpoints` 将容器 TCP 端口映射到偏移。
+Workspace 默认使用 `project_defaults.endpoints`，逐项目替换模板时也要列出 SSH 22 和 T3 8040。
+Mac 默认使用起始端口加偏移，`local_ports` 可逐个 Host 覆盖。新入口默认在远端 Host 的
+`127.0.0.1` 同号发布。`container.ports` 已声明的监听范围和固定 Host 端口优先，省略 `published` 时使用该入口的固定端口。其他独立发布（包括 UDP）保留其部署语义。
+新增位置使用新端口段，已分配的起始端口和偏移保持稳定。配置校验 Mac 端口全局唯一，
+远端固定发布端口按 Host、协议和监听地址检查冲突。
 
-[Tunnel](src/control/tunnel/manager.py) 转发受管实例的已发布 TCP 端口、声明的 `tunnel_remote_ports`、
-登记匹配的 Workspace SSH 和配对申请的端口。已发布端口使用 Host 实际绑定地址，其余使用当前容器 IP。
-固定端口优先，动态选择排除所有固定端口。稳定的端点复用已有监听。断线后记住上次绑定的端口，
-直到重连后重新绑定或确认端点已消失。实例消失或端点改变时先回收旧转发，
-再绑定新目标。只有 SSH 监听成功且登记的 ID 匹配时，才向 Mac 写出别名。
+例如 Mac 的 50010 可经 Control 中的 OpenSSH 到达 cpu1 的 127.0.0.1:31040，再由 Podman
+转到容器的 8040。每台 Host 一条 SSH master，同一批次注册 Podman Unix socket 和全部 TCP
+转发。Host 断线后重连并重用同一计划。远端容器停止时监听仍存在，重建后只要 Podman 发布
+相同地址，后续连接就会到达新实例。请为该部署位置专用这些 Host 端口。
+每个固定入口对应一条 Host 发布，多条候选发布在加载配置时报错。
 
-创建 Workspace 从受信 Host 取得公钥、完成仓库初始化，再直接建立 SSH 路由。重建和删除先按旧 ID 停机，
-同步回收监听再删除容器。T3 按同一实例确保 8040 转发，签发后再核对实例和端口。
-容器替换会断开现有会话。持久登记保留，声明内的转发与别名自动重建，临时端口可再申请。
+Dashboard 先读取 `GET /api/dashboard` 的配置布局，再分别请求 `GET /api/hosts/{host}`。
+每次 Host 请求都读取当前的 Podman 清单。SSH 未连通时返回连接状态，读取清单或登记失败时返回错误。
+长操作按 Host 更新进度，创建、删除和配对使用完整容器 ID。T3 签发凭据前后核对实例与真实的 Host 端口。普通删除保留持久数据。
+Mac SSH 别名在 Control 启动时按配置写出，原生 SSH 严格检查受信 Host 登记的公钥。
+Dashboard 额外核对登记的容器 ID 和已发布的 SSH 端口。
+
+调整端口后替换 Control 并重建相应的 Workspace 或 Service，Podman 在创建容器时应用发布配置。
 
 ## Deployment
 
-Mac 从 `~/workspace/codespace` 执行 `task control:rebuild`。该任务启动 Machine、拉取公共镜像，
+Mac 从 `~/workspace/codespace` 执行 `task control:rebuild`。该任务创建或启动 rootful Machine、拉取公共镜像，
 按 Machine 所见 SSH 目录的 UID/GID 构建私有层，调用启动器并等待 Dashboard 首页响应。
 修改镜像内配置或凭据后重新运行此任务。只调整认证挂载或离线重建已有私有镜像时，运行
 `control/start-container.sh`。公共镜像可用 `podman build -t localhost/control-runtime:dev control` 本地构建。
 
-首次使用新的 Kerberos 票据路径时，先执行 `macos/maintenance/home-links.sh` 装配配置，再用
+使用 Kerberos 的 Mac 先执行 `macos/maintenance/home-links.sh` 装配配置，再用
 `kinit` 签发票据。单独运行的续票程序若显式指定路径，也使用同一 FILE cache。
 
+
 从目标 Mac 访问 `http://127.0.0.1:8003/`，用一台运行的 Workspace 验证 `ssh space-…` 和 Dashboard
-的 T3 配对。替换 Control 容器后检查固定端口、SSH 别名是否恢复，并重新配对一次。新接管的已有 Workspace
-可用 `POST /api/workspaces/{project}/{host}/enroll` 按原有公钥登记当前实例。
+的 T3 配对。替换 Control 容器后检查固定端口、SSH 别名是否恢复，并重新配对一次。

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import posixpath
-import time
 from collections.abc import Iterator, Mapping
 from typing import Any, cast
 
@@ -22,8 +21,6 @@ from control.shared.config import (
 )
 
 _PULL_TIMEOUT = 15 * 60.0
-_READY_TIMEOUT = 30.0
-_READY_INTERVAL = 0.25
 _LOG_TAIL = 2000
 
 
@@ -104,33 +101,12 @@ def create_container(
     created = client.containers.run(image, detach=True, **run_options)
     if not isinstance(created, Container):
         raise TypeError(f"expected Container, got {type(created)}")
-    _wait_running(created)
+    if created.status != "running":
+        state = created.attrs["State"]
+        raise RuntimeError(
+            f"container {created.name} failed to start: {created.status} (exit {state['ExitCode']})"
+        )
     return created
-
-
-def _wait_running(container: Container) -> None:
-    deadline = time.monotonic() + _READY_TIMEOUT
-    while True:
-        container.reload()
-        if container.status == "running":
-            return
-        if time.monotonic() >= deadline:
-            break
-        time.sleep(_READY_INTERVAL)
-    state = container.attrs["State"]
-    details = [f"status={container.status}"]
-    if isinstance(state, dict):
-        if (exit_code := state.get("ExitCode")) is not None:
-            details.append(f"exit_code={exit_code}")
-        if state.get("OOMKilled"):
-            details.append("oom_killed=true")
-        if error := state.get("Error"):
-            details.append(f"error={error}")
-    logs = container_logs(container).strip()
-    suffix = f": {logs}" if logs else ""
-    raise RuntimeError(
-        f"container {container.name} did not reach running state ({', '.join(details)}){suffix}"
-    )
 
 
 def exec_container(

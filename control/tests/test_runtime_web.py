@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import re
+import subprocess
 from dataclasses import replace
 from hashlib import sha256
+from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,15 +16,13 @@ from podman.errors import NotFound
 from pydantic import SecretStr
 
 from control import host_commands
+from control.host import HostConnection, TransportError
 from control.shared import inventory
 from control.shared.config import Config, ResourceConflict, ResourceKind, Target, describe_error
 from control.shared.inventory import ContainerInfo, PublishedPort
 from control.web import containers, credentials, deploy_keys, lifecycle, maintenance
 from control.web.app import create_app
 from control.web.runtime import OperationStore, Runtime
-
-if TYPE_CHECKING:
-    from .conftest import FakeHost
 
 
 def _config() -> Config:
@@ -31,7 +31,7 @@ def _config() -> Config:
             "hosts": {"cpu1": {}},
             "project_defaults": {
                 "toolpack_image": "ghcr.io/curoky/codespace:workspace-toolpack",
-                "tunnel_remote_ports": [8007, 8008],
+                "endpoints": {22: 0, 8040: 1, 8007: 2, 8008: 3},
                 "container": {
                     "image": "ghcr.io/curoky/codespace:workspace-debian13",
                     "ports": [{"target": 8040, "host_ip": "0.0.0.0"}],  # noqa: S104
@@ -42,15 +42,15 @@ def _config() -> Config:
             },
             "projects": {
                 "demo": {
-                    "hosts": ["cpu1"],
+                    "hosts": {"cpu1": 41000},
                     "source": [{"type": "github", "repository": "curoky/demo"}],
-                    "tunnel_local_ports": {8040: {"cpu1": 50010}},
+                    "local_ports": {8040: {"cpu1": 50010}},
                 }
             },
             "services": {
                 "vllm": {
-                    "hosts": ["cpu1"],
-                    "tunnel_remote_ports": [8080, 8008],
+                    "hosts": {"cpu1": 41010},
+                    "endpoints": {8080: 0, 8008: 1},
                     "container": {"image": "ghcr.io/curoky/codespace:service-vllm"},
                 }
             },
@@ -70,17 +70,15 @@ def test_operation_store_exclusivity_and_failure_dismiss() -> None:
         stage("working")
         raise RuntimeError("boom")
 
-    ops = store.list()
+    ops = store.for_host(target.host)
     assert len(ops) == 1
     assert ops[0].status == "failed"
     assert "boom" in (ops[0].error or "")
     assert store.dismiss_failed(target) is True
-    assert store.list() == []
+    assert store.for_host(target.host) == []
 
 
-def test_web_dashboard_tunnels_and_t3_same_origin(
-    monkeypatch: pytest.MonkeyPatch, fake_host: FakeHost
-) -> None:
+def test_web_dashboard_endpoints_and_t3_same_origin(monkeypatch: pytest.MonkeyPatch) -> None:
     config = _config()
     containers = [
         ContainerInfo(
@@ -90,10 +88,9 @@ def test_web_dashboard_tunnels_and_t3_same_origin(
             "w-1",
             "img:ws",
             "running",
-            "10.88.0.2",
             [PublishedPort(8040, 38040, "0.0.0.0", "tcp")],  # noqa: S104
         ),
-        ContainerInfo("service", "vllm", "cpu1", "s-1", "img:svc", "running", "10.88.0.3"),
+        ContainerInfo("service", "vllm", "cpu1", "s-1", "img:svc", "running"),
     ]
     monkeypatch.setattr(inventory, "list_containers", lambda _c, _h, **_kw: containers)
     monkeypatch.setattr(
@@ -105,63 +102,61 @@ def test_web_dashboard_tunnels_and_t3_same_origin(
     )
 
     runtime = Runtime(config, tokens={"github": "gh-tok"})
-    tunnels = runtime.hosts["cpu1"]
-    tunnels.connection = fake_host
-    tunnels.refresh()
+    runtime.hosts["cpu1"] = SimpleNamespace(client=object(), connected=True, error=None)
     app = create_app(runtime=runtime)
-    with TestClient(app, base_url="http://127.0.0.1:8003") as client:
-        home = client.get("/")
-        assert home.status_code == 200
-        assert home.headers["cache-control"] == "no-cache"
-        assets = re.findall(r'"(/static/app\.(?:js|css))\?v=([0-9a-f]{16})"', home.text)
-        assert {path for path, _ in assets} == {"/static/app.css", "/static/app.js"}
-        for path, version in assets:
-            asset = client.get(f"{path}?v={version}")
-            assert asset.status_code == 200
-            assert sha256(asset.content).hexdigest()[:16] == version
+    client = TestClient(app, base_url="http://127.0.0.1:8003")
+    home = client.get("/")
+    assert home.status_code == 200
+    assert home.headers["cache-control"] == "no-cache"
+    assets = re.findall(r'"(/static/app\.(?:js|css))\?v=([0-9a-f]{16})"', home.text)
+    assert {path for path, _ in assets} == {"/static/app.css", "/static/app.js"}
+    for path, version in assets:
+        asset = client.get(f"{path}?v={version}")
+        assert asset.status_code == 200
+        assert sha256(asset.content).hexdigest()[:16] == version
 
-        res = client.get("/api/dashboard")
-        assert res.status_code == 200
-        assert res.headers["cache-control"] == "no-store"
-        data = res.json()
-        assert data["projects"][0]["sources"] == ["github:curoky/demo"]
-        assert data["hosts"][0]["status"] == "online"
-        ws_host = data["projects"][0]["hosts"][0]
-        assert ws_host["ssh_command"] == "ssh space-demo-cpu1"
-        ports = {t["target"]: t["local_port"] for t in ws_host["tunnels"]}
-        assert ports[8040] == 50010
-        assert all(40000 <= ports[p] < 41000 for p in (8007, 8008))
-        assert ws_host["published_ports"] == [
-            {"target": 8040, "published": 38040, "host_ip": "0.0.0.0", "protocol": "tcp"}  # noqa: S104
-        ]
-        svc_host = data["services"][0]["hosts"][0]
-        assert {t["target"] for t in svc_host["tunnels"]} == {8080, 8008}
+    res = client.get("/api/dashboard")
+    assert res.status_code == 200
+    assert res.headers["cache-control"] == "no-store"
+    data = res.json()
+    assert data["projects"][0]["sources"] == ["github:curoky/demo"]
+    assert data["hosts"] == ["cpu1"]
+    assert data["projects"][0]["hosts"][0]["ssh_command"] == "ssh space-demo-cpu1"
+    live = client.get("/api/hosts/cpu1").json()
+    assert live["status"] == "online"
+    ws, service = live["containers"]
+    entries = {item["target"]: item for item in ws["endpoints"]}
+    assert entries[8040]["local_port"] == 50010
+    assert not entries[8040]["ready"]  # Existing instance still publishes its old Host port.
+    assert entries[8007]["local_port"] == 41002
+    assert {item["target"] for item in service["endpoints"]} == {8080, 8008}
 
-        # Cross-origin T3 pairing is rejected.
-        bad = client.post("/api/workspaces/demo/cpu1/pair-t3", headers={"origin": "http://evil"})
-        assert bad.status_code == 403
+    # Cross-origin T3 pairing is rejected.
+    bad = client.post("/api/workspaces/demo/cpu1/pair-t3", headers={"origin": "http://evil"})
+    assert bad.status_code == 403
 
-        good = client.post(
-            "/api/workspaces/demo/cpu1/pair-t3",
-            headers={"origin": "http://127.0.0.1:8003"},
-        )
-        assert good.status_code == 200
-        assert good.headers["cache-control"] == "no-store"
-        assert good.json() == {"address": "127.0.0.1", "port": 50010, "credential": "code-123"}
+    good = client.post(
+        "/api/workspaces/demo/cpu1/pair-t3",
+        headers={"origin": "http://127.0.0.1:8003"},
+    )
+    assert good.status_code == 200
+    assert good.headers["cache-control"] == "no-store"
+    assert good.json() == {"address": "127.0.0.1", "port": 50010, "credential": "code-123"}
 
 
 def test_dashboard_finishes_loading_and_reports_a_successful_delete(
-    monkeypatch: pytest.MonkeyPatch, fake_host: FakeHost
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     runtime = Runtime(_config(), tokens={})
-    tunnels = runtime.hosts["cpu1"]
-    tunnels.connection = fake_host
+    runtime.hosts["cpu1"] = SimpleNamespace(client=object(), connected=True, error=None)
     api = TestClient(create_app(runtime=runtime), base_url="http://localhost")
-    service = ContainerInfo("service", "vllm", "cpu1", "a" * 64, "img", "running", "10.88.0.3")
+    service = ContainerInfo("service", "vllm", "cpu1", "a" * 64, "img", "running")
     instances = [service]
     monkeypatch.setattr(inventory, "list_containers", lambda *_: instances.copy())
 
-    def stop(**_kwargs: object) -> None:
+    def stop(*, ignore: bool = False) -> None:
+        if instances[0].status == "exited" and not ignore:
+            raise RuntimeError("container already stopped")
         instances[:] = [replace(service, status="exited")]
 
     def fail_remove() -> None:
@@ -169,16 +164,14 @@ def test_dashboard_finishes_loading_and_reports_a_successful_delete(
 
     instance = SimpleNamespace(id=service.container_id, stop=stop, remove=fail_remove)
     monkeypatch.setattr(containers, "find_container", lambda *_: instance)
-    assert api.get("/api/dashboard").json()["refreshing"] is True
-    tunnels.refresh()
-    assert api.get("/api/dashboard").json()["refreshing"] is False
+    assert api.get("/api/hosts/cpu1").json()["containers"][0]["status"] == "running"
 
     url = "/api/services/vllm/cpu1"
     assert api.delete(url).status_code == 500
-    assert api.get("/api/dashboard").json()["services"][0]["hosts"][0]["status"] == "exited"
+    assert api.get("/api/hosts/cpu1").json()["containers"][0]["status"] == "exited"
     instance.remove = instances.clear
     assert api.delete(url).json() == {"removed": True, "data_removed": False}
-    assert api.get("/api/dashboard").json()["services"][0]["hosts"][0]["status"] is None
+    assert api.get("/api/hosts/cpu1").json()["containers"] == []
 
 
 @pytest.mark.parametrize(
@@ -204,7 +197,7 @@ def test_web_container_logs(
         return container
 
     runtime = Runtime(config, tokens={"github": "gh-tok"})
-    runtime.hosts["cpu1"].connection = SimpleNamespace(
+    runtime.hosts["cpu1"] = SimpleNamespace(
         client=SimpleNamespace(containers=SimpleNamespace(get=get_container))
     )
     client = TestClient(create_app(runtime=runtime), base_url="http://localhost")
@@ -224,7 +217,7 @@ def test_maintenance_secrets_and_prune(monkeypatch: pytest.MonkeyPatch) -> None:
     raw = _config().model_dump()
     raw["hosts"]["cpu2"] = {}
     for name in ("stale", "shared"):
-        raw["projects"][name] = {"hosts": ["cpu1"], "source": []}
+        raw["projects"][name] = {"hosts": {"cpu1": 41200 + 10 * len(raw["projects"])}, "source": []}
     config = Config.model_validate(raw)
     created_secrets: dict[str, bytes] = {}
     deleted_dirs: list[tuple[str, str]] = []
@@ -268,9 +261,7 @@ def test_maintenance_secrets_and_prune(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         inventory,
         "list_containers",
-        lambda _c, _h, **_kw: [
-            ContainerInfo("workspace", "demo", "cpu1", "w-1", "img", "running", "10.88.0.2")
-        ],
+        lambda _c, _h, **_kw: [ContainerInfo("workspace", "demo", "cpu1", "w-1", "img", "running")],
     )
     monkeypatch.setattr(
         containers,
@@ -340,13 +331,84 @@ def test_http_maintenance_and_host_lock(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setattr(
         maintenance, "sync_secrets", lambda cfg, connection, *, apply: seen.append(apply) or []
     )
-    assert client.get("/api/status").json()["hosts"][0]["host"] == "cpu1"
+    assert client.get("/api/hosts/cpu1").json()["status"] == "loading"
     url = "/api/maintenance/secrets/sync"
     assert client.post(url).status_code == 200
     assert client.post(url, json={"apply": True}).status_code == 200
     assert client.post(url, json={"apply": "true"}).status_code == 422
     assert client.post(url, headers={"Origin": "http://example.org"}).status_code == 403
-    assert client.get("/api/status", headers={"Host": "untrusted.example"}).status_code == 403
+    assert client.get("/api/hosts/cpu1", headers={"Host": "untrusted.example"}).status_code == 403
     with runtime.operations.maintenance("cpu1"):
         assert client.post(url, json={"apply": True}).status_code == 409
     assert seen == [False, True]
+
+
+def test_inventory_errors_are_reported_as_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    runtime = Runtime(_config(), tokens={})
+    runtime.hosts["cpu1"] = SimpleNamespace(client=object())
+
+    def broken_inventory(*_args: object) -> list[ContainerInfo]:
+        raise ValueError("invalid inventory")
+
+    monkeypatch.setattr(inventory, "list_containers", broken_inventory)
+    api = TestClient(create_app(runtime=runtime), base_url="http://localhost")
+    response = api.get("/api/hosts/cpu1")
+    assert response.status_code == 500 and "invalid inventory" in response.json()["error"]
+
+
+def test_toolpack_probe_errors_abort_before_fill(monkeypatch: pytest.MonkeyPatch) -> None:
+    cfg = _config()
+    client = SimpleNamespace(volumes=SimpleNamespace(exists=lambda _: True), close=lambda: None)
+    connection = SimpleNamespace(
+        client=SimpleNamespace(
+            api=SimpleNamespace(base_url=SimpleNamespace(geturl=lambda: "fixture"))
+        )
+    )
+    monkeypatch.setattr(maintenance, "PodmanClient", lambda **_: client)
+    monkeypatch.setattr(maintenance, "_pull_toolpack", lambda *_: None)
+    monkeypatch.setattr(maintenance, "_image_digest", lambda *_: "fixture-digest")
+    monkeypatch.setattr(
+        maintenance, "_fill_toolpack", lambda *_a, **_kw: pytest.fail("unexpected fill")
+    )
+    monkeypatch.setattr(
+        maintenance, "_run_toolpack_helper", lambda *_a, **_kw: (2, "marker read failed")
+    )
+    with pytest.raises(RuntimeError, match="marker read failed"):
+        maintenance.sync_toolpack(cfg, connection, apply=True, force=False)
+
+
+def test_unexpected_ssh_worker_error_stops_and_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host = HostConnection("fixture", (), tmp_path)
+
+    def fail(_stop: Event) -> None:
+        raise PermissionError("invalid cache permissions")
+
+    monkeypatch.setattr(host, "connect", fail)
+    with pytest.raises(PermissionError, match="invalid cache permissions"):
+        host.run(Event())
+    with pytest.raises(RuntimeError, match="invalid cache permissions"):
+        _ = host.client
+
+
+def test_ssh_worker_retries_a_timed_out_forward_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host = HostConnection("fixture", (), tmp_path)
+    stop = Event()
+    monkeypatch.setattr(stop, "wait", lambda _timeout: stop.is_set())
+    attempts = 0
+
+    def connect(_stop: Event) -> None:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise subprocess.TimeoutExpired("ssh", 30)
+        with pytest.raises(TransportError, match="timed out"):
+            _ = host.client
+        stop.set()
+
+    monkeypatch.setattr(host, "connect", connect)
+    host.run(stop)
+    assert attempts == 2

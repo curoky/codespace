@@ -126,3 +126,29 @@ setup() {
     [ "$profile/skills/$skill/SKILL.md" -ef "$WORKSPACE_HOME/.codex/skills/$skill/SKILL.md" ]
   done
 }
+
+@test "Control startup reports a running rootless Machine without switching it" {
+  # shellcheck disable=SC2329 # Invoked by the maintenance script.
+  podman() {
+    case "$1 $2" in
+      "machine list") printf '[{"Name":"podman-machine-default","Default":true}]\n' ;;
+      "machine inspect") printf 'false running\n' ;;
+      *) printf '%s\n' "$*" >>"$BATS_TEST_TMPDIR/unexpected" && return 35 ;;
+    esac
+  }
+  export -f podman
+  run "$MACOS_DIR/maintenance/start-podman.sh"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"false running"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/unexpected" ]
+}
+
+@test "Kerberos profile installation reports an unexpected directory and preserves its contents" {
+  local profile_dir="$HOME/Library/Preferences/edu.mit.Kerberos"
+  mkdir -p "$profile_dir"
+  printf 'keep\n' >"$profile_dir/keep"
+  run "$MACOS_DIR/maintenance/home-links.sh"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"expected a Kerberos profile file"* ]]
+  [ "$(<"$profile_dir/keep")" = keep ]
+}

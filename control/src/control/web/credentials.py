@@ -33,7 +33,7 @@ def load_workspace_key() -> str:
     return key
 
 
-def load_tokens(providers: Iterable[GitProvider] = ("github", "gitlab")) -> dict[GitProvider, str]:
+def load_tokens(providers: Iterable[GitProvider]) -> dict[GitProvider, str]:
     """Read the requested provider tokens once without exposing secret values."""
     requested = sorted(set(providers))
     if not requested:

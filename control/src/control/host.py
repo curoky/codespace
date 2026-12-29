@@ -6,17 +6,17 @@ import os
 import shutil
 import subprocess
 import time
-from contextlib import nullcontext, suppress
+from contextlib import suppress
 from pathlib import Path
-from threading import Lock
-from typing import Literal
+from threading import Event
 
+from loguru import logger
 from podman import PodmanClient
 
 from control.shared.config import RUNTIME_DIR
+from control.shared.ports import Endpoint
 
 _KERBEROS_CACHE = Path("/var/lib/codespace/krb5-source/krb5_ccache")
-_handshake = Lock()
 
 
 class TransportError(RuntimeError):
@@ -24,8 +24,12 @@ class TransportError(RuntimeError):
 
 
 class HostConnection:
-    def __init__(self, name: str, directory: Path = RUNTIME_DIR) -> None:
+    def __init__(
+        self, name: str, endpoints: tuple[Endpoint, ...], directory: Path = RUNTIME_DIR
+    ) -> None:
         self.name = name
+        self.endpoints = endpoints
+        self.error: Exception | None = None
         self.control_path = directory / f"{name}.ssh"
         self.podman_socket = directory / f"{name}.podman"
         self._process: subprocess.Popen[bytes] | None = None
@@ -33,86 +37,93 @@ class HostConnection:
 
     @property
     def connected(self) -> bool:
-        return (
-            self._process is not None and self._process.poll() is None and self._client is not None
-        )
+        process = self._process
+        return process is not None and process.poll() is None and self._client is not None
 
     @property
     def client(self) -> PodmanClient:
         client = self._client
-        if client is None or not self.connected:
+        if client is not None and self.connected:
+            return client
+        error = self.error
+        if error is None:
             raise TransportError(f"Host {self.name!r} is offline")
-        return client
+        if isinstance(error, TransportError):
+            raise TransportError(str(error)) from error
+        raise RuntimeError(f"Host {self.name!r} connection worker failed: {error}") from error
 
-    def connect(self) -> None:
-        self.close()
-        cache = _KERBEROS_CACHE.is_file()
-        # GSSAPI jumps can share credentials. Serialize only the new authenticated handshake.
-        with _handshake if cache else nullcontext():
-            env = os.environ.copy()
-            if cache:
-                working = self.control_path.with_suffix(".ccache")
-                shutil.copyfile(_KERBEROS_CACHE, working)
-                working.chmod(0o600)
-                env["KRB5CCNAME"] = f"FILE:{working}"
-            command = [
-                "ssh",
-                "-MN",
-                "-S",
-                str(self.control_path),
-                "-oBatchMode=yes",
-                "-oStrictHostKeyChecking=yes",
-                "-oUpdateHostKeys=no",
-                "-oControlPersist=no",
-                "-oForkAfterAuthentication=no",
-                "-oClearAllForwardings=yes",
-                "-oConnectTimeout=10",
-                "-oServerAliveInterval=5",
-                "-oServerAliveCountMax=3",
-                "-oExitOnForwardFailure=yes",
-                "-oStreamLocalBindUnlink=yes",
-                self.name,
-            ]
-            try:
-                self._process = subprocess.Popen(command, stdin=subprocess.DEVNULL, env=env)  # noqa: S603
-                deadline = time.monotonic() + 30
-                while not self.control_path.is_socket():
-                    if self._process.poll() is not None or time.monotonic() >= deadline:
-                        raise TransportError(
-                            f"SSH connection to {self.name!r} failed; see container logs"
-                        )
-                    time.sleep(0.05)
-                # Ignore forwards inherited from the Mac SSH config and request our own channels.
-                self.forward("forward", f"{self.podman_socket}:/run/podman/podman.sock")
-                self._client = PodmanClient(base_url=f"unix://{self.podman_socket}", timeout=60)
-            except BaseException:
-                self.close()
-                raise
+    def run(self, stop: Event) -> None:
+        try:
+            while not stop.is_set():
+                try:
+                    self.connect(stop)
+                    while self.connected and not stop.wait(1):
+                        pass
+                except TransportError as exc:
+                    self.error = exc
+                except subprocess.TimeoutExpired:
+                    self.error = TransportError(f"SSH forwards to {self.name!r} timed out")
+                finally:
+                    self.close()
+                stop.wait(5)
+        except Exception as exc:
+            self.error = exc
+            logger.error("Host {} connection worker stopped: {}", self.name, exc)
+            raise
 
-    def forward(self, action: Literal["forward", "cancel"], binding: str) -> None:
-        result = subprocess.run(  # noqa: S603
-            [  # noqa: S607
-                "ssh",
-                "-F",
-                "/dev/null",
-                "-S",
-                str(self.control_path),
-                "-O",
-                action,
-                "-L",
-                binding,
-                self.name,
-            ],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-        detail = result.stderr.strip()
-        if action == "cancel" and "port not forwarded" in detail:
+    def connect(self, stop: Event) -> None:
+        if stop.is_set():
             return
-        if result.returncode or "master cancel forward request failed" in detail:
-            raise TransportError(f"SSH {action} on {self.name!r} failed: {detail}")
+        env = os.environ.copy()
+        if _KERBEROS_CACHE.is_file():
+            working = self.control_path.with_suffix(".ccache")
+            shutil.copyfile(_KERBEROS_CACHE, working)
+            working.chmod(0o600)
+            env["KRB5CCNAME"] = f"FILE:{working}"
+        command = [
+            "ssh",
+            "-MN",
+            "-S",
+            str(self.control_path),
+            "-oBatchMode=yes",
+            "-oStrictHostKeyChecking=yes",
+            "-oUpdateHostKeys=no",
+            "-oControlPersist=no",
+            "-oForkAfterAuthentication=no",
+            "-oClearAllForwardings=yes",
+            "-oConnectTimeout=10",
+            "-oServerAliveInterval=5",
+            "-oServerAliveCountMax=3",
+            "-oExitOnForwardFailure=yes",
+            "-oStreamLocalBindUnlink=yes",
+            self.name,
+        ]
+        self._process = subprocess.Popen(command, stdin=subprocess.DEVNULL, env=env)  # noqa: S603
+        deadline = time.monotonic() + 30
+        while not self.control_path.is_socket():
+            if stop.is_set():
+                return
+            if self._process.poll() is not None or time.monotonic() >= deadline:
+                raise TransportError(f"SSH connection to {self.name!r} failed; see container logs")
+            time.sleep(0.05)
+        # Ignore forwards inherited from the Mac SSH config and request our own channels.
+        bindings = [
+            f"{self.podman_socket}:/run/podman/podman.sock",
+            *(entry.ssh_forward for entry in self.endpoints),
+        ]
+        command = ["ssh", "-F", "/dev/null", "-S", str(self.control_path), "-O", "forward"]
+        for binding in bindings:
+            command.extend(["-L", binding])
+        command.append(self.name)
+        result = subprocess.run(  # noqa: S603
+            command, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30
+        )
+        if result.returncode:
+            raise TransportError(
+                f"Cannot bind the fixed forwards for {self.name}: {result.stderr.strip()}"
+            )
+        self._client = PodmanClient(base_url=f"unix://{self.podman_socket}", timeout=60)
+        self.error = None
 
     def close(self) -> None:
         if self._client is not None:

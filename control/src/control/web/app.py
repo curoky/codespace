@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncGenerator, Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from dataclasses import asdict
 from hashlib import sha256
 from pathlib import Path
 from typing import Annotated, Literal
@@ -21,7 +22,10 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import Scope
 
 from control.host import TransportError
+from control.shared import inventory, ssh_files
 from control.shared.config import (
+    WORKSPACE_SSH_PORT,
+    Config,
     HostId,
     ResourceConflict,
     ResourceId,
@@ -30,7 +34,6 @@ from control.shared.config import (
     describe_error,
     load_config,
 )
-from control.tunnel.manager import Forward
 from control.web import lifecycle, maintenance
 from control.web.runtime import Operation, Progress, Runtime
 
@@ -83,127 +86,96 @@ def _error(request: Request, exc: Exception) -> JSONResponse:
     )
 
 
-def _tunnel_views(tunnels: list[Forward]) -> list[dict[str, object]]:
-    return [
-        {
-            "target": tunnel.target_port,
-            "local_port": tunnel.local_port,
-            "host_ip": tunnel.publication.host_ip if tunnel.publication is not None else None,
-            "published": tunnel.publication.published if tunnel.publication is not None else None,
-            "error": tunnel.error,
-        }
-        for tunnel in tunnels
-    ]
-
-
-def build_dashboard(runtime: Runtime) -> dict[str, object]:
-    config = runtime.config
-    views = [tunnels.view for tunnels in runtime.hosts.values()]
-    containers = {(i.kind, i.name, i.host): i for v in views for i in v.containers}
-    tunnels = {
-        (v.host, i.target.id): [f for f in v.forwards if f.container_id == i.container_id]
-        for v in views
-        for i in v.containers
-    }
-    operations = {op.id: op for op in runtime.operations.list()}
-    hosts = [
-        {
-            "id": v.host,
-            "status": v.status,
-            "container_count": len(v.containers) if v.status == "online" else None,
-            "error": v.error,
-        }
-        for v in views
-    ]
+def dashboard_layout(config: Config) -> dict[str, object]:
     projects = []
-    for project_id, project in config.projects.items():
-        open_path = quote(project.resolved_open_path(), safe="/")
+    for name, project in config.projects.items():
         placements = []
+        open_path = quote(config.open_path(name), safe="/")
         for host in project.hosts:
-            target = Target("workspace", project_id, host)
-            info = containers.get(("workspace", project_id, host))
-            alias = quote(target.ssh_alias, safe="")
+            target = Target("workspace", name, host)
             placements.append(
                 {
                     "host": host,
                     "desired_image": config.container_image(target),
-                    "status": info.status if info is not None else None,
-                    "image": info.image if info is not None else None,
-                    "published_ports": (
-                        [
-                            {
-                                "target": p.target,
-                                "published": p.published,
-                                "host_ip": p.host_ip,
-                                "protocol": p.protocol,
-                            }
-                            for p in info.published_ports
-                        ]
-                        if info is not None
-                        else []
-                    ),
-                    "ssh_ready": any(
-                        f.ssh_route and f.error is None for f in tunnels.get((host, target.id), [])
-                    ),
                     "ssh_command": f"ssh {target.ssh_alias}",
-                    "vscode_url": f"vscode://vscode-remote/ssh-remote+{alias}{open_path}",
-                    "tunnels": _tunnel_views(tunnels.get((host, target.id), [])),
-                    "operation": (
-                        operations[target.id].model_dump() if target.id in operations else None
-                    ),
+                    "vscode_url": f"vscode://vscode-remote/ssh-remote+{quote(target.ssh_alias)}{open_path}",
                 }
             )
         projects.append(
             {
-                "id": project_id,
+                "id": name,
                 "description": project.description,
                 "sources": [
-                    source.url if source.type == "git" else f"{source.type}:{source.repository}"
-                    for source in project.source
+                    s.url if s.type == "git" else f"{s.type}:{s.repository}" for s in project.source
                 ],
                 "hosts": placements,
             }
         )
-
-    services = []
-    for service_id, service in config.services.items():
-        placements = []
-        for host in service.hosts:
-            target = Target("service", service_id, host)
-            info = containers.get(("service", service_id, host))
-            placements.append(
+    services = [
+        {
+            "id": name,
+            "hosts": [
                 {
                     "host": host,
-                    "desired_image": config.container_image(target),
-                    "status": info.status if info is not None else None,
-                    "image": info.image if info is not None else None,
-                    "published_ports": (
-                        [
-                            {
-                                "target": p.target,
-                                "published": p.published,
-                                "host_ip": p.host_ip,
-                                "protocol": p.protocol,
-                            }
-                            for p in info.published_ports
-                        ]
-                        if info is not None
-                        else []
-                    ),
-                    "tunnels": _tunnel_views(tunnels.get((host, target.id), [])),
-                    "operation": (
-                        operations[target.id].model_dump() if target.id in operations else None
-                    ),
+                    "desired_image": config.container_image(Target("service", name, host)),
                 }
-            )
-        services.append({"id": service_id, "hosts": placements})
+                for host in service.hosts
+            ],
+        }
+        for name, service in config.services.items()
+    ]
+    return {"hosts": sorted(config.hosts), "projects": projects, "services": services}
 
+
+def host_status(runtime: Runtime, host: str) -> dict[str, object]:
+    connection = runtime.hosts.get(host)
+    if connection is None:
+        raise ResourceNotFound(f"unknown host: {host}")
+    operations = runtime.operations.for_host(host)
+    try:
+        items = inventory.list_containers(connection.client, host)
+    except TransportError as exc:
+        return {
+            "host": host,
+            "status": "loading" if connection.error is None else "offline",
+            "error": runtime.operations.redact(str(exc)),
+            "containers": [],
+            "operations": operations,
+        }
+    rows = []
+    for info in items:
+        if info.target not in runtime.config.port_plan:
+            continue
+        entries = runtime.config.port_plan[info.target].endpoints
+        ready = {
+            port
+            for port, entry in entries.items()
+            if info.status == "running" and entry.matches(info.published_ports)
+        }
+        row = {
+            **asdict(info),
+            "endpoints": [
+                {
+                    "target": port,
+                    "local_port": entry.local,
+                    "published": entry.publication.published,
+                    "host_ip": entry.publication.host_ip,
+                    "ready": port in ready,
+                }
+                for port, entry in entries.items()
+            ],
+        }
+        if info.kind == "workspace":
+            row["ssh_ready"] = WORKSPACE_SSH_PORT in ready and ssh_files.enrolled(
+                info.target, info.container_id
+            )
+        rows.append(row)
     return {
-        "refreshing": any(view.status == "loading" for view in views),
-        "busy": any(op.status in {"queued", "running"} for op in operations.values()),
-        "hosts": hosts,
-        "projects": projects,
-        "services": services,
+        "host": host,
+        "status": "online",
+        "error": None,
+        "containers": rows,
+        "operations": operations,
     }
 
 
@@ -232,16 +204,17 @@ def _create_router(runtime: Runtime) -> APIRouter:
     def read_logs(target: Target, response: Response) -> dict[str, str]:
         response.headers["Cache-Control"] = "no-store"
         config.require_target(target.kind, target.name, target.host)
-        return {
-            "logs": operations.redact(
-                lifecycle.read_logs(runtime.hosts[target.host].connection, target)
-            )
-        }
+        return {"logs": operations.redact(lifecycle.read_logs(runtime.hosts[target.host], target))}
 
     @api.get("/dashboard")
     def dashboard(response: Response) -> dict[str, object]:
         response.headers["Cache-Control"] = "no-store"
-        return build_dashboard(runtime)
+        return dashboard_layout(config)
+
+    @api.get("/hosts/{host}")
+    def get_host(host: HostPath, response: Response) -> dict[str, object]:
+        response.headers["Cache-Control"] = "no-store"
+        return host_status(runtime, host)
 
     def _deploy_workspace(
         project: str,
@@ -297,15 +270,6 @@ def _create_router(runtime: Runtime) -> APIRouter:
     @api.get("/workspaces/{project}/{host}/logs")
     def workspace_logs(project: IdPath, host: HostPath, response: Response) -> dict[str, str]:
         return read_logs(Target("workspace", project, host), response)
-
-    @api.post("/workspaces/{project}/{host}/enroll")
-    def enroll(project: IdPath, host: HostPath) -> dict[str, str]:
-        target = config.require_target("workspace", project, host)
-        cid = run_now(
-            target,
-            lambda _stage: lifecycle.enroll_workspace(config, runtime.hosts[host], project, host),
-        )
-        return {"container_id": cid}
 
     @api.post("/workspaces/{project}/{host}/pair-t3")
     def pair_t3(request: Request, project: IdPath, host: HostPath) -> JSONResponse:
@@ -373,18 +337,6 @@ def _create_router(runtime: Runtime) -> APIRouter:
         target = config.require_target("service", service, host)
         return {"dismissed": operations.dismiss_failed(target)}
 
-    @api.get("/status")
-    def status() -> dict[str, object]:
-        hosts = []
-        for tunnels in runtime.hosts.values():
-            view = tunnels.view
-            item = view.model_dump()
-            for row, info in zip(item["containers"], view.containers, strict=True):
-                if info.kind == "workspace":
-                    row["ssh_alias"] = info.target.ssh_alias
-            hosts.append(item)
-        return {"hosts": hosts}
-
     def maintain(action: Callable[[str], maintenance.Rows]) -> dict[str, object]:
         def on_host(host: str) -> dict[str, object]:
             try:
@@ -408,16 +360,14 @@ def _create_router(runtime: Runtime) -> APIRouter:
     @api.post("/maintenance/secrets/sync")
     def secrets_sync(options: ApplyOptions = DEFAULT_APPLY) -> dict[str, object]:
         return maintain(
-            lambda host: maintenance.sync_secrets(
-                config, runtime.hosts[host].connection, apply=options.apply
-            )
+            lambda host: maintenance.sync_secrets(config, runtime.hosts[host], apply=options.apply)
         )
 
     @api.post("/maintenance/toolpack/sync")
     def toolpack_sync(options: ToolpackOptions = DEFAULT_TOOLPACK) -> dict[str, object]:
         return maintain(
             lambda host: maintenance.sync_toolpack(
-                config, runtime.hosts[host].connection, apply=options.apply, force=options.force
+                config, runtime.hosts[host], apply=options.apply, force=options.force
             )
         )
 
@@ -425,7 +375,7 @@ def _create_router(runtime: Runtime) -> APIRouter:
     def prune_workspaces(options: ApplyOptions = DEFAULT_APPLY) -> dict[str, object]:
         return maintain(
             lambda host: maintenance.prune_workspaces(
-                config, runtime.hosts[host].connection, apply=options.apply
+                config, runtime.hosts[host], apply=options.apply
             )
         )
 
@@ -433,7 +383,7 @@ def _create_router(runtime: Runtime) -> APIRouter:
     def prune_keys(options: ApplyOptions = DEFAULT_APPLY) -> dict[str, object]:
         return maintain(
             lambda host: maintenance.prune_deploy_keys(
-                config, runtime.hosts[host].connection, runtime.tokens, apply=options.apply
+                config, runtime.hosts[host], runtime.tokens, apply=options.apply
             )
         )
 
@@ -484,7 +434,6 @@ def create_app(*, runtime: Runtime | None = None) -> FastAPI:
         ResourceNotFound,
         ResourceConflict,
         RequestValidationError,
-        Exception,
     ):
         app.add_exception_handler(error_type, _error)
     app.add_api_route("/", index, methods=["GET"])

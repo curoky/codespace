@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import copy
 import re
+from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path, PurePosixPath
 from typing import Annotated, Any, Literal, Self
 
@@ -19,11 +21,18 @@ from pydantic import (
     model_validator,
 )
 
+from control.shared.ports import (
+    PlacementPorts,
+    Port,
+    PublishedPort,
+    plan_placement,
+)
+
 CONFIG_PATH = Path("/etc/codespace/config.yaml")
 RUNTIME_DIR = Path("/tmp/codespace")  # noqa: S108 - private directory on the container tmpfs
 LISTEN_ADDRESS = "0.0.0.0"  # noqa: S104 - the dedicated bridge is published on Mac loopback
 WEB_PORT = 8003
-DYNAMIC_PORTS = range(40000, 41000)
+T3_PORT = 8040
 
 RESOURCE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 HOST_ID_RE = re.compile(r"^[a-z0-9][a-z0-9.-]{0,62}$")
@@ -54,9 +63,9 @@ type GitProvider = Literal["github", "gitlab"]
 type PullPolicy = Literal["always", "missing", "never"]
 type ResourceId = Annotated[str, Field(pattern=RESOURCE_ID_RE.pattern)]
 type HostId = Annotated[str, Field(pattern=HOST_ID_RE.pattern)]
-type TcpPort = Annotated[StrictInt, Field(ge=1, le=65535)]
 type LocalPort = Annotated[StrictInt, Field(ge=1024, le=65535)]
-type LocalPorts = dict[TcpPort, dict[HostId, LocalPort]]
+type Offsets = dict[Port, Annotated[StrictInt, Field(ge=0, le=64511)]]
+type LocalPorts = dict[Port, dict[HostId, LocalPort]]
 type ContainerOptions = dict[str, Any]
 
 
@@ -118,7 +127,7 @@ class Target:
 
 
 class FrozenModel(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 
 
 def _parse_volume_entry(entry: object) -> tuple[str, str, str, bool]:
@@ -187,13 +196,11 @@ def _merge_container(*layers: ContainerOptions | None) -> ContainerOptions:
             if value is None:
                 continue
             if key == "environment":
-                current_env = merged.get("environment")
-                base_env = dict(current_env) if isinstance(current_env, dict) else {}
-                base_env.update(_normalize_env(value))
-                merged["environment"] = base_env
-            elif key == "volumes" and isinstance(value, list):
-                current_vols = merged.get("volumes")
-                entries = list(current_vols) if isinstance(current_vols, list) else []
+                merged.setdefault("environment", {}).update(_normalize_env(value))
+            elif key == "volumes":
+                if not isinstance(value, list):
+                    raise ValueError("container.volumes must be a Compose list")
+                entries = merged.setdefault("volumes", [])
                 if not value:
                     entries.clear()
                 for raw in value:
@@ -205,12 +212,6 @@ def _merge_container(*layers: ContainerOptions | None) -> ContainerOptions:
                             break
                     else:
                         entries.append(copy.deepcopy(raw))
-                merged["volumes"] = entries
-            elif key == "volumes" and isinstance(value, dict):
-                current_vols = merged.get("volumes")
-                base_vols = dict(current_vols) if isinstance(current_vols, dict) else {}
-                base_vols.update(copy.deepcopy(value))
-                merged["volumes"] = base_vols
             else:
                 merged[key] = copy.deepcopy(value)
     return merged
@@ -218,28 +219,27 @@ def _merge_container(*layers: ContainerOptions | None) -> ContainerOptions:
 
 def container_secret_names(container: Mapping[str, Any]) -> list[str]:
     """Extract Podman secret names from native podman-py ``secrets`` declarations."""
-    raw = container.get("secrets")
-    if not isinstance(raw, list):
-        return []
-    names: list[str] = []
-    for item in raw:
-        if isinstance(item, str) and item.strip():
-            names.append(item)
-        elif isinstance(item, dict) and isinstance(item.get("source"), str):
-            names.append(item["source"])
+    secrets = container.get("secrets", [])
+    if not isinstance(secrets, list):
+        raise ValueError("container.secrets must be a list")
+    names = []
+    for item in secrets:
+        name = item.get("source") if isinstance(item, dict) else item
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("expected a secret name or a mapping with source")
+        names.append(name)
     return names
 
 
 def container_network_names(container: Mapping[str, Any]) -> list[str]:
-    """Extract named Podman networks from native ``network`` / ``networks`` options."""
-    names: list[str] = []
-    if isinstance(single := container.get("network"), str) and single.strip():
-        names.append(single)
-    networks = container.get("networks")
-    if isinstance(networks, dict):
-        names.extend(str(key) for key in networks)
-    elif isinstance(networks, list):
-        names.extend(str(item) for item in networks)
+    networks = container.get("networks", [])
+    if not isinstance(networks, list | dict):
+        raise ValueError("container.networks must be a list or mapping")
+    names = list(networks)
+    if "network" in container:
+        names.append(container["network"])
+    if any(not isinstance(name, str) or not name.strip() for name in names):
+        raise ValueError("expected nonempty network names")
     return list(dict.fromkeys(names))
 
 
@@ -306,16 +306,11 @@ def resolve_container_run(
     if isinstance(extra_hosts := options.get("extra_hosts"), list):
         mapped_hosts: dict[str, str] = {}
         for entry in extra_hosts:
-            host, sep, address = str(entry).partition(":")
-            if not sep:
-                host, sep, address = str(entry).partition("=")
+            host, sep, address = entry.partition("=" if "=" in entry else ":")
             if not sep or not host or not address:
                 raise ValueError(f"invalid extra_hosts entry: {entry!r}")
             mapped_hosts[host] = address
         options["extra_hosts"] = mapped_hosts
-
-    if isinstance(ports := options.get("ports"), list):
-        options["ports"] = _compose_ports_to_podman(ports)
 
     root = PurePosixPath(data_path)
     data_dirs: list[str] = []
@@ -340,75 +335,31 @@ def resolve_container_run(
 
     named_volumes: dict[str, dict[str, Any]] = {}
     if raw_volumes := options.pop("volumes", None):
-        if isinstance(raw_volumes, list):
-            for entry in raw_volumes:
-                kind, src, target, read_only = _parse_volume_entry(entry)
-                resolved_src = _expand_data_placeholder(src, data_path)
-                if kind == "bind":
-                    mounts.append(
-                        {
-                            "type": "bind",
-                            "source": resolved_src,
-                            "target": target,
-                            "read_only": read_only,
-                        }
-                    )
-                    if PurePosixPath(resolved_src).is_relative_to(root):
-                        data_dirs.append(resolved_src)
-                else:
-                    named_volumes[resolved_src] = {
-                        "bind": target,
-                        "mode": "ro" if read_only else "rw",
+        for entry in raw_volumes:
+            kind, src, target, read_only = _parse_volume_entry(entry)
+            resolved_src = _expand_data_placeholder(src, data_path)
+            if kind == "bind":
+                mounts.append(
+                    {
+                        "type": "bind",
+                        "source": resolved_src,
+                        "target": target,
+                        "read_only": read_only,
                     }
-        elif isinstance(raw_volumes, dict):
-            for src, spec in raw_volumes.items():
-                resolved_src = _expand_data_placeholder(str(src), data_path)
-                named_volumes[resolved_src] = spec
-                if resolved_src.startswith("/") and PurePosixPath(resolved_src).is_relative_to(
-                    root
-                ):
+                )
+                if PurePosixPath(resolved_src).is_relative_to(root):
                     data_dirs.append(resolved_src)
-        else:
-            raise ValueError("container.volumes must be a list of strings or a mapping")
+            else:
+                named_volumes[resolved_src] = {
+                    "bind": target,
+                    "mode": "ro" if read_only else "rw",
+                }
 
     if mounts:
         options["mounts"] = mounts
     if named_volumes:
         options["volumes"] = named_volumes
     return image, pull_policy, options, list(dict.fromkeys(data_dirs))
-
-
-def _compose_ports_to_podman(entries: list[Any]) -> dict[str, Any]:
-    """Translate Compose short/long port declarations into podman-py's ports dict."""
-    mapped: dict[str, Any] = {}
-    for item in entries:
-        if isinstance(item, dict):
-            target = int(item["target"])
-            protocol = str(item.get("protocol", "tcp"))
-            published = int(item["published"]) if item.get("published") is not None else 0
-            host_ip = item.get("host_ip")
-            binding: Any = (str(host_ip), published) if host_ip else published
-            mapped[f"{target}/{protocol}"] = binding
-        elif isinstance(item, str | int):
-            text = str(item)
-            spec, sep, proto = text.rpartition("/")
-            protocol = proto if sep else "tcp"
-            body = spec if sep else text
-            # Support [ip:]host_port:container_port or container_port
-            parts = body.rsplit(":", 2)
-            if len(parts) == 1:
-                mapped[f"{int(parts[0])}/{protocol}"] = 0
-            elif len(parts) == 2:
-                mapped[f"{int(parts[1])}/{protocol}"] = int(parts[0]) if parts[0] else 0
-            else:
-                host_ip = parts[0].strip("[]")
-                published = int(parts[1]) if parts[1] else 0
-                mapped[f"{int(parts[2])}/{protocol}"] = (
-                    (host_ip, published) if host_ip else published
-                )
-        else:
-            raise ValueError(f"unsupported port entry: {item!r}")
-    return mapped
 
 
 class ProviderSource(FrozenModel):
@@ -459,23 +410,21 @@ class HostConfig(FrozenModel):
 class ProjectDefaults(FrozenModel):
     toolpack_image: NonBlankString | None = None
     toolpack_volume: NonBlankString = "codespace-toolpack"
-    tunnel_remote_ports: list[TcpPort] = Field(default_factory=list)
+    endpoints: Offsets = Field(default_factory=lambda: {WORKSPACE_SSH_PORT: 0, T3_PORT: 1})
     container: ContainerOptions = Field(default_factory=dict)
 
 
 class ProjectConfig(FrozenModel):
     description: NonBlankString | None = None
     source: list[Source] = Field(default_factory=list)
-    hosts: list[HostId]
+    hosts: dict[HostId, LocalPort]
     open_path: WorkspacePath | None = None
-    tunnel_remote_ports: list[TcpPort] | None = None
-    tunnel_local_ports: LocalPorts = Field(default_factory=dict)
+    endpoints: Offsets | None = None
+    local_ports: LocalPorts = Field(default_factory=dict)
     container: ContainerOptions | None = None
 
     @model_validator(mode="after")
     def _validate_sources(self) -> Self:
-        if len(set(self.hosts)) != len(self.hosts):
-            raise ValueError("hosts must be unique")
         clone_urls: set[str] = set()
         paths: list[PurePosixPath] = []
         for item in self.source:
@@ -500,16 +449,10 @@ class ProjectConfig(FrozenModel):
 
 
 class ServiceConfig(FrozenModel):
-    hosts: list[HostId]
-    tunnel_remote_ports: list[TcpPort] = Field(default_factory=list)
-    tunnel_local_ports: LocalPorts = Field(default_factory=dict)
+    hosts: dict[HostId, LocalPort]
+    endpoints: Offsets = Field(default_factory=dict)
+    local_ports: LocalPorts = Field(default_factory=dict)
     container: ContainerOptions = Field(default_factory=dict)
-
-    @model_validator(mode="after")
-    def _validate_hosts(self) -> Self:
-        if len(set(self.hosts)) != len(self.hosts):
-            raise ValueError("hosts must be unique")
-        return self
 
 
 class Config(FrozenModel):
@@ -528,58 +471,66 @@ class Config(FrozenModel):
         if not isinstance(self.project_defaults.container.get("image"), str):
             raise ValueError("project_defaults.container.image is required")
 
-        fixed_ports: set[int] = {WEB_PORT}
+        mac_ports = {WEB_PORT}
+        remote_ports: dict[tuple[str, int, str], list[PublishedPort]] = defaultdict(list)
         aliases: set[str] = set()
-        for project_id, project in self.projects.items():
-            self._validate_local_ports(
-                project_id, project.hosts, project.tunnel_local_ports, fixed_ports
-            )
-            for host in project.hosts:
-                if host not in self.hosts:
-                    raise ValueError(f"project {project_id!r} references unknown host {host!r}")
-                alias = Target("workspace", project_id, host).ssh_alias
-                if alias in aliases:
-                    raise ValueError(f"duplicate SSH alias {alias}")
-                aliases.add(alias)
-                resolved = self.resolved_container(Target("workspace", project_id, host))
-                resolve_container_run(resolved, "/codespace-check")
-                if resolved.get("network_mode") in {"host", "none"}:
-                    raise ValueError(
-                        f"workspace {project_id!r} on {host!r} requires a container IP network"
-                    )
-        for service_id, service in self.services.items():
-            self._validate_local_ports(
-                service_id, service.hosts, service.tunnel_local_ports, fixed_ports
-            )
-            for host in service.hosts:
-                if host not in self.hosts:
-                    raise ValueError(f"service {service_id!r} references unknown host {host!r}")
-                resolved = self.resolved_container(Target("service", service_id, host))
-                resolve_container_run(resolved, "/codespace-check")
-                if service.tunnel_remote_ports and resolved.get("network_mode") in {"host", "none"}:
-                    raise ValueError(
-                        f"service {service_id!r} on {host!r} with tunnel_remote_ports "
-                        "needs container IP"
-                    )
+        for target, plan in self.port_plan.items():
+            if target.kind == "workspace":
+                if target.ssh_alias in aliases:
+                    raise ValueError(f"duplicate SSH alias {target.ssh_alias}")
+                aliases.add(target.ssh_alias)
+            for entry in plan.endpoints.values():
+                if entry.local in mac_ports:
+                    raise ValueError(f"duplicate local port {entry.local} at {target.id}")
+                mac_ports.add(entry.local)
+            resolved = self.resolved_container(target)
+            container_secret_names(resolved)
+            container_network_names(resolved)
+            _, _, opts, _ = resolve_container_run(resolved, "/codespace-check")
+            if plan.publications and opts.get("network_mode") in {"host", "none"}:
+                raise ValueError(f"{target.id} needs a network that supports published ports")
+            for pub in plan.publications:
+                if pub.published:
+                    key = (target.host, pub.published, pub.protocol)
+                    if any(pub.overlaps(other) for other in remote_ports[key]):
+                        raise ValueError(
+                            f"duplicate Host {pub.protocol.upper()} port {pub.published} "
+                            f"on {target.host}"
+                        )
+                    remote_ports[key].append(pub)
         return self
 
-    @staticmethod
-    def _validate_local_ports(
-        name: str,
-        hosts: list[str],
-        local_ports: LocalPorts,
-        seen_fixed: set[int],
-    ) -> None:
-        for port, host_ports in local_ports.items():
-            for host, local_port in host_ports.items():
-                if host not in hosts:
-                    raise ValueError(
-                        f"tunnel_local_ports[{port}] references unconfigured host {host!r} "
-                        f"for {name!r}"
+    @cached_property
+    def port_plan(self) -> dict[Target, PlacementPorts]:
+        plan = {}
+        for kind, resources in (("workspace", self.projects), ("service", self.services)):
+            for name, resource in resources.items():
+                offsets = (
+                    resource.endpoints
+                    if resource.endpoints is not None
+                    else self.project_defaults.endpoints
+                )
+                if kind == "workspace" and not {WORKSPACE_SSH_PORT, T3_PORT} <= offsets.keys():
+                    raise ValueError(f"Workspace {name} must declare SSH and T3 endpoints")
+                for port, overrides in resource.local_ports.items():
+                    if port not in offsets or overrides.keys() - resource.hosts.keys():
+                        raise ValueError(
+                            f"local_ports for {name}:{port}: unknown endpoint or unconfigured host"
+                        )
+                for host, base in resource.hosts.items():
+                    if host not in self.hosts:
+                        raise ValueError(f"{kind} {name} references unknown host {host}")
+                    target = Target(kind, name, host)
+                    local_ports = {
+                        port: resource.local_ports.get(port, {}).get(host, base + offset)
+                        for port, offset in offsets.items()
+                    }
+                    if any(local > 65535 for local in local_ports.values()):
+                        raise ValueError(f"local port out of range for {target.id}")
+                    plan[target] = plan_placement(
+                        local_ports, self._container(target).get("ports", [])
                     )
-                if local_port in seen_fixed:
-                    raise ValueError(f"duplicate local port {local_port}")
-                seen_fixed.add(local_port)
+        return plan
 
     def require_target(self, kind: ResourceKind, name: str, host: str) -> Target:
         configured: ProjectConfig | ServiceConfig | None = (
@@ -595,7 +546,7 @@ class Config(FrozenModel):
             )
         return Target(kind, name, host)
 
-    def resolved_container(self, target: Target) -> ContainerOptions:
+    def _container(self, target: Target) -> ContainerOptions:
         if target.kind == "workspace":
             return _merge_container(
                 self.project_defaults.container,
@@ -607,43 +558,19 @@ class Config(FrozenModel):
             self.services[target.name].container,
         )
 
+    def resolved_container(self, target: Target) -> ContainerOptions:
+        container = self._container(target)
+        if self.port_plan[target].publications:
+            container["ports"] = self.port_plan[target].podman_bindings()
+        else:
+            container.pop("ports", None)
+        return container
+
     def container_image(self, target: Target) -> str:
         image = self.resolved_container(target).get("image")
         if not isinstance(image, str) or not image.strip():
             raise ValueError(f"missing container.image for {target.id!r}")
         return image
-
-    def tunnel_remote_ports(self, target: Target) -> list[int]:
-        if target.kind == "workspace":
-            project = self.projects.get(target.name)
-            if project is None:
-                return []
-            ports = (
-                self.project_defaults.tunnel_remote_ports
-                if project.tunnel_remote_ports is None
-                else project.tunnel_remote_ports
-            )
-        else:
-            service = self.services.get(target.name)
-            ports = service.tunnel_remote_ports if service is not None else []
-        return list(dict.fromkeys(ports))
-
-    def tunnel_local_port(self, target: Target, port: int) -> int | None:
-        if target.kind == "workspace":
-            project = self.projects.get(target.name)
-            return project.tunnel_local_ports.get(port, {}).get(target.host) if project else None
-        service = self.services.get(target.name)
-        return service.tunnel_local_ports.get(port, {}).get(target.host) if service else None
-
-    def all_fixed_ports(self) -> set[int]:
-        ports: set[int] = set()
-        for project in self.projects.values():
-            for host_ports in project.tunnel_local_ports.values():
-                ports.update(host_ports.values())
-        for service in self.services.values():
-            for host_ports in service.tunnel_local_ports.values():
-                ports.update(host_ports.values())
-        return ports
 
     def required_providers(self) -> set[GitProvider]:
         return {
@@ -670,27 +597,12 @@ def load_config(path: Path = CONFIG_PATH) -> Config:
     """Read and validate the YAML configuration from the private image."""
     try:
         raw = yaml.safe_load(path.read_bytes())
-        if not isinstance(raw, dict):
-            raise ValueError("config must be a mapping")
-        return Config.model_validate(raw)
-    except ValueError, yaml.YAMLError:
-        raise ValueError(f"invalid Codespace config {path}; check YAML and schema") from None
+    except yaml.MarkedYAMLError as exc:
+        # The YAML exception includes lines of the private configuration.
+        line = f" at line {exc.problem_mark.line + 1}" if exc.problem_mark else ""
+        raise ValueError(f"invalid YAML in {path}{line}") from None
+    return Config.model_validate(raw)
 
 
-def describe_error(exc: BaseException) -> str:
-    """Render an exception and its cause chain without repeating messages."""
-    parts: list[str] = []
-    seen: set[int] = set()
-    current: BaseException | None = exc
-    while current is not None and id(current) not in seen:
-        seen.add(id(current))
-        text = str(current).strip()
-        rendered = f"{type(current).__name__}: {text}" if text else type(current).__name__
-        if rendered not in parts:
-            parts.append(rendered)
-        current = (
-            current.__cause__
-            if current.__cause__ is not None or current.__suppress_context__
-            else current.__context__
-        )
-    return " <- ".join(parts)
+def describe_error(exc: Exception) -> str:
+    return f"{type(exc).__name__}: {exc}"

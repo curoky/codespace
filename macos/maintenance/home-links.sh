@@ -91,11 +91,14 @@ cache_dir="$HOME/.local/state/krb5"
 preferences="$HOME/Library/Preferences"
 install -d -m 0700 "$cache_dir"
 mkdir -p "$preferences"
+if [[ -d "$preferences/edu.mit.Kerberos" ]]; then
+  printf 'expected a Kerberos profile file at %s/edu.mit.Kerberos\n' "$preferences" >&2
+  exit 1
+fi
 profile=$(<"$macos_home/Library/Preferences/edu.mit.Kerberos.in")
 temporary=$(mktemp "$preferences/.edu.mit.Kerberos.XXXXXXXX")
 trap 'rm -f -- "$temporary"' EXIT
 printf '%s\n' "${profile//@CACHE_DIR@/"$cache_dir"}" >"$temporary"
-if [[ -d "$preferences/edu.mit.Kerberos" ]]; then rm -rf -- "$preferences/edu.mit.Kerberos"; fi
 mv -f -- "$temporary" "$preferences/edu.mit.Kerberos"
 trap - EXIT
 link_home_path "$workspace_home" ".config/starship.toml"

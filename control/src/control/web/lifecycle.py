@@ -16,6 +16,7 @@ from control import host_commands
 from control.host import HostConnection
 from control.shared import inventory, ssh_files
 from control.shared.config import (
+    T3_PORT,
     Config,
     ContainerOptions,
     GitProvider,
@@ -25,13 +26,11 @@ from control.shared.config import (
     Target,
     resolve_container_run,
 )
-from control.tunnel.manager import HostTunnels
-from control.web import containers, deploy_keys, enrollment
+from control.web import containers, deploy_keys
 
 type Progress = Callable[[str], None]
 
 _WORKSPACE_CLI = "/opt/codespace/bin/workspace"
-_T3_PORT = 8040
 _READY_TIMEOUT = 90.0
 _CHECKOUT_TIMEOUT = 900.0
 _PAIR_TIMEOUT = 30.0
@@ -59,12 +58,11 @@ def _prepare(
     stage("checking networks and secrets")
     containers.require_dependencies(client, run_options)
     stage(f"pulling image {image}")
-    platform = run_options.get("platform")
     containers.pull_image(
         client,
         image,
         pull_policy,
-        platform=platform if isinstance(platform, str) else None,
+        platform=run_options.get("platform"),
     )
     stage("preparing data root")
     dirs = list(dict.fromkeys([data_path, *data_dirs]))
@@ -88,7 +86,7 @@ def _provider_credentials(
 
 def deploy_workspace(
     config: Config,
-    tunnels: HostTunnels,
+    connection: HostConnection,
     tokens: Mapping[GitProvider, str],
     project: str,
     host: str,
@@ -99,7 +97,7 @@ def deploy_workspace(
     """Create or rebuild one Workspace container and initialize it via the container CLI."""
     target = config.require_target("workspace", project, host)
     credentials = _provider_credentials(config, project, tokens)
-    client = tunnels.connection.client
+    client = connection.client
 
     stage("checking container")
     existing = containers.find_container(client, target)
@@ -111,21 +109,19 @@ def deploy_workspace(
     forwarded: dict[str, str] = {}
     if names := config.hosts[host].forward_environment:
         stage("reading host environment")
-        forwarded = host_commands.read_host_environment(tunnels.connection, names)
+        forwarded = host_commands.read_host_environment(connection, names)
 
     container = config.resolved_container(target)
-    existing_env = container.get("environment")
     if forwarded:
-        merged_env = {**forwarded, **(existing_env if isinstance(existing_env, dict) else {})}
-        container["environment"] = merged_env
+        container["environment"] = {**forwarded, **container.get("environment", {})}
     if mode == "rebuild":
         container["pull_policy"] = "always"
-    data_path = host_commands.resolve_data_paths(tunnels.connection).workspace(project)
-    image, run_options = _prepare(tunnels.connection, container, data_path, stage)
+    data_path = host_commands.resolve_data_paths(connection).workspace(project)
+    image, run_options = _prepare(connection, container, data_path, stage)
 
     stage("replacing container" if mode == "rebuild" else "creating container")
     if existing is not None:
-        _retire(tunnels, target, existing)
+        _retire(target, existing)
     created = containers.create_container(
         client, target, image, run_options, hostname=target.ssh_alias
     )
@@ -133,7 +129,7 @@ def deploy_workspace(
     stage("waiting for workspace")
     keys = _workspace_ready(client, target, cid)
     stage("registering SSH host key")
-    enrollment.write_host_key(target, cid, keys["ssh_host_key"])
+    ssh_files.write_host_key(target, cid, keys["ssh_host_key"])
 
     if credentials:
         deploy_pub = ssh_files.ed25519_public_key(keys["deploy_key"])
@@ -174,28 +170,6 @@ def deploy_workspace(
         detail = stderr.strip() or f"exit code {exit_code}"
         raise RuntimeError(f"workspace {target.id!r} failed to prepare open path: {detail}")
 
-    stage("publishing SSH route")
-    tunnels.ensure_port(cid, 22)
-
-
-def enroll_workspace(config: Config, tunnels: HostTunnels, project: str, host: str) -> str:
-    """Attach an existing trusted pin to the running immutable instance."""
-    target = config.require_target("workspace", project, host)
-    previous = ssh_files.registered_key(target)
-    if previous is None:
-        raise ResourceConflict("Workspace has no enrolled host key")
-    client = tunnels.connection.client
-    current = containers.require_container(client, target)
-    if inventory.container_status(current) != "running":
-        raise ResourceConflict("Workspace must be running for enrollment")
-    cid = cast("str", current.id)
-    key = _workspace_ready(client, target, cid)["ssh_host_key"]
-    if ssh_files.ed25519_public_key(key) != previous[0]:
-        raise ResourceConflict("Workspace key differs from the enrolled key")
-    enrollment.write_host_key(target, cid, key)
-    tunnels.ensure_port(cid, 22)
-    return cid
-
 
 def _workspace_ready(client: PodmanClient, target: Target, cid: str) -> dict[str, str]:
     exit_code, stdout, stderr = containers.exec_container(
@@ -220,14 +194,14 @@ def _workspace_ready(client: PodmanClient, target: Target, cid: str) -> dict[str
     return {"ssh_host_key": payload["ssh_host_key"], "deploy_key": payload["deploy_key"]}
 
 
-def _retire(tunnels: HostTunnels, target: Target, instance: Container) -> None:
+def _retire(target: Target, instance: Container) -> None:
     cid = cast("str", instance.id)
+    # Check ownership before touching the remote instance. The Host operation lock covers both.
+    remove_pin = target.kind == "workspace" and ssh_files.enrolled(target, cid)
     instance.stop(ignore=True)
-    tunnels.release(cid)
     instance.remove()
-    tunnels.forget_container(cid)
-    if target.kind == "workspace":
-        enrollment.forget_host_key(target, cid)
+    if remove_pin:
+        ssh_files.host_key_path(target).unlink()
 
 
 def _purge_data(config: Config, connection: HostConnection, target: Target) -> bool:
@@ -242,7 +216,7 @@ def _purge_data(config: Config, connection: HostConnection, target: Target) -> b
 
 def remove_workspace(
     config: Config,
-    tunnels: HostTunnels,
+    connection: HostConnection,
     tokens: Mapping[GitProvider, str],
     project: str,
     host: str,
@@ -250,14 +224,14 @@ def remove_workspace(
     purge: bool,
     stage: Progress = _noop,
 ) -> tuple[bool, bool]:
-    """Remove a Workspace container, revoke deploy keys, clean SSH route, and optionally purge."""
+    """Remove a Workspace and its keys. Purge its data only when requested."""
     target = config.require_target("workspace", project, host)
-    client = tunnels.connection.client
+    client = connection.client
     existing = containers.find_container(client, target)
 
     if existing is not None:
         stage("removing container")
-        _retire(tunnels, target, existing)
+        _retire(target, existing)
     stage("revoking deploy keys")
     for source, token in _provider_credentials(config, project, tokens):
         try:
@@ -270,36 +244,40 @@ def remove_workspace(
     data_removed = False
     if purge:
         stage("purging workspace data")
-        data_removed = _purge_data(config, tunnels.connection, target)
+        data_removed = _purge_data(config, connection, target)
     return existing is not None, data_removed
 
 
 def pair_t3(
     config: Config,
-    tunnels: HostTunnels,
+    connection: HostConnection,
     project: str,
     host: str,
     *,
     stage: Progress = _noop,
 ) -> T3Pairing:
-    """Issue a short-lived T3 pairing code and ensure the local forward to port 8040."""
+    """Issue a T3 credential for the running instance at its declared endpoint."""
     target = config.require_target("workspace", project, host)
     stage("pairing T3 Code")
-    client = tunnels.connection.client
+    client = connection.client
     running = containers.require_container(client, target)
-    if (status := inventory.container_status(running)) != "running":
+    if (status := running.attrs["State"]["Status"]) != "running":
         raise ResourceConflict(f"workspace {target.id!r} is not running ({status})")
     cid = cast("str", running.id)
     try:
-        port = tunnels.ensure_port(cid, _T3_PORT)
+        entry = config.port_plan[target].endpoints[T3_PORT]
+        if not entry.matches(inventory.inspected_ports(running)):
+            raise ResourceConflict(
+                f"Workspace {target.id} does not publish its configured T3 endpoint"
+            )
         code, stdout, _ = containers.exec_container(
             client, cid, [_WORKSPACE_CLI, "pair-t3"], timeout=_PAIR_TIMEOUT
         )
         current = containers.require_container(client, target)
         if (
             current.id != cid
-            or inventory.container_status(current) != "running"
-            or port != tunnels.ensure_port(cid, _T3_PORT)
+            or current.attrs["State"]["Status"] != "running"
+            or not entry.matches(inventory.inspected_ports(current))
         ):
             raise ResourceConflict("Workspace or T3 port changed during pairing")
     except (NotFound, ResourceNotFound) as exc:
@@ -312,12 +290,12 @@ def pair_t3(
             raise ValueError
     except ValueError, TypeError, KeyError:
         raise RuntimeError("workspace returned invalid T3 pairing data") from None
-    return T3Pairing("127.0.0.1", port, SecretStr(credential))
+    return T3Pairing("127.0.0.1", entry.local, SecretStr(credential))
 
 
 def apply_service(
     config: Config,
-    tunnels: HostTunnels,
+    connection: HostConnection,
     service: str,
     host: str,
     *,
@@ -325,24 +303,21 @@ def apply_service(
 ) -> None:
     """Replace or create a Host-singleton Service container."""
     target = config.require_target("service", service, host)
-    client = tunnels.connection.client
+    client = connection.client
     stage("checking container")
     existing = containers.find_container(client, target)
-    data_path = host_commands.resolve_data_paths(tunnels.connection).service(service)
-    image, run_options = _prepare(
-        tunnels.connection, config.resolved_container(target), data_path, stage
-    )
+    data_path = host_commands.resolve_data_paths(connection).service(service)
+    image, run_options = _prepare(connection, config.resolved_container(target), data_path, stage)
 
     stage("replacing container" if existing is not None else "creating container")
     if existing is not None:
-        _retire(tunnels, target, existing)
+        _retire(target, existing)
     containers.create_container(client, target, image, run_options)
-    tunnels.refresh()
 
 
 def remove_service(
     config: Config,
-    tunnels: HostTunnels,
+    connection: HostConnection,
     service: str,
     host: str,
     *,
@@ -351,15 +326,15 @@ def remove_service(
 ) -> tuple[bool, bool]:
     """Remove a Service container if present and optionally purge its data directory."""
     target = config.require_target("service", service, host)
-    client = tunnels.connection.client
+    client = connection.client
     existing = containers.find_container(client, target)
     if existing is not None:
         stage("removing container")
-        _retire(tunnels, target, existing)
+        _retire(target, existing)
     data_removed = False
     if purge:
         stage("purging service data")
-        data_removed = _purge_data(config, tunnels.connection, target)
+        data_removed = _purge_data(config, connection, target)
     return existing is not None, data_removed
 
 

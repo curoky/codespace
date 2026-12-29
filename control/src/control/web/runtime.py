@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import builtins
 from collections.abc import Callable, Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from pathlib import Path
 from threading import Event, Lock
 from typing import Literal
 
@@ -22,8 +22,7 @@ from control.shared.config import (
     Target,
     describe_error,
 )
-from control.tunnel import routes
-from control.tunnel.manager import HostTunnels
+from control.shared.ssh_files import publish_routes
 from control.web import credentials
 
 type OperationStatus = Literal["queued", "running", "failed"]
@@ -95,10 +94,10 @@ class OperationStore:
                 raise
         else:
             with self._lock:
-                self._operations.pop(target.id, None)
+                del self._operations[target.id]
         finally:
             with self._lock:
-                self._busy.discard(target.host)
+                self._busy.remove(target.host)
 
     @contextmanager
     def maintenance(self, host: str) -> Generator[None]:
@@ -110,7 +109,7 @@ class OperationStore:
             yield
         finally:
             with self._lock:
-                self._busy.discard(host)
+                self._busy.remove(host)
 
     def dismiss_failed(self, target: Target) -> bool:
         with self._lock:
@@ -122,9 +121,9 @@ class OperationStore:
             del self._operations[target.id]
             return True
 
-    def list(self) -> builtins.list[Operation]:
+    def for_host(self, host: str) -> list[Operation]:
         with self._lock:
-            return [self._operations[key] for key in sorted(self._operations)]
+            return [op for op in self._operations.values() if op.host == host]
 
 
 class Runtime:
@@ -139,23 +138,29 @@ class Runtime:
             tokens if tokens is not None else credentials.load_tokens(config.required_providers())
         )
         self.hosts = {
-            name: HostTunnels(config, HostConnection(name)) for name in sorted(config.hosts)
+            name: HostConnection(
+                name,
+                tuple(
+                    entry
+                    for target, placement in config.port_plan.items()
+                    if target.host == name
+                    for entry in placement.endpoints.values()
+                ),
+            )
+            for name in sorted(config.hosts)
         }
         self.operations = OperationStore((*self.tokens.values(), *config.secrets.values()))
 
     @contextmanager
     def running(self) -> Generator[None]:
         RUNTIME_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
-        routes.clear_routes()
+        publish_routes(self.config, Path.home() / ".ssh/codespace/workspaces")
         stop = Event()
-        try:
-            with ThreadPoolExecutor(max_workers=max(1, len(self.hosts))) as workers:
-                for tunnels in self.hosts.values():
-                    workers.submit(tunnels.run, stop)
-                try:
-                    yield
-                finally:
-                    stop.set()
-        finally:
-            for tunnels in self.hosts.values():
-                tunnels.connection.close()
+        with ThreadPoolExecutor(max_workers=max(1, len(self.hosts))) as workers:
+            futures = [workers.submit(connection.run, stop) for connection in self.hosts.values()]
+            try:
+                yield
+            finally:
+                stop.set()
+                for future in futures:
+                    future.result()

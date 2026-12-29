@@ -11,7 +11,7 @@ from typing import Literal, cast
 
 from podman import PodmanClient
 from podman.domain.containers import Container
-from podman.errors import APIError, NotFound, PodmanError
+from podman.errors import NotFound, PodmanError
 
 from control import host_commands
 from control.host import HostConnection
@@ -132,17 +132,17 @@ def _plan_toolpack(client: PodmanClient, image: str, volume: str, *, force: bool
         return "create"
     if force:
         return "fill"
-    try:
-        digest = _image_digest(client, image)
-        code, _detail = _run_toolpack_helper(
-            client,
-            image,
-            volume,
-            f"grep -Fqx -- {shlex.quote(digest)} /dst/{_DIGEST_MARKER}",
-            read_only=True,
-        )
-    except APIError, RuntimeError:
-        return "fill"
+    digest = _image_digest(client, image)
+    marker = f"/dst/{_DIGEST_MARKER}"
+    code, detail = _run_toolpack_helper(
+        client,
+        image,
+        volume,
+        f"test -e {marker} || exit 1\ngrep -Fx -- {shlex.quote(digest)} {marker} >/dev/null",
+        read_only=True,
+    )
+    if code not in (0, 1):
+        raise RuntimeError(f"Toolpack marker check failed ({code}): {detail}")
     return "skip" if code == 0 else "fill"
 
 
