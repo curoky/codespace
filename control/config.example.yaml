@@ -1,7 +1,8 @@
-# Control reads this checkout's control/config.yaml; decrypt it manually before starting.
+# Prepare control/config.yaml locally. Dockerfile.private packages it and the complete
+# tools/csecret/secrets.json into the private image. Rebuild and replace it after rotation.
 # On macOS, csecret uses codespace_workspace_key from tools/csecret/secrets.json.
 # From control/: ../tools/csecret/csecret.sh decrypt-file config.yaml.gpg
-# After editing: restart control; ../tools/csecret/csecret.sh encrypt-file config.yaml
+# After editing, update the ciphertext: ../tools/csecret/csecret.sh encrypt-file config.yaml
 # Use the default Podman bridge network with DNS enabled for container-name resolution.
 hosts:
   cpu1:
@@ -53,7 +54,7 @@ project_defaults:
       - {target: 8040, host_ip: 0.0.0.0}
     secrets:
       # Workspace storage encryption and csecret-backed startup jobs use this mount.
-      # task secrets:sync reads its value from tools/csecret/secrets.json.
+      # Control's secret sync operation reads its value from tools/csecret/secrets.json.
       - {source: codespace_workspace_key, uid: '5230', gid: '5230', mode: 0400}
     cap_add: [NET_RAW, SYS_ADMIN]
     security_opt: [label=disable, seccomp=unconfined, apparmor=unconfined]
@@ -64,7 +65,7 @@ project_defaults:
       # s6 启动时依赖空的 /run，避免上次关机留下的状态影响重启。
       - {type: tmpfs, source: tmpfs, target: /run, mode: '0755'}
     volumes:
-      # Run task toolpack:sync -- --apply before launching a Workspace that uses this mount.
+      # Apply a Control Toolpack sync before launching a Workspace that uses this mount.
       - codespace-toolpack:/opt/toolpack:ro
       # Mounting /workspace.enc automatically enables gocryptfs inside the container.
       - ${RESOURCE_DATA}/workspace:/workspace.enc

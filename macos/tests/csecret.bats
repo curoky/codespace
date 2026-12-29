@@ -264,7 +264,7 @@ mode_of() {
 
 @test "Workspace SSH update installs only its login key and preserves it if decryption fails" {
   local identity=workspace_login_key_ed25519
-  local staged="$BATS_TEST_TMPDIR/fixture-key" target="$HOME/.ssh/codespace/$identity"
+  local staged="$BATS_TEST_TMPDIR/fixture-key" target="$HOME/.ssh/codespace-client/$identity"
   local source="$repo/remote/workspace/rootfs/home/x/.ssh/$identity" mode
   mkdir -p "$repo/macos/maintenance" "$(dirname "$source")" "$(dirname "$target")"
   cp "$BATS_TEST_DIRNAME/../maintenance/workspace-ssh.sh" "$repo/macos/maintenance/"

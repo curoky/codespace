@@ -11,6 +11,7 @@ const servicesSummaryEl = document.querySelector("#services-summary");
 const pollStatusEl = document.querySelector("#poll-status");
 const toastEl = document.querySelector("#toast");
 
+document.querySelector("#refresh").addEventListener("click", refresh);
 projectsEl.addEventListener("click", (event) => handleAction(event, "workspace"));
 servicesEl.addEventListener("click", (event) => handleAction(event, "service"));
 
@@ -163,13 +164,16 @@ function renderRow(kind, name, item, hostState) {
       createBtn.title = item.desired_image;
       actions.append(createBtn);
     } else {
-      if (item.status === "running") {
+      if (item.status === "running" && item.ssh_ready) {
         actions.append(link("VSCode", item.vscode_url, "primary"));
+        const sshBtn = btn("SSH", "copy-ssh", { ...dataset, command: item.ssh_command });
+        sshBtn.title = `Copy ${item.ssh_command}`;
+        actions.append(sshBtn);
       }
-      const sshBtn = btn("SSH", "copy-ssh", { ...dataset, command: item.ssh_command });
-      sshBtn.title = `Copy ${item.ssh_command}`;
-      actions.append(sshBtn);
       appendTunnels(actions, item.tunnels, dataset, kind);
+      if (item.status === "running" && !disabled && !item.tunnels.some(t => t.target === T3_PORT)) {
+        actions.append(btn("T3", "pair-t3", dataset));
+      }
       if (hasLogs) actions.append(btn("Logs", "logs", dataset));
       const rebuildBtn = btn("Rebuild", "rebuild", dataset);
       rebuildBtn.disabled = disabled;
@@ -195,6 +199,7 @@ function renderRow(kind, name, item, hostState) {
 
 function appendTunnels(container, tunnels, dataset, kind) {
   for (const tunnel of tunnels) {
+    if (kind === "workspace" && tunnel.target === 22) continue;
     const isT3 = kind === "workspace" && tunnel.target === T3_PORT;
     const caption = isT3 ? "T3" : String(tunnel.target);
     if (tunnel.local_port === null) {

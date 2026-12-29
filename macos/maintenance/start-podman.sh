@@ -2,8 +2,6 @@
 
 set -euo pipefail
 
-readonly PODMAN=/opt/homebrew/bin/podman
-
 main() {
   if (($# != 0)); then
     printf 'usage: %s\n' "${0##*/}" >&2
@@ -13,8 +11,8 @@ main() {
   local machine=podman-machine-default
   local state rootful
 
-  if ! "$PODMAN" machine inspect "$machine" >/dev/null 2>&1; then
-    "$PODMAN" machine init \
+  if ! podman machine inspect "$machine" >/dev/null 2>&1; then
+    podman machine init \
       --cpus 8 \
       --memory 16384 \
       --disk-size 100 \
@@ -23,21 +21,21 @@ main() {
       "$machine"
   else
     read -r state rootful < <(
-      "$PODMAN" machine inspect --format '{{.State}} {{.Rootful}}' "$machine"
+      podman machine inspect --format '{{.State}} {{.Rootful}}' "$machine"
     )
     if [[ "$rootful" != true ]]; then
       if [[ "$state" == running ]]; then
-        "$PODMAN" machine stop "$machine"
+        podman machine stop "$machine"
       fi
-      "$PODMAN" machine set --rootful "$machine"
+      podman machine set --rootful "$machine"
       state=stopped
     fi
     if [[ "$state" != running ]]; then
-      "$PODMAN" machine start "$machine"
+      podman machine start "$machine"
     fi
   fi
 
-  "$PODMAN" --connection "${machine}-root" info
+  podman --connection "${machine}-root" info
 }
 
 main "$@"

@@ -1,4 +1,4 @@
-"""Load credentials from the checkout's plaintext JSON store."""
+"""Load credentials from the private image's JSON store."""
 
 from __future__ import annotations
 
@@ -6,12 +6,12 @@ import json
 from collections.abc import Iterable
 from pathlib import Path
 
-from control.config import WORKSPACE_KEY_SECRET, GitProvider
+from control.shared.config import WORKSPACE_KEY_SECRET, GitProvider
 
-SECRETS_PATH = Path(__file__).resolve().parents[3] / "tools/csecret/secrets.json"
+SECRETS_PATH = Path("/etc/codespace/secrets.json")
 
 
-def _load_store() -> dict[str, object]:
+def load_store() -> dict[str, object]:
     try:
         store = json.loads(SECRETS_PATH.read_text(encoding="utf-8"))
         if not isinstance(store, dict):
@@ -25,7 +25,7 @@ def _load_store() -> dict[str, object]:
 
 def load_workspace_key() -> str:
     """Read the key used to provision the Workspace Podman secret."""
-    key = _load_store().get(WORKSPACE_KEY_SECRET)
+    key = load_store().get(WORKSPACE_KEY_SECRET)
     if not isinstance(key, str) or not key.strip() or any(c in key for c in "\0\r\n"):
         raise RuntimeError(
             f"cannot load Workspace key from secrets.json key {WORKSPACE_KEY_SECRET!r}"
@@ -38,7 +38,7 @@ def load_tokens(providers: Iterable[GitProvider] = ("github", "gitlab")) -> dict
     requested = sorted(set(providers))
     if not requested:
         return {}
-    store = _load_store()
+    store = load_store()
     tokens: dict[GitProvider, str] = {}
     for provider in requested:
         key = f"codespace_{provider}_token"

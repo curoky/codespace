@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from control import deploy_keys
+from control.web import deploy_keys
 
 
 def test_github_register_replaces_matching_keys(monkeypatch: pytest.MonkeyPatch) -> None:

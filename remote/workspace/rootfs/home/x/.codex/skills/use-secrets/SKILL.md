@@ -9,7 +9,9 @@ description: 使用 csecret 读取个人凭据；用户明确要求维护时更�
   输出原始字符串，不追加换行；不读取维护明文或展示真实凭据。
   Workspace（含 WSL）只读 `/run/secrets/codespace_workspace_key`；macOS 只读脚本真实路径旁
   `tools/csecret/secrets.json` 中的 `codespace_workspace_key`。
-  不链接到 Home、不入 Git 或镜像，不在日志或命令参数中传递真实凭据。
+  明文 JSON 保留在 checkout，Git 和 Home 装配排除该文件。只有私有 Control 镜像按
+  Codespace 的 `control/DESIGN.md` 内置完整的 `tools/csecret/secrets.json` 和 `control/config.yaml`。
+  其他镜像只分发密文，日志与命令参数排除真实凭据。
   通过 `gh` 访问私有仓库或执行 Actions 写操作时，按 `use-github` skill 选择对应的 `github_token_*`。
 - 仅用户明确要求维护时，在仓库的 `tools/csecret/` 执行 `task decrypt`，编辑
   `secrets.json`，再执行 `task encrypt`。两个任务处理完整 JSON，包括 `codespace_workspace_key`。
@@ -25,8 +27,9 @@ description: 使用 csecret 读取个人凭据；用户明确要求维护时更�
   `hosts.txt` 可以只包含要追加的映射。`extra-init` 按需启动，以 `x` 执行自己的脚本。
   启动脚本加密前用 `bash -n` 校验，不依赖交互式 profile，须可重复运行，且不得向 s6 日志输出凭据。
 - Linux 密文更新后须重建 image 或同步副本。控制面读取本地 `tools/csecret/secrets.json`：
-  更新 provider token 后须重启；向 Host 分发 Workspace key 使用 `task secrets:sync`，
-  默认仅预览，应用须加 `-- --apply`。首次准备控制面配置时，按 checkout 中
+  更新 provider token 后重建并替换私有 Control 镜像。向 Host 分发 Workspace key 使用
+  `POST /api/maintenance/secrets/sync`，
+  默认仅预览，执行时提交 JSON `{"apply":true}`。首次准备控制面配置时，按 checkout 中
   `control/config.example.yaml` 的命令用同一个 Workspace key 解密
   `control/config.yaml.gpg`，不入 Git。
 - SSH 客户端登录密钥轮换：在仓库外生成 Ed25519 密钥，将加密后的私钥保存到

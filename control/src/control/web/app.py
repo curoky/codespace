@@ -3,25 +3,24 @@
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator, Callable
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from hashlib import sha256
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import quote
 
-from anyio import CapacityLimiter, create_task_group, sleep, to_thread
-from anyio.abc import TaskGroup
 from fastapi import APIRouter, BackgroundTasks, FastAPI, Query, Request
 from fastapi import Path as ApiPath
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, ConfigDict
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import Scope
 
-from control import lifecycle
-from control.config import (
+from control.shared.config import (
     HostId,
     ResourceConflict,
     ResourceId,
@@ -30,14 +29,23 @@ from control.config import (
     describe_error,
     load_config,
 )
-from control.runtime import (
-    HostFailure,
-    HostInventory,
-    Operation,
-    Progress,
-    Runtime,
-    TunnelInfo,
-)
+from control.shared.protocol import Forward
+from control.shared.sockets import TransportError
+from control.web import lifecycle, maintenance
+from control.web.runtime import Operation, Progress, Runtime
+
+
+class ApplyOptions(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+    apply: bool = False
+
+
+class ToolpackOptions(ApplyOptions):
+    force: bool = False
+
+
+DEFAULT_APPLY = ApplyOptions()
+DEFAULT_TOOLPACK = ToolpackOptions()
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -52,10 +60,12 @@ class _NoCacheStaticFiles(StaticFiles):
         return response
 
 
-def _error(_request: Request, exc: Exception) -> JSONResponse:
+def _error(request: Request, exc: Exception) -> JSONResponse:
     match exc:
         case ResourceNotFound():
             status, detail = 404, str(exc)
+        case TransportError():
+            status, detail = 503, str(exc)
         case ResourceConflict():
             status, detail = 409, str(exc)
         case StarletteHTTPException():
@@ -68,10 +78,12 @@ def _error(_request: Request, exc: Exception) -> JSONResponse:
             )
         case _:
             status, detail = 500, describe_error(exc)
-    return JSONResponse(status_code=status, content={"error": detail})
+    return JSONResponse(
+        status_code=status, content={"error": request.app.state.runtime.operations.redact(detail)}
+    )
 
 
-def _tunnel_views(tunnels: list[TunnelInfo]) -> list[dict[str, object]]:
+def _tunnel_views(tunnels: list[Forward]) -> list[dict[str, object]]:
     return [
         {
             "target": tunnel.target_port,
@@ -86,36 +98,25 @@ def _tunnel_views(tunnels: list[TunnelInfo]) -> list[dict[str, object]]:
 
 def build_dashboard(runtime: Runtime) -> dict[str, object]:
     config = runtime.config
-    snapshot = runtime.inventory.snapshot()
-    inventories = [state for state in snapshot.hosts.values() if isinstance(state, HostInventory)]
-    containers = {
-        (info.kind, info.name, info.host): info for inv in inventories for info in inv.containers
-    }
+    views = runtime.transport.snapshots()
+    containers = {(i.kind, i.name, i.host): i for v in views for i in v.containers}
     tunnels = {
-        (inv.host, target_id): items
-        for inv in inventories
-        for target_id, items in inv.tunnels.items()
+        (v.host, i.target.id): [f for f in v.forwards if f.container_id == i.container_id]
+        for v in views
+        for i in v.containers
     }
     operations = {op.id: op for op in runtime.operations.list()}
-
     hosts = [
         {
-            "id": state.host,
-            "status": (
-                "online"
-                if isinstance(state, HostInventory)
-                else state.status
-                if isinstance(state, HostFailure)
-                else "loading"
-            ),
-            "container_count": (
-                len(state.containers) if isinstance(state, HostInventory) else None
-            ),
-            "error": state.error if isinstance(state, HostFailure) else None,
+            "id": v.host,
+            "status": "online" if v.verified else "offline" if not v.management else "loading",
+            "container_count": len(v.containers) if v.verified else None,
+            "management": v.management,
+            "forwarding": v.forwarding,
+            "error": v.error,
         }
-        for state in snapshot.hosts.values()
+        for v in views
     ]
-
     projects = []
     for project_id, project in config.projects.items():
         open_path = quote(project.resolved_open_path(), safe="/")
@@ -142,6 +143,9 @@ def build_dashboard(runtime: Runtime) -> dict[str, object]:
                         ]
                         if info is not None
                         else []
+                    ),
+                    "ssh_ready": any(
+                        f.ssh_route and f.error is None for f in tunnels.get((host, target.id), [])
                     ),
                     "ssh_command": f"ssh {target.ssh_alias}",
                     "vscode_url": f"vscode://vscode-remote/ssh-remote+{alias}{open_path}",
@@ -197,7 +201,7 @@ def build_dashboard(runtime: Runtime) -> dict[str, object]:
         services.append({"id": service_id, "hosts": placements})
 
     return {
-        "refreshing": snapshot.refreshing,
+        "refreshing": False,
         "busy": any(op.status in {"queued", "running"} for op in operations.values()),
         "hosts": hosts,
         "projects": projects,
@@ -205,16 +209,10 @@ def build_dashboard(runtime: Runtime) -> dict[str, object]:
     }
 
 
-def _create_router(runtime: Runtime, refresh: Callable[[str | None], None]) -> APIRouter:
+def _create_router(runtime: Runtime) -> APIRouter:
     api = APIRouter(prefix="/api")
     config = runtime.config
     operations = runtime.operations
-
-    async def after_change[Result](host: str, action: Callable[[], Result]) -> Result:
-        try:
-            return await run_in_threadpool(action)
-        finally:
-            refresh(host)
 
     def enqueue(
         target: Target, background: BackgroundTasks, action: Callable[[Progress], None]
@@ -225,7 +223,7 @@ def _create_router(runtime: Runtime, refresh: Callable[[str | None], None]) -> A
             with operations.run(target) as stage:
                 action(stage)
 
-        background.add_task(after_change, target.host, execute)
+        background.add_task(execute)
         return operation
 
     def run_now[Result](target: Target, action: Callable[[Progress], Result]) -> Result:
@@ -235,10 +233,10 @@ def _create_router(runtime: Runtime, refresh: Callable[[str | None], None]) -> A
 
     def read_logs(target: Target, response: Response) -> dict[str, str]:
         response.headers["Cache-Control"] = "no-store"
-        return {"logs": lifecycle.read_logs(config, runtime.transport, target)}
+        return {"logs": operations.redact(lifecycle.read_logs(config, runtime.transport, target))}
 
     @api.get("/dashboard")
-    async def dashboard(response: Response) -> dict[str, object]:
+    def dashboard(response: Response) -> dict[str, object]:
         response.headers["Cache-Control"] = "no-store"
         return build_dashboard(runtime)
 
@@ -276,8 +274,8 @@ def _create_router(runtime: Runtime, refresh: Callable[[str | None], None]) -> A
     ) -> dict[str, bool]:
         target = config.require_target("workspace", project, host)
 
-        def execute() -> None:
-            run_now(
+        def execute() -> tuple[bool, bool]:
+            return run_now(
                 target,
                 lambda stage: lifecycle.remove_workspace(
                     config,
@@ -290,12 +288,21 @@ def _create_router(runtime: Runtime, refresh: Callable[[str | None], None]) -> A
                 ),
             )
 
-        await after_change(host, execute)
-        return {"deleted": True, "data_removed": purge}
+        deleted, data_removed = await run_in_threadpool(execute)
+        return {"deleted": deleted, "data_removed": data_removed}
 
     @api.get("/workspaces/{project}/{host}/logs")
     def workspace_logs(project: IdPath, host: HostPath, response: Response) -> dict[str, str]:
         return read_logs(Target("workspace", project, host), response)
+
+    @api.post("/workspaces/{project}/{host}/enroll")
+    def enroll(project: IdPath, host: HostPath) -> dict[str, str]:
+        target = config.require_target("workspace", project, host)
+        cid = run_now(
+            target,
+            lambda _stage: lifecycle.enroll_workspace(config, runtime.transport, project, host),
+        )
+        return {"container_id": cid}
 
     @api.post("/workspaces/{project}/{host}/pair-t3")
     def pair_t3(request: Request, project: IdPath, host: HostPath) -> JSONResponse:
@@ -341,7 +348,7 @@ def _create_router(runtime: Runtime, refresh: Callable[[str | None], None]) -> A
     ) -> dict[str, bool]:
         target = config.require_target("service", service, host)
 
-        def execute() -> bool:
+        def execute() -> tuple[bool, bool]:
             return run_now(
                 target,
                 lambda stage: lifecycle.remove_service(
@@ -349,8 +356,8 @@ def _create_router(runtime: Runtime, refresh: Callable[[str | None], None]) -> A
                 ),
             )
 
-        removed = await after_change(host, execute)
-        return {"removed": removed, "data_removed": purge}
+        removed, data_removed = await run_in_threadpool(execute)
+        return {"removed": removed, "data_removed": data_removed}
 
     @api.get("/services/{service}/{host}/logs")
     def service_logs(service: IdPath, host: HostPath, response: Response) -> dict[str, str]:
@@ -361,54 +368,115 @@ def _create_router(runtime: Runtime, refresh: Callable[[str | None], None]) -> A
         target = config.require_target("service", service, host)
         return {"dismissed": operations.dismiss_failed(target)}
 
+    @api.get("/status")
+    def status() -> dict[str, object]:
+        hosts = []
+        for view in runtime.transport.snapshots():
+            item = view.model_dump()
+            item["status"] = (
+                "online" if view.verified else "offline" if not view.management else "loading"
+            )
+            for row, info in zip(item["containers"], view.containers, strict=True):
+                if info.kind == "workspace":
+                    row["ssh_alias"] = info.target.ssh_alias
+            hosts.append(item)
+        return {"hosts": hosts}
+
+    def maintain(action: Callable[[str], maintenance.Rows]) -> dict[str, object]:
+        def on_host(host: str) -> dict[str, object]:
+            try:
+                with operations.maintenance(host):
+                    return {"host": host, "status": "ok", "items": action(host)}
+            except ResourceConflict as exc:
+                return {"host": host, "status": "busy", "error": str(exc)}
+            except Exception as exc:
+                return {
+                    "host": host,
+                    "status": "error",
+                    "error": operations.redact(describe_error(exc)),
+                }
+
+        with ThreadPoolExecutor() as executor:
+            results = list(executor.map(on_host, sorted(config.hosts)))
+        if results and all(row["status"] == "busy" for row in results):
+            raise ResourceConflict("configured hosts are busy")
+        return {"hosts": results}
+
+    @api.post("/maintenance/secrets/sync")
+    def secrets_sync(options: ApplyOptions = DEFAULT_APPLY) -> dict[str, object]:
+        return maintain(
+            lambda host: maintenance.sync_secrets(
+                config, runtime.transport, host, apply=options.apply
+            )
+        )
+
+    @api.post("/maintenance/toolpack/sync")
+    def toolpack_sync(options: ToolpackOptions = DEFAULT_TOOLPACK) -> dict[str, object]:
+        return maintain(
+            lambda host: maintenance.sync_toolpack(
+                config, runtime.transport, host, apply=options.apply, force=options.force
+            )
+        )
+
+    @api.post("/maintenance/prune/workspaces")
+    def prune_workspaces(options: ApplyOptions = DEFAULT_APPLY) -> dict[str, object]:
+        return maintain(
+            lambda host: maintenance.prune_workspaces(
+                config, runtime.transport, host, apply=options.apply
+            )
+        )
+
+    @api.post("/maintenance/prune/deploy-keys")
+    def prune_keys(options: ApplyOptions = DEFAULT_APPLY) -> dict[str, object]:
+        return maintain(
+            lambda host: maintenance.prune_deploy_keys(
+                config, runtime.transport, host, runtime.tokens, apply=options.apply
+            )
+        )
+
     return api
 
 
 def create_app(*, runtime: Runtime | None = None) -> FastAPI:
     runtime = runtime if runtime is not None else Runtime(load_config())
-    inventory = runtime.inventory
     dashboard_html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
     for asset in ("app.css", "app.js"):
         version = sha256((STATIC_DIR / asset).read_bytes()).hexdigest()[:16]
         url = f"/static/{asset}"
         dashboard_html = dashboard_html.replace(f'"{url}"', f'"{url}?v={version}"')
-    tasks: TaskGroup | None = None
-
-    def refresh(host: str | None = None) -> None:
-        if tasks is not None and inventory.request([host] if host is not None else None):
-            tasks.start_soon(inventory.refresh)
 
     async def index() -> HTMLResponse:
-        refresh()
         return HTMLResponse(dashboard_html, headers={"Cache-Control": "no-cache"})
-
-    async def monitor(group: TaskGroup) -> None:
-        limit = CapacityLimiter(1)
-        while True:
-            await sleep(5)
-            if await to_thread.run_sync(inventory.request_reconnect, limiter=limit):
-                group.start_soon(inventory.refresh)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
-        nonlocal tasks
         try:
-            async with create_task_group() as group:
-                tasks = group
-                refresh()
-                group.start_soon(monitor, group)
-                try:
-                    yield
-                finally:
-                    inventory.stop()
-                    group.cancel_scope.cancel()
+            yield
         finally:
-            tasks = None
             runtime.transport.close()
 
     app = FastAPI(
         title="codespace", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
     )
+
+    @app.middleware("http")
+    async def local_only(request: Request, call_next: Callable) -> Response:
+        origin = request.headers.get("origin")
+        if request.url.hostname not in {"127.0.0.1", "localhost", "::1"} or (
+            request.method not in {"GET", "HEAD"}
+            and (
+                request.headers.get("sec-fetch-site") == "cross-site"
+                or (origin is not None and origin != str(request.base_url).rstrip("/"))
+            )
+        ):
+            return JSONResponse({"error": "local same-origin request required"}, status_code=403)
+        try:
+            return await call_next(request)
+        except Exception as exc:
+            # Keep backend exceptions out of the ASGI server traceback and access logs.
+            return _error(request, exc)
+
+    app.state.runtime = runtime
     app.mount("/static", _NoCacheStaticFiles(directory=STATIC_DIR), name="static")
     for error_type in (
         StarletteHTTPException,
@@ -419,5 +487,17 @@ def create_app(*, runtime: Runtime | None = None) -> FastAPI:
     ):
         app.add_exception_handler(error_type, _error)
     app.add_api_route("/", index, methods=["GET"])
-    app.include_router(_create_router(runtime, refresh))
+    app.include_router(_create_router(runtime))
     return app
+
+
+def main() -> None:
+    import uvicorn
+
+    from control.shared.config import LISTEN_ADDRESS, WEB_PORT
+
+    uvicorn.run(create_app(), host=LISTEN_ADDRESS, port=WEB_PORT, workers=1, proxy_headers=False)
+
+
+if __name__ == "__main__":
+    main()

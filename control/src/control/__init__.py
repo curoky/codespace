@@ -2,5 +2,5 @@
 
 import truststore
 
-# Use the OS trust store so macOS corporate/custom CAs work with HTTPS requests.
+# Use the OS trust store for corporate/custom CAs with HTTPS requests.
 truststore.inject_into_ssl()

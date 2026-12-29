@@ -1,0 +1,5 @@
+# Only the local private build uses this repository-root context.
+**
+!control/Dockerfile.private
+!control/config.yaml
+!tools/csecret/secrets.json

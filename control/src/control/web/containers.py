@@ -1,0 +1,206 @@
+"""Perform container lifecycle operations over the forwarded Podman API."""
+
+from __future__ import annotations
+
+import posixpath
+import time
+from collections.abc import Iterator, Mapping
+from typing import Any, cast
+
+from podman import PodmanClient
+from podman.domain.containers import Container
+from podman.errors import NotFound, PodmanError
+
+from control.shared.config import (
+    LABEL_IMAGE,
+    ContainerOptions,
+    PullPolicy,
+    ResourceNotFound,
+    Target,
+    container_network_names,
+    container_secret_names,
+)
+
+_PULL_TIMEOUT = 15 * 60.0
+_READY_TIMEOUT = 30.0
+_READY_INTERVAL = 0.25
+_LOG_TAIL = 2000
+
+
+def find_container(client: PodmanClient, target: Target) -> Container | None:
+    try:
+        found = client.containers.get(target.container_name)
+    except NotFound:
+        return None
+    if any(found.labels.get(key) != value for key, value in target.labels.items()):
+        raise RuntimeError(
+            f"container {target.container_name!r} exists without the required Codespace labels"
+        )
+    return found
+
+
+def require_container(client: PodmanClient, target: Target) -> Container:
+    found = find_container(client, target)
+    if found is None:
+        raise ResourceNotFound(
+            f"{target.kind} container {target.container_name!r} not found on host {target.host!r}"
+        )
+    return found
+
+
+def require_dependencies(client: PodmanClient, options: Mapping[str, Any]) -> None:
+    for name in container_network_names(options):
+        if not client.networks.exists(name):
+            raise RuntimeError(f"Podman network {name!r} must be created on the Host")
+    for secret in container_secret_names(options):
+        if not client.secrets.exists(secret):
+            raise RuntimeError(
+                f"Podman secret {secret!r} is not registered on the host; "
+                "apply POST /api/maintenance/secrets/sync first"
+            )
+
+
+def pull_image(
+    client: PodmanClient,
+    image: str,
+    policy: PullPolicy = "always",
+    *,
+    platform: str | None = None,
+) -> None:
+    pull_client = PodmanClient(
+        base_url=client.api.base_url.geturl(),
+        version=client.api.version,
+        timeout=_PULL_TIMEOUT,
+    )
+    try:
+        events = cast(
+            "Iterator[dict[str, str]]",
+            pull_client.images.pull(
+                image, stream=True, decode=True, policy=policy, platform=platform
+            ),
+        )
+        for event in events:
+            if error := event.get("error"):
+                raise PodmanError(f"failed to pull {image}: {error}")
+    finally:
+        pull_client.close()  # type: ignore[no-untyped-call]
+
+
+def create_container(
+    client: PodmanClient,
+    target: Target,
+    image: str,
+    options: ContainerOptions,
+    *,
+    hostname: str | None = None,
+) -> Container:
+    run_options: ContainerOptions = {
+        **options,
+        "name": target.container_name,
+        "labels": {**target.labels, LABEL_IMAGE: image},
+    }
+    if hostname is not None and "hostname" not in run_options:
+        run_options["hostname"] = hostname
+    created = client.containers.run(image, detach=True, **run_options)
+    if not isinstance(created, Container):
+        raise TypeError(f"expected Container, got {type(created)}")
+    _wait_running(created)
+    return created
+
+
+def _wait_running(container: Container) -> None:
+    deadline = time.monotonic() + _READY_TIMEOUT
+    while True:
+        container.reload()
+        if container.status == "running":
+            return
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(_READY_INTERVAL)
+    state = container.attrs["State"]
+    details = [f"status={container.status}"]
+    if isinstance(state, dict):
+        if (exit_code := state.get("ExitCode")) is not None:
+            details.append(f"exit_code={exit_code}")
+        if state.get("OOMKilled"):
+            details.append("oom_killed=true")
+        if error := state.get("Error"):
+            details.append(f"error={error}")
+    logs = container_logs(container).strip()
+    suffix = f": {logs}" if logs else ""
+    raise RuntimeError(
+        f"container {container.name} did not reach running state ({', '.join(details)}){suffix}"
+    )
+
+
+def exec_container(
+    client: PodmanClient,
+    container_name: str,
+    command: list[str],
+    *,
+    user: str = "x",
+    timeout: float = 60.0,
+) -> tuple[int, str, str]:
+    """Execute one command inside a running container and return ``(exit_code, stdout, stderr)``."""
+    exec_client = PodmanClient(
+        base_url=client.api.base_url.geturl(),
+        version=client.api.version,
+        timeout=timeout,
+    )
+    try:
+        running = exec_client.containers.get(container_name)
+        exit_code, output = running.exec_run(command, user=user, demux=True)
+    finally:
+        exec_client.close()  # type: ignore[no-untyped-call]
+    stdout_raw, stderr_raw = cast("tuple[bytes | None, bytes | None]", output)
+    stdout = (stdout_raw or b"").decode("utf-8", "replace")
+    stderr = (stderr_raw or b"").decode("utf-8", "replace")
+    return int(exit_code if exit_code is not None else 1), stdout, stderr
+
+
+def container_logs(container: Container) -> str:
+    result = container.logs(
+        stdout=True,
+        stderr=True,
+        stream=False,
+        timestamps=True,
+        tail=_LOG_TAIL,
+    )
+    raw = b"".join(cast("Iterator[bytes]", result))
+    return raw.decode("utf-8", "replace")
+
+
+def remove_data_directory(
+    client: PodmanClient,
+    image: str,
+    data_root: str,
+    target_path: str,
+) -> None:
+    normalized_root = posixpath.normpath(data_root)
+    normalized_target = posixpath.normpath(target_path)
+    if (
+        not normalized_root.startswith("/")
+        or not normalized_target.startswith("/")
+        or posixpath.commonpath((normalized_root, normalized_target)) != normalized_root
+        or normalized_target == normalized_root
+    ):
+        raise RuntimeError(f"refusing to remove {target_path!r} outside root {data_root!r}")
+    helper = client.containers.run(
+        image,
+        name=None,
+        entrypoint=["/bin/rm"],
+        command=["-rf", "--", normalized_target],
+        detach=True,
+        user="0",
+        security_opt=["disable"],
+        mounts=[{"type": "bind", "source": normalized_root, "target": normalized_root}],
+    )
+    if not isinstance(helper, Container):
+        raise RuntimeError("expected a detached directory-removal container")
+    try:
+        exit_code = helper.wait()
+        if exit_code != 0:
+            detail = container_logs(helper).strip()
+            raise RuntimeError(f"failed to remove {target_path!r} ({exit_code}): {detail}")
+    finally:
+        helper.remove(force=True)

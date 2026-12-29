@@ -1,0 +1,11 @@
+# Local Mac image. The two COPY inputs are retained as plaintext in its final layer.
+ARG CONTROL_IMAGE=ghcr.io/curoky/codespace:control
+FROM ${CONTROL_IMAGE}
+ARG CONTROL_UID=5230
+ARG CONTROL_GID=5230
+RUN test "$CONTROL_UID" -gt 0 && test "$CONTROL_GID" -ge 0 \
+    && (getent group "$CONTROL_GID" >/dev/null || groupmod -g "$CONTROL_GID" x) \
+    && usermod -u "$CONTROL_UID" -g "$CONTROL_GID" x \
+    && chown -R x:"$CONTROL_GID" /home/x
+COPY --chown=0:${CONTROL_GID} --chmod=0440 control/config.yaml tools/csecret/secrets.json /etc/codespace/
+RUN python /opt/control/deployment-plan.py > /dev/null

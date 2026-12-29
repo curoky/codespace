@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 from podman.domain.containers_create import CreateMixin
 
-from control import credentials
-from control.config import Config, Target, load_config, resolve_container_run
+from control.shared.config import Config, Target, load_config, resolve_container_run
+from control.web import credentials
 
 _EXAMPLE_CONFIG = Path(__file__).resolve().parents[1] / "config.example.yaml"
 

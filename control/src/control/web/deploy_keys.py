@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import gitlab as python_gitlab
 from github import Auth, Github
 
-from control.config import GitProvider
+from control.shared.config import GitProvider
 
 _TIMEOUT = 30.0
 

@@ -3,7 +3,8 @@
 ## Core Intent
 
 Codespace 以 macOS 为日常工作和本地开发的入口，以 Linux 容器为主要开发环境。
-控制面在 macOS 本机运行，通过 OpenSSH 管理 Linux Host 上的 rootful Podman。
+开发者从 macOS 访问控制面，通过 OpenSSH 管理 Linux Host 上的 rootful Podman。
+Control 在 Mac 的 Podman Machine 中运行，部署与验收见 [Control Plane Design](control/DESIGN.md)。
 Windows 可将 Workspace 镜像导出的 rootfs 导入为本地 WSL distribution，不经控制面编排。
 
 Linux 容器分三类：主力开发容器用于交互式开发，协同支撑容器提供共享能力与 Host 维护，
@@ -45,7 +46,7 @@ Workspace 的 Home 配置是开发基线，随镜像发布，macOS 从本机 che
 | macOS | [开发环境](macos/AGENTS.md) | 装配本机工具、Home、SSH client 和用户服务。 |
 | macOS | [Screen Task](macos/apps/screen-task/AGENTS.md) | 在亮屏或解锁时执行配置的任务。 |
 | Windows | [开发环境](windows/AGENTS.md) | 管理 WSL rootfs 导出、本机导入和 keep-alive。 |
-| Control | [Control Plane](control/AGENTS.md) | 管理远端 Workspace/Service、常驻端口转发与本机 SSH 路由。 |
+| Control | [Control Plane](control/AGENTS.md) | 管理远端 Workspace/Service、维护操作、常驻端口转发与 Mac SSH 路由。 |
 | Remote / Workspace | [Workspace](remote/workspace/AGENTS.md) | 主力开发镜像、共享 Home 基线、工具链和按需挂载的 [Toolpack](remote/workspace/AGENTS.md#toolpack)。 |
 | Remote / Runtime | [s6](remote/runtime/s6/) | 为 Workspace 和 Service 提供共享的容器启动与进程监督。 |
 | Remote / Support | [Credential Share](remote/support/credential-share/) | 通过 WebDAV 向 Workspace 提供共享凭据目录。 |

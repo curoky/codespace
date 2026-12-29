@@ -1,0 +1,12 @@
+# Only runtime sources enter the publishable build context.
+**
+!Dockerfile
+!pyproject.toml
+!uv.lock
+!src/
+!src/**
+!image/
+!image/**
+**/__pycache__
+**/*.py[cod]
+**/.DS_Store

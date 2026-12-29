@@ -19,7 +19,11 @@ from pydantic import (
     model_validator,
 )
 
-CONFIG_PATH = Path(__file__).resolve().parents[2] / "config.yaml"
+CONFIG_PATH = Path("/etc/codespace/config.yaml")
+RUNTIME_DIR = Path("/run/codespace")
+LISTEN_ADDRESS = "0.0.0.0"  # noqa: S104 - the dedicated bridge is published on Mac loopback
+WEB_PORT = 8003
+DYNAMIC_PORTS = range(40000, 41000)
 
 RESOURCE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 HOST_ID_RE = re.compile(r"^[a-z0-9][a-z0-9.-]{0,62}$")
@@ -524,7 +528,8 @@ class Config(FrozenModel):
         if not isinstance(self.project_defaults.container.get("image"), str):
             raise ValueError("project_defaults.container.image is required")
 
-        fixed_ports: set[int] = set()
+        fixed_ports: set[int] = {WEB_PORT}
+        aliases: set[str] = set()
         for project_id, project in self.projects.items():
             self._validate_local_ports(
                 project_id, project.hosts, project.tunnel_local_ports, fixed_ports
@@ -532,6 +537,10 @@ class Config(FrozenModel):
             for host in project.hosts:
                 if host not in self.hosts:
                     raise ValueError(f"project {project_id!r} references unknown host {host!r}")
+                alias = Target("workspace", project_id, host).ssh_alias
+                if alias in aliases:
+                    raise ValueError(f"duplicate SSH alias {alias}")
+                aliases.add(alias)
                 resolved = self.resolved_container(Target("workspace", project_id, host))
                 resolve_container_run(resolved, "/codespace-check")
                 if resolved.get("network_mode") in {"host", "none"}:
@@ -658,7 +667,7 @@ class Config(FrozenModel):
 
 
 def load_config(path: Path = CONFIG_PATH) -> Config:
-    """Read and validate the YAML configuration beside the control project."""
+    """Read and validate the YAML configuration from the private image."""
     try:
         raw = yaml.safe_load(path.read_bytes())
         if not isinstance(raw, dict):
@@ -679,5 +688,9 @@ def describe_error(exc: BaseException) -> str:
         rendered = f"{type(current).__name__}: {text}" if text else type(current).__name__
         if rendered not in parts:
             parts.append(rendered)
-        current = current.__cause__ or current.__context__
+        current = (
+            current.__cause__
+            if current.__cause__ is not None or current.__suppress_context__
+            else current.__context__
+        )
     return " <- ".join(parts)
