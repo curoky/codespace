@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+import shlex
 import signal
 from contextlib import suppress
 from pathlib import Path
 
 from loguru import logger
 
-from control.config.schema import Config, load_config
+from control.config.schema import RUNTIME_DIR, Config, load_config
 from control.host import HostSockets
+from control.ssh_files import write_private_file
 
 
 async def _stop(process: asyncio.subprocess.Process) -> None:
@@ -26,9 +28,7 @@ async def _stop(process: asyncio.subprocess.Process) -> None:
         await process.wait()
 
 
-async def _connect(
-    host: str, control: Path, bindings: tuple[str, ...], startup: asyncio.Lock
-) -> int:
+def _ssh_command(host: str, control: Path, bindings: tuple[str, ...]) -> list[str]:
     command = [
         # Release the listeners even if the tunnel process is killed.
         "setpriv",
@@ -52,12 +52,17 @@ async def _connect(
     ]
     for binding in bindings:
         command.extend(("-L", binding))
+    command.append(host)
+    return command
+
+
+async def _connect(command: list[str], control: Path, startup: asyncio.Lock) -> int:
     master = None
     try:
         # Concurrent cold starts can fail GSSAPI authentication on the shared jump host.
         async with startup:
             master = await asyncio.create_subprocess_exec(
-                *command, host, stdin=asyncio.subprocess.DEVNULL
+                *command, stdin=asyncio.subprocess.DEVNULL
             )
             try:
                 async with asyncio.timeout(12):
@@ -73,9 +78,8 @@ async def _connect(
 
 
 async def _maintain(
-    host: str,
+    command: list[str],
     control: Path,
-    bindings: tuple[str, ...],
     startup: asyncio.Lock,
     *,
     forwarded_socket: Path | None = None,
@@ -83,7 +87,7 @@ async def _maintain(
     control.unlink(missing_ok=True)
     while True:
         try:
-            status = await _connect(host, control, bindings, startup)
+            status = await _connect(command, control, startup)
             logger.warning("{}: SSH exited with status {}", control.name, status)
         except OSError as exc:
             logger.warning("{}: {!r}", control.name, exc)
@@ -102,14 +106,17 @@ async def _serve(config: Config) -> None:
 
     async with asyncio.TaskGroup() as group:
         tasks = []
+        dump = []
         for host in config.hosts:
             sockets = HostSockets(host)
+            management = _ssh_command(
+                host, sockets.management, (f"{sockets.podman}:/run/podman/podman.sock",)
+            )
             tasks.append(
                 group.create_task(
                     _maintain(
-                        host,
+                        management,
                         sockets.management,
-                        (f"{sockets.podman}:/run/podman/podman.sock",),
                         startup,
                         forwarded_socket=sockets.podman,
                     )
@@ -121,7 +128,20 @@ async def _serve(config: Config) -> None:
                 if target.host == host
                 for endpoint in placement.endpoints.values()
             )
-            tasks.append(group.create_task(_maintain(host, sockets.forwarding, forwards, startup)))
+            forwarding = _ssh_command(host, sockets.forwarding, forwards)
+            tasks.append(group.create_task(_maintain(forwarding, sockets.forwarding, startup)))
+            dump.extend(
+                (
+                    f"# {host} management\n{shlex.join(management)}",
+                    f"# {host} forwarding\n{shlex.join(forwarding)}",
+                )
+            )
+
+        try:
+            write_private_file(RUNTIME_DIR / "tunnels.txt", "\n\n".join(dump) + "\n")
+        except OSError as exc:
+            logger.warning("Could not write tunnel commands: {!r}", exc)
+
         await stop.wait()
         for task in tasks:
             task.cancel()

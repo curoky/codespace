@@ -39,7 +39,8 @@ def test_master_starts_with_all_fixed_forwards(
         return Master()
 
     monkeypatch.setattr(tunnel.asyncio, "create_subprocess_exec", launch)
-    assert asyncio.run(tunnel._connect("fixture", control, bindings, asyncio.Lock())) == status
+    command = tunnel._ssh_command("fixture", control, bindings)
+    assert asyncio.run(tunnel._connect(command, control, asyncio.Lock())) == status
     assert list(tmp_path.iterdir()) == []
 
 

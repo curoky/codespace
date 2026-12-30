@@ -119,7 +119,7 @@ class Runtime:
     @contextmanager
     def running(self) -> Generator[None]:
         try:
-            publish_routes(self.config, Path.home() / ".ssh/codespace/workspaces/config")
+            publish_routes(self.config, Path.home() / ".ssh/codespace/workspaces")
             yield
         finally:
             for connection in self.hosts.values():

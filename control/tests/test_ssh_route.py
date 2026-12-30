@@ -27,8 +27,8 @@ def test_ed25519_validation() -> None:
 def test_configured_alias_and_instance_pin_have_independent_lifetimes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    path = tmp_path / "routes/config"
-    monkeypatch.setattr(ssh_files, "SSH_KNOWN_HOSTS_DIR", tmp_path / "pins")
+    routes = tmp_path / "routes"
+    monkeypatch.setattr(ssh_files, "SSH_KNOWN_HOSTS_DIR", routes / "known_hosts.d")
     target = Target("workspace", "demo", "cpu1")
     cid = "a" * 64
     assert not ssh_files.enrolled(target, cid)
@@ -56,22 +56,34 @@ def test_configured_alias_and_instance_pin_have_independent_lifetimes(
             },
         }
     )
-    ssh_files.publish_routes(cfg, path)
-    assert path.read_text() == (
+    ssh_files.publish_routes(cfg, routes)
+    cpu1 = routes / "codespace-workspace-demo.cpu1.conf"
+    cpu2 = routes / "codespace-workspace-demo.cpu2.conf"
+    assert set(routes.iterdir()) == {cpu1, cpu2}
+    assert cpu1.read_text() == (
         "Host codespace-workspace-demo.cpu1\n  HostName 127.0.0.1\n"
-        "  HostKeyAlias codespace-workspace-demo.cpu1\n  Port 40001\n\n"
+        "  HostKeyAlias codespace-workspace-demo.cpu1\n  Port 40001\n"
+    )
+    assert cpu2.read_text() == (
         "Host codespace-workspace-demo.cpu2\n  HostName 127.0.0.1\n"
         "  HostKeyAlias codespace-workspace-demo.cpu2\n  Port 40003\n"
     )
-    assert list(path.parent.iterdir()) == [path]
-    assert path.stat().st_mode & 0o777 == 0o600
+    assert cpu1.stat().st_mode & 0o777 == 0o600
     assert not ssh_files.enrolled(target, cid)
     ssh_files.write_host_key(target, cid, _VALID_KEY)
     assert ssh_files.enrolled(target, cid)
     assert not ssh_files.enrolled(target, "b" * 64)
+    custom = routes / "local.conf"
+    custom.write_text("Host unrelated\n")
+    directory = routes / "codespace-workspace-directory.cpu1.conf"
+    directory.mkdir()
+    symlink = routes / "codespace-workspace-link.cpu1.conf"
+    symlink.symlink_to(custom)
     ssh_files.publish_routes(
         Config.model_validate({"hosts": {}, "project_defaults": {"container": {"image": "test"}}}),
-        path,
+        routes,
     )
-    assert path.read_text() == ""
+    assert set(routes.glob("*.conf")) == {custom, directory, symlink}
+    assert directory.is_dir()
+    assert symlink.is_symlink()
     assert ssh_files.enrolled(target, cid)

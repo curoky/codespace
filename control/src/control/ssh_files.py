@@ -59,7 +59,6 @@ def write_host_key(target: Target, container_id: str, public_key: str) -> None:
 
 
 def write_private_file(path: Path, content: str) -> None:
-    # The Mac launcher sets permissions on the roots of the shared SSH directories.
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     fd, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent, text=True)
     temporary = Path(temporary_name)
@@ -74,14 +73,19 @@ def write_private_file(path: Path, content: str) -> None:
         raise
 
 
-def publish_routes(config: Config, path: Path) -> None:
-    """Publish all fixed aliases together. Enrollment stays in known_hosts.d."""
-    routes = []
+def publish_routes(config: Config, directory: Path) -> None:
+    """Publish one SSH config fragment per Workspace deployment."""
+    stale = set(directory.glob("codespace-workspace-*.conf"))
     for target, placement in config.placements.items():
         if target.kind == "workspace":
             port = placement.endpoints[WORKSPACE_SSH_PORT].local
-            routes.append(
+            path = directory / f"{target.ssh_alias}.conf"
+            write_private_file(
+                path,
                 f"Host {target.ssh_alias}\n  HostName 127.0.0.1\n"
                 f"  HostKeyAlias {target.ssh_alias}\n  Port {port}\n",
             )
-    write_private_file(path, "\n".join(routes))
+            stale.discard(path)
+    for path in stale:
+        if path.is_file(follow_symlinks=False):
+            path.unlink(missing_ok=True)

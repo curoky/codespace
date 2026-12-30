@@ -84,7 +84,7 @@ Mac 与 Control 共用 `FILE:/tmp/krb5_ccache`，共享父目录可在 Mac 原�
 | --- | --- |
 | `/etc/control/deployment.yaml`、`/etc/control/secrets.json` | 从 checkout 只读挂载的部署配置与凭据。 |
 | `/home/x/.ssh/config`、`/home/x/.ssh/config.d/devbox2.conf` | 从 Codespace 与 devbox2 checkout 只读挂载的 SSH 主配置和跳板片段。 |
-| `/home/x/.ssh/codespace/workspaces/` | Mac 可写共享目录。Server 原子发布别名文件 `config`，并在 `known_hosts.d/` 按别名登记实例公钥。 |
+| `/home/x/.ssh/codespace/workspaces/` | Control 专用的 Mac 可写共享目录。Server 为每个 Workspace 部署位置写入 `<alias>.conf`，并在 `known_hosts.d/` 按别名登记实例公钥。 |
 | `/etc/krb5.conf` | 从 Mac `/private/etc/krb5.conf` 只读挂载。 |
 | `/run/`、`/tmp/` | 可写 tmpfs。s6 初始化 `/run/control/`，并将 `/tmp/krb5_ccache` 链接到 `/mnt/macos-tmp/krb5_ccache`。 |
 
@@ -99,6 +99,7 @@ Mac 与 Control 共用 `FILE:/tmp/krb5_ccache`，共享父目录可在 Mac 原�
 | `<host>.manage.sock` | 管理 SSH master，用于执行远端命令。 |
 | `<host>.podman.sock` | 管理 SSH master 转发的远端 `/run/podman/podman.sock`，供 Server 和运维 CLI 使用。 |
 | `<host>.forward.sock` | 数据 SSH master，用于维护和检查固定 TCP 转发。 |
+| `tunnels.txt` | 隧道进程启动时生成的各 Host 管理和数据连接命令，包含完整转发参数。 |
 | `jump-%C.sock` | `ProxyJump` 复用的 SSH 控制 socket，`%C` 由 OpenSSH 展开。 |
 | `known_hosts` | Host 与跳板的公钥登记。 |
 | `<host>.lock` | Server 和运维 CLI 共用的每 Host 操作锁，关闭文件时释放。 |
