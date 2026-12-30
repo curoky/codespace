@@ -1,6 +1,8 @@
 {
   "notificationMode": "off",
+  "hostRequestNotificationsEnabled": true,
   "inAppNotificationsEnabled": false,
+  "notificationsOnlyWhenNeeded": false,
   "diffColorScheme": "red-green",
   "chatWidth": "wide",
   "htmlPreviewWidth": "chat",
@@ -25,6 +27,7 @@
   "browserProfiles": [],
   "browserDefaultProfileId": "default",
   "confirmQuit": "hold",
+  "keepRunningInTray": false,
   "confirmThreadArchive": false,
   "confirmTerminalClose": true,
   "confirmThreadDelete": true,
@@ -56,6 +59,7 @@
   "sendShortcut": "enter",
   "followUpBehavior": "queue",
   "sideThreadOpenTarget": "panel",
+  "fileLinkOpenTarget": "dialog",
   "proactivePanelsEnabled": false,
   "showSkillsInSlashMenu": true,
   "boringSidebarEnabled": true,
@@ -134,5 +138,6 @@
   "snapShotAnimations": true,
   "wordWrap": false,
   "broadcastMode": false,
-  "mathRenderingEnabled": true
+  "mathRenderingEnabled": true,
+  "telemetryTier": "minimal"
 }
