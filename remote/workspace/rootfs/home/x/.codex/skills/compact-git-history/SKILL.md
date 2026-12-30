@@ -1,6 +1,6 @@
 ---
 name: compact-git-history
-description: 以低影响、保可回溯性为前提精简线性 Git 提交历史：前置校验无 merge/单一 root/无 tag/无 submodule/无 LFS/无 GPG 签名与时间单调，按契约拆分路径剥离（Phase A）与同日拉回合并（Phase B），并校验最终工作树哈希字节级一致；不做分代压缩、不破坏现存文件 blame 链路，也不对仍在 HEAD 中的测试文件做全历史剥离。
+description: 以低影响、保可回溯性为前提精简任意线性 Git 仓库的提交历史：前置校验无 merge/单一 root/无 tag/无 submodule/无 LFS/无 GPG 签名与时间单调，按契约拆分路径剥离（Phase A）与同日拉回合并（Phase B），保留原始作者与两类原始时间戳，并校验最终工作树哈希字节级一致；不做分代压缩或日期重排（若需合成重排提交日期，改用 `rewrite-git-history`），不破坏现存文件 blame 链路，也不对仍在 HEAD 中的测试文件做全历史剥离。
 ---
 
 # Compact Git History
@@ -28,6 +28,9 @@ description: 以低影响、保可回溯性为前提精简线性 Git 提交历�
   - 必须通过 `-M50%` 追踪重命名血缘，保留所有现存文件的历史前身。
   - 仍在 `HEAD` 中的测试文件仅允许参与常规相邻合并，绝不做全历史剥离。
 - **安全底线**：操作前必须创建离线 `git bundle` 备份，全程在隔离克隆的新分支上执行，完成后强制校验最终工作树字节级一致。
+- **与 `rewrite-git-history` 的分工**：本流程严格保留锚点提交的原始作者、提交者与两类原始时间戳；若需求包含合成重排提交日期与开发节奏，改用 `rewrite-git-history`。
+
+下文命令中的 `<skill-dir>` 指当前 `SKILL.md` 所在目录；`scripts/` 下的入口脚本通过 PEP 723 内联依赖由 `uv run` 独立执行，不依赖目标仓库的 Python 环境。
 
 ## Artifact Standards
 
@@ -53,17 +56,17 @@ description: 以低影响、保可回溯性为前提精简线性 Git 提交历�
    # 若 preflight 提示存在 merge commit 或 tag，先在 $WORK_CLONE 内查看并线性化/清理：
    # git -C "$WORK_CLONE" log --merges --oneline
    # git -C "$WORK_CLONE" rebase --root --committer-date-is-author-date  # 注意普通 rebase 会覆盖 COMMITTER_DATE；若需严格保留原两类 DATE，请用保留原始元信息的重放方式
-   # git -C "$WORK_CLONE" tag -l | xargs -r git -C "$WORK_CLONE" tag -d
+   # git -C "$WORK_CLONE" tag -l | while IFS= read -r t; do git -C "$WORK_CLONE" tag -d "$t"; done
    ```
 2. **若需剥离死路径/大对象，先盘点并仅审阅 `dead-and-temp-paths.txt`**：
    ```bash
    command -v git-filter-repo >/dev/null || { echo "请先安装 git-filter-repo（如 brew install git-filter-repo）"; exit 1; }
-   uv run .agents/skills/compact-git-history/scripts/analyze_and_plan.py \
+   uv run "<skill-dir>/scripts/analyze_and_plan.py" \
      --repo "$WORK_CLONE" \
      --paths-out /tmp/dead-and-temp-paths.txt \
      --plan-out /tmp/compact-plan-pre.yaml
    ```
-   人工核对 `/tmp/dead-and-temp-paths.txt`：**默认只剥离死大对象（`>= 1 MiB`）与死临时/缓存/回归/旧测试产物**，不要把普通已退役业务代码或文档全量加入清单（体积收益极小，却会把混合历史提交抽成“空壳提交”并在 Phase B 诱发基于 `Taskfile.yaml`/`uv.lock` 等骨架文件的假重合误合并）。确认无误后执行并校验 `HEAD^{tree}` 零变化：
+   人工核对 `/tmp/dead-and-temp-paths.txt`：**默认只剥离死大对象（`>= 1 MiB`）与死临时/缓存/回归/旧测试产物**，不要把普通已退役业务代码或文档全量加入清单（体积收益极小，却会把混合历史提交抽成“空壳提交”并在 Phase B 诱发基于根目录配置/lockfile 等公共骨架文件的假重合误合并）。确认无误后执行并校验 `HEAD^{tree}` 零变化：
    ```bash
    PRE_TREE="$(git -C "$WORK_CLONE" rev-parse HEAD^{tree})"
    git -C "$WORK_CLONE" filter-repo --force \
@@ -77,7 +80,7 @@ description: 以低影响、保可回溯性为前提精简线性 Git 提交历�
 
 1. **生成待审重写计划**（只读，含 `preflight_check()`）：
    ```bash
-   uv run .agents/skills/compact-git-history/scripts/analyze_and_plan.py \
+   uv run "<skill-dir>/scripts/analyze_and_plan.py" \
      --repo "$WORK_CLONE" \
      --ref HEAD \
      --window 15 \
@@ -99,12 +102,12 @@ description: 以低影响、保可回溯性为前提精简线性 Git 提交历�
 
 3. **契约预检与隔离执行**：
    ```bash
-   uv run .agents/skills/compact-git-history/scripts/apply_plan.py \
+   uv run "<skill-dir>/scripts/apply_plan.py" \
      --repo "$WORK_CLONE" \
      --plan /tmp/compact-plan.yaml \
      --validate-only
 
-   uv run .agents/skills/compact-git-history/scripts/apply_plan.py \
+   uv run "<skill-dir>/scripts/apply_plan.py" \
      --repo "$WORK_CLONE" \
      --plan /tmp/compact-plan.yaml \
      --branch rewritten \
