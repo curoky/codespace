@@ -28,7 +28,7 @@ def test_master_starts_with_all_fixed_forwards(
             return self.returncode
 
     async def launch(*command: str, **_kwargs: object) -> Master:
-        assert command[command.index("-F") + 1] == "/etc/ssh/codespace-control.conf"
+        assert "-F" not in command
         assert command[command.index("-S") + 1] == str(control)
         assert "-oExitOnForwardFailure=yes" in command
         assert "-oClearAllForwardings=no" in command

@@ -14,10 +14,9 @@ fi
   --tmpfs /run:rw,nosuid,nodev,exec,mode=1777 \
   --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
   --volume /private/etc/krb5.conf:/etc/krb5.conf:ro \
-  --volume "$repo_dir/macos/home/.ssh/config:/home/x/.ssh/config:ro" \
   --volume "$HOME/workspace/devbox2/macos/home/.ssh/big.ssh_config:/home/x/.ssh/config.d/devbox2.conf:ro" \
   --volume /mnt/macos-tmp:/mnt/macos-tmp:ro \
-  --volume /mnt/workspaces:/home/x/.ssh/codespace/workspaces \
+  --volume /home/x/.ssh/codespace:/home/x/.ssh/codespace \
   --volume "$repo_dir/control/deployment.yaml:/etc/control/deployment.yaml:ro" \
   --volume "$repo_dir/tools/csecret/secrets.json:/etc/control/secrets.json:ro" \
   "$image"

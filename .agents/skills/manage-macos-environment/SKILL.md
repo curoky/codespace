@@ -61,7 +61,7 @@ Homebrew 的登录服务不会自动安装 Linux 内核，服务就绪后用同�
 明确要求配置 Control 的 Lima 实例时，在仓库根执行一次：
 
 ```bash
-install -d -m 0700 "$HOME/.ssh/codespace/workspaces"
+install -d -m 0700 "$HOME/.ssh/codespace"
 limactl create --tty=false --name=codespace-control control/lima.yaml
 ```
 

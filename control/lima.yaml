@@ -24,8 +24,8 @@ mounts:
   # Share the directory so the guest sees atomic replacements of the Kerberos cache.
   - location: /private/tmp
     mountPoint: /mnt/macos-tmp
-  - location: ~/.ssh/codespace/workspaces
-    mountPoint: /mnt/workspaces
+  - location: ~/.ssh/codespace
+    mountPoint: /home/x/.ssh/codespace
     writable: true
 
 # Lima's guest agent discovers listeners and forwards their ports to Mac loopback.

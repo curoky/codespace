@@ -35,8 +35,6 @@ def _ssh_command(host: str, control: Path, bindings: tuple[str, ...]) -> list[st
         "--pdeathsig",
         "TERM",
         "ssh",
-        "-F",
-        "/etc/ssh/codespace-control.conf",
         "-MN",
         "-S",
         str(control),

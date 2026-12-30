@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
-from pathlib import Path
 from threading import Lock
 from typing import Literal, TextIO
 
@@ -15,7 +14,7 @@ from control.config import credentials
 from control.config.schema import Config, GitProvider, ResourceKind, Target
 from control.errors import ResourceConflict, describe_error
 from control.host import HostConnection, acquire_host_lock
-from control.ssh_files import publish_routes
+from control.ssh_files import SSH_ROUTES_DIR, publish_routes
 
 type OperationStatus = Literal["queued", "running", "failed"]
 type Progress = Callable[[str], None]
@@ -119,7 +118,7 @@ class Runtime:
     @contextmanager
     def running(self) -> Generator[None]:
         try:
-            publish_routes(self.config, Path.home() / ".ssh/codespace/workspaces")
+            publish_routes(self.config, SSH_ROUTES_DIR)
             yield
         finally:
             for connection in self.hosts.values():

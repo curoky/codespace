@@ -50,8 +50,7 @@ copy_home_path() {
   printf 'copied %s\n' "$destination"
 }
 
-install -d -m 0700 "$HOME/.ssh" "$HOME/.ssh/codespace-client" "$HOME/.ssh/codespace" "$HOME/.ssh/codespace/workspaces"
-link_home_path "$workspace_home" .ssh/known_hosts .ssh/codespace-client/known_hosts
+install -d -m 0700 "$HOME/.ssh" "$HOME/.ssh/codespace"
 
 # Native writes mix defaults with credentials or machine state; copies isolate the source.
 # npm login writes registry tokens.

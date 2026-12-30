@@ -10,7 +10,8 @@ from pathlib import Path
 
 from control.config.schema import WORKSPACE_SSH_PORT, Config, Target
 
-SSH_KNOWN_HOSTS_DIR = Path.home() / ".ssh/codespace/workspaces/known_hosts.d"
+SSH_ROUTES_DIR = Path.home() / ".ssh/codespace"
+SSH_KNOWN_HOSTS_DIR = SSH_ROUTES_DIR / "known_hosts.d"
 
 _ED25519_KEY_RE = re.compile(r"^ssh-ed25519 ([A-Za-z0-9+/]{68})(?: [^\r\n]*)?\r?\n?$")
 _ED25519_PREFIX = b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20"
