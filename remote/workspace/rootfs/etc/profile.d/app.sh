@@ -123,6 +123,8 @@ export_linux LD_LIBRARY_PATH=/usr/local/cuda/lib64
 # kerberos
 # Host mounts can replace /etc/krb5.conf; this selects the Workspace secret cache.
 export_linux KRB5CCNAME=FILE:/opt/secret/krb5_ccache
+# Keep the macOS shell export in sync with ~/Library/Preferences/edu.mit.Kerberos.
+export_darwin KRB5CCNAME=FILE:/tmp/krb5_ccache
 
 # t3 code
 add_path_linux "$HOME/.local/opt/t3code"
