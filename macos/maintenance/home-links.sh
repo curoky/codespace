@@ -79,6 +79,7 @@ link_home_path "$macos_home" ".config/homebrew/brew.env" ".homebrew/brew.env"
 link_home_path "$workspace_home" ".bazelrc"
 link_home_path "$workspace_home" ".config/ruff/ruff.toml"
 link_home_path "$workspace_home" ".config/mypy/config"
+link_home_path "$workspace_home" ".config/python_keyring/keyringrc.cfg"
 # Keep Atuin's native discovery consistent across Shell, launchd and explicit login.
 link_home_path "$workspace_home" ".atuin/config.toml"
 link_home_path "$workspace_home" ".config/bat/config"

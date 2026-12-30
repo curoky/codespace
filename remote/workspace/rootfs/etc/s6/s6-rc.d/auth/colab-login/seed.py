@@ -23,6 +23,17 @@ def _existing_matches(expected: dict[str, str]) -> bool:
     return all(current.get(key) == value for key, value in expected.items())
 
 
+def _ensure_non_keychain_backend() -> None:
+    root = keyring.get_keyring()
+    backends = getattr(root, "backends", [root])
+    for backend in backends:
+        if type(backend).__module__.startswith("keyring.backends.macOS"):
+            raise RuntimeError(
+                "colab-login: refusing to use macOS Keychain; "
+                "configure ~/.config/python_keyring/keyringrc.cfg"
+            )
+
+
 def _tighten_keyring_permissions() -> None:
     root = keyring.get_keyring()
     backends = getattr(root, "backends", [root])
@@ -38,6 +49,12 @@ def main() -> int:
     refresh_token = sys.stdin.read()
     if not refresh_token or any(ch.isspace() for ch in refresh_token):
         print("colab-login: missing or invalid colab_refresh_token", file=sys.stderr)
+        return 1
+
+    try:
+        _ensure_non_keychain_backend()
+    except RuntimeError as exc:
+        print(str(exc), file=sys.stderr)
         return 1
 
     oauth_config = json.loads(

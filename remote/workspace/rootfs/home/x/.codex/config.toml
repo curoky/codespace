@@ -4,6 +4,7 @@ model = "gpt-6.1-sol"
 model_reasoning_effort = "high"
 approval_policy = "never"
 default_permissions = ":danger-full-access"
+mcp_oauth_credentials_store = "file"
 
 [analytics]
 enabled = false

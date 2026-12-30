@@ -5,7 +5,8 @@ description: 使用 gh CLI 与 GitHub API，包括按操作切换私有仓库读
 
 # Use GitHub
 
-- 只读查询直接使用 `gh`，Workspace 默认认证由启动任务从 csecret 的 `github_token_public_read` 获取。
+- 只读查询直接使用 `gh`，Workspace 由启动任务、macOS 由 `macos/maintenance/gh-login.sh`
+  从 csecret 的 `github_token_public_read` 以 `--insecure-storage` 写入默认认证，不触发 macOS 钥匙串。
 - 按操作选择 csecret key：
   `github_token_public_read` 用于公开仓库只读查询；`github_token_all_read` 用于私有仓库
   只读查询；`github_token_all_action_rw` 用于触发或管理 Actions、查看日志及其他需要

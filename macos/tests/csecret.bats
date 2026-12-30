@@ -460,17 +460,10 @@ EOF
   done
 }
 
-@test "Workspace colab-login seeds, preserves, rotates, and rejects invalid refresh tokens" {
-  require_workspace_job_tools
-  local stub="$BATS_TEST_TMPDIR/colab-stub"
-  local keyring_file="$HOME/.local/share/python_keyring/keyring_pass.cfg"
-  local log="$BATS_TEST_TMPDIR/s6.colab-login.log"
-  local colab_python
-  colab_python="$(command -v python3)"
-  cp "$s6_dir/auth/colab-login/seed.py" "$jobs/auth/colab-login/seed.py"
+write_colab_stub() {
+  local stub="$1"
   mkdir -p "$stub/colab_cli"
-  cat >"$stub/colab_cli/__init__.py" <<'EOF'
-EOF
+  : >"$stub/colab_cli/__init__.py"
   cat >"$stub/colab_cli/auth.py" <<'EOF'
 KEYRING_SERVICE_NAME = "google-colab-cli"
 KEYRING_USERNAME = "oauth_token"
@@ -503,6 +496,17 @@ def set_password(service, username, password):
     data[f"{service}:{username}"] = password
     path.write_text(json.dumps(data), encoding="utf-8")
 EOF
+}
+
+@test "Workspace colab-login seeds, preserves, rotates, and rejects invalid refresh tokens" {
+  require_workspace_job_tools
+  local stub="$BATS_TEST_TMPDIR/colab-stub"
+  local keyring_file="$HOME/.local/share/python_keyring/keyring_pass.cfg"
+  local log="$BATS_TEST_TMPDIR/s6.colab-login.log"
+  local colab_python
+  colab_python="$(command -v python3)"
+  cp "$s6_dir/auth/colab-login/seed.py" "$jobs/auth/colab-login/seed.py"
+  write_colab_stub "$stub"
 
   printf '%s\n' '{"codespace_workspace_key":"fixture-passphrase","colab_refresh_token":"refresh-token-1"}' >"$plaintext"
   "$csecret" encrypt-file "$plaintext"
@@ -549,4 +553,82 @@ EOF
   PYTHONPATH="$stub" run run_workspace_job auth/colab-login
   [ "$status" -ne 0 ]
   jq -e '."google-colab-cli:oauth_token" | fromjson | .refresh_token == "refresh-token-2"' "$keyring_file" >/dev/null
+}
+
+@test "macOS colab-login seeds the file keyring from csecret and refuses macOS Keychain" {
+  local stub="$BATS_TEST_TMPDIR/macos-colab-stub"
+  local keyring_file="$HOME/.local/share/python_keyring/keyring_pass.cfg"
+  local colab_python="$HOME/.local/opt/uv/tools/google-colab-cli/bin/python"
+  local seed_dst="$repo/remote/workspace/rootfs/etc/s6/s6-rc.d/auth/colab-login/seed.py"
+  local maintenance="$repo/macos/maintenance/colab-login.sh"
+
+  mkdir -p "$(dirname "$seed_dst")" "$(dirname "$maintenance")" "$(dirname "$colab_python")"
+  cp "$s6_dir/auth/colab-login/seed.py" "$seed_dst"
+  cp "$BATS_TEST_DIRNAME/../maintenance/colab-login.sh" "$maintenance"
+  chmod +x "$maintenance"
+  write_colab_stub "$stub"
+  cat >"$colab_python" <<EOF
+#!/usr/bin/env bash
+exec env PYTHONPATH="$stub" "$(command -v python3)" "\$@"
+EOF
+  chmod +x "$colab_python"
+
+  printf '%s\n' '{"codespace_workspace_key":"fixture-passphrase","colab_refresh_token":"macos-refresh-1"}' >"$plaintext"
+  "$csecret" encrypt-file "$plaintext"
+  printf '%s\n' '{"codespace_workspace_key":"fixture-passphrase"}' >"$plaintext"
+
+  run "$maintenance"
+  [ "$status" -ne 0 ]
+  [ ! -e "$keyring_file" ]
+
+  mkdir -p "$HOME/.config/python_keyring"
+  cp "$BATS_TEST_DIRNAME/../../remote/workspace/rootfs/home/x/.config/python_keyring/keyringrc.cfg" \
+    "$HOME/.config/python_keyring/keyringrc.cfg"
+
+  "$maintenance"
+  [ "$(mode_of "$keyring_file")" = 600 ]
+  jq -e '."google-colab-cli:oauth_token" | fromjson | .refresh_token == "macos-refresh-1"' "$keyring_file" >/dev/null
+
+  # Verify seed.py refuses macOS Keychain before touching any password API.
+  rm "$stub/keyring.py"
+  mkdir -p "$stub/keyring/backends"
+  : >"$stub/keyring/backends/__init__.py"
+  printf 'class Keyring:\n    pass\n' >"$stub/keyring/backends/macOS.py"
+  printf 'from keyring.backends.macOS import Keyring\nget_keyring = Keyring\n' >"$stub/keyring/__init__.py"
+  run "$maintenance"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"refusing to use macOS Keychain"* ]]
+}
+
+@test "macOS gh-login authenticates with --insecure-storage from csecret" {
+  local gh="$HOME/.local/bin/gh"
+  local maintenance="$repo/macos/maintenance/gh-login.sh"
+  export MACOS_GH_TEST_CALL="$BATS_TEST_TMPDIR/macos-gh-called"
+
+  mkdir -p "$(dirname "$gh")" "$(dirname "$maintenance")"
+  cp "$BATS_TEST_DIRNAME/../maintenance/gh-login.sh" "$maintenance"
+  chmod +x "$maintenance"
+  cat >"$gh" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "$*" == "auth login --hostname github.com --git-protocol ssh --skip-ssh-key --insecure-storage --with-token" ]]
+[[ "${GH_PROMPT_DISABLED:-}" == 1 ]]
+cat >"$MACOS_GH_TEST_CALL"
+EOF
+  chmod +x "$gh"
+
+  printf '%s\n' '{"codespace_workspace_key":"fixture-passphrase","github_token_public_read":"ghp_macos_fixture"}' >"$plaintext"
+  "$csecret" encrypt-file "$plaintext"
+  printf '%s\n' '{"codespace_workspace_key":"fixture-passphrase"}' >"$plaintext"
+
+  "$maintenance"
+  [ "$(cat "$MACOS_GH_TEST_CALL")" = ghp_macos_fixture ]
+
+  rm "$MACOS_GH_TEST_CALL"
+  printf '%s\n' '{"codespace_workspace_key":"fixture-passphrase","github_token_public_read":"bad\ntoken"}' >"$plaintext"
+  "$csecret" encrypt-file "$plaintext"
+  printf '%s\n' '{"codespace_workspace_key":"fixture-passphrase"}' >"$plaintext"
+  run "$maintenance"
+  [ "$status" -ne 0 ]
+  [ ! -e "$MACOS_GH_TEST_CALL" ]
 }

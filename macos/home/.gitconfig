@@ -4,3 +4,7 @@
 
 [core]
 	excludesfile = ~/workspace/codespace/remote/workspace/rootfs/home/x/.gitignore_global
+
+# Clear macOS system osxkeychain credential helpers; never trigger Keychain.
+[credential]
+	helper =
