@@ -1,11 +1,21 @@
 ---
-name: rewrite-git-history
-description: "安全规划并执行破坏性的 Git 历史重写：评估并清除已删除的无价值路径，合并连续的修正型提交，并把提交日期重排为指定时区与时间范围内自然、稀疏的开发节奏。仅在用户明确要求改写既有历史时使用；不用于普通 rebase、日常提交整理或未经授权的远端强推。"
+name: retime-git-history
+description: "仅在用户明确点名或明确要求「合成重排 Git 提交日期/重塑周末开发节奏时间线」时使用：将全部提交的 author/committer 日期重新分布到指定时区与时间窗内的稀疏周末活跃日（可顺带清理无价值已删路径并合并连续修正提交）。严禁用于常规 Git 历史精简（改用 compact-git-history）、普通 rebase/squash、修改 commit message/author、清理敏感信息或任何需要保留真实提交时间的场景。"
 ---
 
-# Rewrite Git History
+# Retime Git History
 
-用于用户明确要求清理、压缩、重新定时既有 Git 历史的场景。目标不是把历史机械压平，而是在不改变最终源码 tree 的前提下，留下可解释、可审计且看起来像真实开发 session 的线性历史。
+## Activation Guard
+
+本 skill 是**特殊用途的提交时间线重排方案**，不是通用 Git 历史整理工具。
+
+- **仅在以下情况加载**：用户明确点名 `retime-git-history`，或明确要求把既有提交的日期**合成重排**到指定时间范围、时区或周末稀疏开发节奏。
+- **严禁在以下情况加载**：
+  - 仅需精简冗余提交、剥离历史大文件/死路径且需保留真实提交时间 → 改用 `compact-git-history`；
+  - 日常 `git rebase`、`amend`、`squash`、拆分提交、修改 commit message/author；
+  - 涉及法律、合规、审计、取证或真实事件时间线的仓库。
+
+目标是在不改变最终源码 tree 的前提下，将既有线性历史清理并重排为指定时间窗内自然、稀疏的周末开发 session 节奏。
 
 这是破坏性操作。先完成审计与仓库外备份，在 disposable clone 中演练；默认只替换本地目标分支，**不得把“允许重写”推断成“允许 force-push”**。发布到远端前必须再次取得用户明确授权。
 

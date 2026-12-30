@@ -32,7 +32,7 @@ teardown() {
   )"
   git -C "$source" update-ref HEAD "$commit"
 
-  run "$WORKSPACE_HOME/.codex/skills/rewrite-git-history/scripts/rewrite_dates_in_clone.sh" \
+  run "$WORKSPACE_HOME/.codex/skills/retime-git-history/scripts/rewrite_dates_in_clone.sh" \
     --repo "$source" --output "$rewritten"
   [ "$status" -eq 1 ]
   [[ "$output" == "signed commit is not supported: $commit" ]]
@@ -58,7 +58,7 @@ teardown() {
   local tip tree helper
   tip="$(git -C "$source" rev-parse HEAD)"
   tree="$(git -C "$source" rev-parse 'HEAD^{tree}')"
-  helper="$WORKSPACE_HOME/.codex/skills/rewrite-git-history/scripts/rewrite_dates_in_clone.sh"
+  helper="$WORKSPACE_HOME/.codex/skills/retime-git-history/scripts/rewrite_dates_in_clone.sh"
   run "$helper" --repo "$source" --output "$rewritten" --branch main \
     --start 2026-01-01 --end 2026-01-31 --timezone +0800 --seed 27491 --active-days 2
   [ "$status" -eq 0 ]

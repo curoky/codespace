@@ -1,6 +1,6 @@
 ---
 name: compact-git-history
-description: 以低影响、保可回溯性为前提精简任意线性 Git 仓库的提交历史：前置校验无 merge/单一 root/无 tag/无 submodule/无 LFS/无 GPG 签名与时间单调，按契约拆分路径剥离（Phase A）与同日拉回合并（Phase B），保留原始作者与两类原始时间戳，并校验最终工作树哈希字节级一致；不做分代压缩或日期重排（若需合成重排提交日期，改用 `rewrite-git-history`），不破坏现存文件 blame 链路，也不对仍在 HEAD 中的测试文件做全历史剥离。
+description: 仅在用户明确点名或明确要求精简/压缩既有 Git 提交历史时使用：以低影响、保可回溯性为前提整理线性仓库，前置校验无 merge/单一 root/无 tag/无 submodule/无 LFS/无 GPG 签名与时间单调，按契约拆分路径剥离（Phase A）与同日拉回合并（Phase B），保留原始作者与两类原始时间戳，并校验最终工作树哈希字节级一致。不用于日常 rebase/squash、修改单条 commit，也不做分代压缩、日期重排（改用 `retime-git-history`）或剥离仍在 HEAD 中的测试文件。
 ---
 
 # Compact Git History
@@ -28,7 +28,7 @@ description: 以低影响、保可回溯性为前提精简任意线性 Git 仓�
   - 必须通过 `-M50%` 追踪重命名血缘，保留所有现存文件的历史前身。
   - 仍在 `HEAD` 中的测试文件仅允许参与常规相邻合并，绝不做全历史剥离。
 - **安全底线**：操作前必须创建离线 `git bundle` 备份，全程在隔离克隆的新分支上执行，完成后强制校验最终工作树字节级一致。
-- **与 `rewrite-git-history` 的分工**：本流程严格保留锚点提交的原始作者、提交者与两类原始时间戳；若需求包含合成重排提交日期与开发节奏，改用 `rewrite-git-history`。
+- **与 `retime-git-history` 的分工**：本流程严格保留锚点提交的原始作者、提交者与两类原始时间戳；若需求包含合成重排提交日期与开发节奏，改用 `retime-git-history`。
 
 下文命令中的 `<skill-dir>` 指当前 `SKILL.md` 所在目录；`scripts/` 下的入口脚本通过 PEP 723 内联依赖由 `uv run` 独立执行，不依赖目标仓库的 Python 环境。
 
