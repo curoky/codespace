@@ -120,8 +120,8 @@ $HOME/codespace/
 └── services/<service>/    # 服务数据子目录由部署配置声明
 ```
 
-普通删除保留部署位置目录。`prune-data --apply` 清理已配置且无容器引用的目录，默认扫描
-Workspace。清理单个 Service 时指定 `--host <host> --target service:<name>`。
+Web 删除实例时保留部署位置目录。数据目录由运维 CLI 的 `prune-data --apply` 清理，限于已配置且
+无容器引用的目录。默认扫描 Workspace，清理单个 Service 时指定 `--host <host> --target service:<name>`。
 
 远端 rootful Podman 管理镜像、容器、secret 和命名卷。`sync-toolpack` 填充
 `project_defaults.toolpack_volume` 指定的卷（默认 `codespace-toolpack`），并在卷根写入

@@ -199,11 +199,6 @@ def test_deploy_and_remove_workspace_uses_cohesive_container_cli(
             created_calls.append((target, image, options)) or fake_container
         ),
     )
-    monkeypatch.setattr(
-        containers,
-        "remove_data_directory",
-        lambda *_: pytest.fail("instance removal must preserve persistent data"),
-    )
 
     def fake_exec(_c: object, _name: str, cmd: list[str], **_kw: object) -> tuple[int, str, str]:
         assert _name == "1" * 64
@@ -288,6 +283,11 @@ def test_deploy_and_remove_workspace_uses_cohesive_container_cli(
     assert (tmp_path / "known_hosts.d/codespace-workspace-demo.cpu1").is_file()
 
     monkeypatch.setattr(containers, "find_container", lambda _c, _t: fake_container)
+    monkeypatch.setattr(
+        host_commands,
+        "resolve_data_paths",
+        lambda _: pytest.fail("instance removal must preserve persistent data"),
+    )
     assert deploy.remove_target(
         config,
         connection,  # type: ignore[arg-type]

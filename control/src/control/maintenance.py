@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import posixpath
 import shlex
 import sys
 from collections import defaultdict
@@ -13,11 +14,12 @@ from pathlib import PurePosixPath
 from typing import Literal
 
 from podman import PodmanClient
-from podman.errors import NotFound
+from podman.errors import ImageNotFound, NotFound
 
 from control import containers, deploy_keys
 from control import host as host_commands
 from control.config.credentials import load_tokens, load_workspace_key, redact
+from control.config.options import ContainerOptions
 from control.config.schema import (
     WORKSPACE_KEY_SECRET,
     Config,
@@ -152,6 +154,43 @@ def _fill_toolpack(
         raise RuntimeError(f"Toolpack fill failed ({code}): {detail}")
 
 
+def _remove_data_directory(
+    client: PodmanClient,
+    image: str,
+    data_root: str,
+    target_path: str,
+) -> None:
+    normalized_root = posixpath.normpath(data_root)
+    normalized_target = posixpath.normpath(target_path)
+    if (
+        not normalized_root.startswith("/")
+        or not normalized_target.startswith("/")
+        or posixpath.commonpath((normalized_root, normalized_target)) != normalized_root
+        or normalized_target == normalized_root
+    ):
+        raise RuntimeError(f"refusing to remove {target_path!r} outside root {data_root!r}")
+    options: ContainerOptions = {
+        "entrypoint": ["/bin/rm"],
+        "command": ["-rf", "--", normalized_target],
+        "user": "0",
+        "security_opt": ["disable"],
+        "mounts": [{"type": "bind", "source": normalized_root, "target": normalized_root}],
+    }
+    try:
+        helper = client.containers.create(image, **options)
+    except ImageNotFound:
+        containers.pull_image(client, image, "missing", timeout=60.0)
+        helper = client.containers.create(image, **options)
+    try:
+        helper.start()
+        exit_code = helper.wait()
+        if exit_code != 0:
+            detail = containers.container_logs(helper).strip()
+            raise RuntimeError(f"failed to remove {target_path!r} ({exit_code}): {detail}")
+    finally:
+        helper.remove(force=True)
+
+
 def prune_data(
     config: Config, connection: HostConnection, *, target: Target | None, apply: bool
 ) -> Rows:
@@ -194,9 +233,7 @@ def prune_data(
             usage = "yes" if used else "no"
         rows.append({"path": path, "in_use": usage})
         if apply and usage == "no":
-            containers.remove_data_directory(
-                client, config.workspace_helper_image(host), root, path
-            )
+            _remove_data_directory(client, config.workspace_helper_image(host), root, path)
     return rows
 
 

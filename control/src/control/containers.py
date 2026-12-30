@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import posixpath
 from collections.abc import Iterator, Mapping
 from contextlib import closing
 from dataclasses import dataclass, field
@@ -12,7 +11,7 @@ from typing import Any, cast
 from podman import PodmanClient
 from podman.api.output_utils import demux_output
 from podman.domain.containers import Container
-from podman.errors import ImageNotFound, NotFound, PodmanError
+from podman.errors import NotFound, PodmanError
 
 from control.config.options import (
     ContainerOptions,
@@ -164,43 +163,6 @@ def container_logs(container: Container) -> str:
     )
     raw = b"".join(cast("Iterator[bytes]", result))
     return raw.decode("utf-8", "replace")
-
-
-def remove_data_directory(
-    client: PodmanClient,
-    image: str,
-    data_root: str,
-    target_path: str,
-) -> None:
-    normalized_root = posixpath.normpath(data_root)
-    normalized_target = posixpath.normpath(target_path)
-    if (
-        not normalized_root.startswith("/")
-        or not normalized_target.startswith("/")
-        or posixpath.commonpath((normalized_root, normalized_target)) != normalized_root
-        or normalized_target == normalized_root
-    ):
-        raise RuntimeError(f"refusing to remove {target_path!r} outside root {data_root!r}")
-    options: ContainerOptions = {
-        "entrypoint": ["/bin/rm"],
-        "command": ["-rf", "--", normalized_target],
-        "user": "0",
-        "security_opt": ["disable"],
-        "mounts": [{"type": "bind", "source": normalized_root, "target": normalized_root}],
-    }
-    try:
-        helper = client.containers.create(image, **options)
-    except ImageNotFound:
-        pull_image(client, image, "missing", timeout=60.0)
-        helper = client.containers.create(image, **options)
-    try:
-        helper.start()
-        exit_code = helper.wait()
-        if exit_code != 0:
-            detail = container_logs(helper).strip()
-            raise RuntimeError(f"failed to remove {target_path!r} ({exit_code}): {detail}")
-    finally:
-        helper.remove(force=True)
 
 
 @dataclass(frozen=True, slots=True)

@@ -330,8 +330,8 @@ def test_maintenance_secrets_and_prune(tmp_path: Path, monkeypatch: pytest.Monke
         ],
     )
     monkeypatch.setattr(
-        containers,
-        "remove_data_directory",
+        maintenance,
+        "_remove_data_directory",
         lambda _c, _img, root, path, **_kw: deleted_dirs.append((root, path)),
     )
     monkeypatch.setattr(
@@ -402,8 +402,8 @@ def test_prune_data_cli_targets_only_idle_service_data(
     )
     deleted = []
     monkeypatch.setattr(
-        containers,
-        "remove_data_directory",
+        maintenance,
+        "_remove_data_directory",
         lambda _client, _image, root, path: deleted.append((root, path)),
     )
 
