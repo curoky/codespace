@@ -18,5 +18,5 @@ fi
 python /opt/control/ports.py >/dev/null
 
 mkdir -p /tmp/codespace/services
-cp -R /opt/control/services/. /tmp/codespace/services/
+cp -R /etc/s6/services/. /tmp/codespace/services/
 exec s6-svscan /tmp/codespace/services

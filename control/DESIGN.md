@@ -5,8 +5,9 @@
 [发布 workflow](../.github/workflows/publish-control-container-image.yaml) 在默认分支的镜像输入变化、
 定时或手动触发时构建 `ghcr.io/curoky/codespace:control` 的 amd64 和 arm64 镜像。
 [镜像构建](Dockerfile) 使用仓库根作为 context，由 [Dockerfile.dockerignore](Dockerfile.dockerignore)
-放行程序输入、`config.yaml.gpg` 和 [csecret](../tools/csecret/AGENTS.md) 的脚本及凭据密文。
-[入口脚本](image/init.sh) 从 `CODESPACE_WORKSPACE_KEY` 读取解密口令，清除传给后续进程的环境变量，
+放行程序、[rootfs](rootfs/)、`config.yaml.gpg` 和 [csecret](../tools/csecret/AGENTS.md) 的脚本及凭据密文。
+`rootfs/` 按镜像内的路径组织入口及 s6 服务文件。
+[入口脚本](rootfs/opt/control/init.sh) 从 `CODESPACE_WORKSPACE_KEY` 读取解密口令，清除传给后续进程的环境变量，
 再通过 stdin 交给 csecret。明文位于 tmpfs 的 `/tmp/codespace/`，目录权限为 `0700`，文件为 `0600`。
 Podman 的容器配置保存启动环境，Machine 管理员可以查看。
 
@@ -14,7 +15,7 @@ Podman 的容器配置保存启动环境，Machine 管理员可以查看。
 预检在隔离网络中运行解密入口的 `ports` 模式，校验配置及必需的 Git provider 凭据，并输出 Mac 端口。
 预检通过后才替换运行容器。Podman 根据 Machine 所见 SSH 目录的 UID/GID 运行用户 `x`，通过专用
 bridge 在 Mac 的 IPv4 loopback 同号发布 Dashboard 和声明的固定入口。s6 分别启动 Web 和隧道进程。
-容器根文件系统只读，SSH socket 和票据工作副本同样位于 tmpfs。
+容器根文件系统只读，SSH socket 同样位于 tmpfs。
 
 ## Mounts and file access
 
@@ -23,12 +24,13 @@ Control 只写回 Mac 上的 `~/.ssh/codespace/known_hosts.d/` 和 `~/.ssh/codes
 别名。Mac 的 [SSH 配置](../macos/home/.ssh/config) 通过 Include 读取别名并校验公钥。
 Mac 客户端从 `~/.ssh/codespace-client/` 读取登录私钥和 Git 信任文件。
 
-远端 Host 的认证输入由启动器显式只读挂载，包括 SSH 主配置、实际存在的 Include 片段与 Host 信任文件。
-按 Mac 与跳板上实际使用的 `IdentityFile` 在脚本中补充对应的只读挂载。所有源路径都需要对 Machine 可见。
+启动器只读挂载 SSH 主配置、至少一份 `~/.ssh/config.d/*.conf`、Host 信任文件、Devbox2 的跳板配置
+及 Kerberos profile。缺少这些输入时启动器会报错。按 Mac 与跳板实际使用的 `IdentityFile` 在脚本中
+补充对应的只读挂载。所有源路径都需要对 Machine 可见。
 
 [Home 装配](../macos/maintenance/home-links.sh) 将 Apple Heimdal 和 MIT Kerberos 的默认 FILE cache
-设为当前 Mac 用户的 `~/.local/state/krb5/krb5_ccache`。启动器创建并只读挂载这个专用目录。首次
-签发或续票替换文件后，每条 SSH 连接在下一次握手时读取新票据，并用独立工作副本完成 GSSAPI 认证。
+设为当前 Mac 用户的 `~/.local/state/krb5/krb5_ccache`。启动器只读挂载整个目录，镜像用
+`KRB5CCNAME` 指向其中的 FILE cache。Mac 签发或续票替换文件后，下一次 SSH 握手会直接读取新票据。
 
 ## SSH connections
 

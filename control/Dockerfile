@@ -10,12 +10,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssh-client 
     && rm -rf /var/lib/apt/lists/* \
     && install -d -m 0755 /home/x/.ssh
 COPY --from=dependencies /opt/control/.venv /opt/control/.venv
-COPY --chmod=0444 control/image/ports.py control/config.yaml.gpg /opt/control/
-COPY --chmod=0755 control/image/init.sh /opt/control/init.sh
-COPY --chmod=0755 control/image/services/ /opt/control/services/
+COPY control/rootfs/ /
+COPY --chmod=0444 control/config.yaml.gpg /opt/control/config.yaml.gpg
 COPY --chmod=0755 tools/csecret/csecret.sh /opt/csecret/csecret.sh
 COPY --chmod=0444 tools/csecret/secrets.json.gpg /opt/csecret/secrets.json.gpg
 ENV HOME=/home/x PATH=/opt/control/.venv/bin:${PATH} PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ENV KRB5CCNAME=FILE:/var/lib/codespace/krb5-source/krb5_ccache
 EXPOSE 8003
 USER 5230:5230
 ENTRYPOINT ["/opt/control/init.sh"]

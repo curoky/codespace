@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import os
-import shutil
 import signal
 from contextlib import suppress
 from pathlib import Path
@@ -14,8 +12,6 @@ from loguru import logger
 
 from control.shared.config import RUNTIME_DIR, Config, load_config
 from control.shared.ssh_sockets import HostSockets
-
-_KERBEROS_CACHE = Path("/var/lib/codespace/krb5-source/krb5_ccache")
 
 
 class TunnelError(RuntimeError):
@@ -53,12 +49,6 @@ async def _register(host: str, control: Path, bindings: tuple[str, ...]) -> None
 async def _connect(host: str, control: Path, bindings: tuple[str, ...]) -> None:
     with TemporaryDirectory(prefix="ssh-", dir=control.parent) as directory:
         staging = Path(directory) / "mux"
-        env = os.environ.copy()
-        if _KERBEROS_CACHE.is_file():
-            ticket = Path(directory) / "krb5_ccache"
-            shutil.copyfile(_KERBEROS_CACHE, ticket)
-            ticket.chmod(0o600)
-            env["KRB5CCNAME"] = f"FILE:{ticket}"
         command = [
             # The master must release its listeners even if the tunnel process is killed.
             "setpriv",
@@ -81,9 +71,7 @@ async def _connect(host: str, control: Path, bindings: tuple[str, ...]) -> None:
             "-oStreamLocalBindUnlink=yes",
             host,
         ]
-        master = await asyncio.create_subprocess_exec(
-            *command, stdin=asyncio.subprocess.DEVNULL, env=env
-        )
+        master = await asyncio.create_subprocess_exec(*command, stdin=asyncio.subprocess.DEVNULL)
         try:
             async with asyncio.timeout(30):
                 while not staging.is_socket():

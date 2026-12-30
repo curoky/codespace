@@ -7,8 +7,8 @@
 !control/uv.lock
 !control/src/
 !control/src/**
-!control/image/
-!control/image/**
+!control/rootfs/
+!control/rootfs/**
 !tools/
 !tools/csecret/
 !tools/csecret/csecret.sh
