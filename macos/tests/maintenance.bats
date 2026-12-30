@@ -118,7 +118,7 @@ setup() {
   [ "$profile/config.toml" -ef "$HOME/.codex/llmbox.config.toml" ]
   [ "$(<"$profile/config.toml")" = local-config ]
   [ "$(<"$profile/sessions/keep")" = local-session ]
-  for skill in git-commit-message project-setup refactor rewrite-git-history write-agents-md; do
+  for skill in colab-drive-sync git-commit-message project-setup refactor rewrite-git-history write-agents-md; do
     [ "$profile/skills/$skill/SKILL.md" -ef "$WORKSPACE_HOME/.codex/skills/$skill/SKILL.md" ]
   done
 }
