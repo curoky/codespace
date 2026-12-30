@@ -15,8 +15,8 @@
   macOS 首次恢复时须从可信备份准备只含该 key 的本地 JSON，再解密完整内容。
 - 只读写 GnuPG AES-256-OCB（AEAD）密文；macOS 与 Workspace 的 GnuPG 都须支持 OCB。
 - key 只经内存/stdin 传给 GPG，`get` 认证完整密文后才输出值，不落地明文。Git 排除明文。
-  镜像分发密文。构建合同见 Codespace checkout 的
-  [Control Plane Design](../../control/DESIGN.md#image-and-network)。
+  镜像分发密文。Control 的镜像与解密约定见
+  [Startup and credentials](../../control/AGENTS.md#startup-and-credentials)。
 - `encrypt-file FILE` 在原文件旁生成 `FILE.gpg`，不删除明文。
   `decrypt-file FILE.gpg [OUTPUT|-]` 默认写回同目录，也可指定目的文件或 stdout。
   只有完整认证后才发布明文；文件输出以 `0600` 原子替换目标。

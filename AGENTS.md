@@ -4,7 +4,7 @@
 
 Codespace 以 macOS 为日常工作和本地开发的入口，以 Linux 容器为主要开发环境。
 开发者从 macOS 访问控制面，通过 OpenSSH 管理 Linux Host 上的 rootful Podman。
-Control 在 Mac 的 Podman Machine 中运行，部署与验收见 [Control Plane Design](control/DESIGN.md)。
+Control 在 Mac 的 Podman Machine 中运行，部署与验收见 [Control Plane](control/AGENTS.md#main-flows)。
 Windows 可将 Workspace 镜像导出的 rootfs 导入为本地 WSL distribution，不经控制面编排。
 
 Linux 容器分三类：主力开发容器用于交互式开发，协同支撑容器提供共享能力与 Host 维护，
