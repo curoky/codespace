@@ -157,7 +157,6 @@ dependencies = [
     { name = "pygithub" },
     { name = "python-gitlab" },
     { name = "pyyaml" },
-    { name = "truststore" },
     { name = "uvicorn" },
 ]
 
@@ -177,7 +176,6 @@ requires-dist = [
     { name = "pygithub", specifier = ">=2.5.0" },
     { name = "python-gitlab", specifier = ">=8.4.0" },
     { name = "pyyaml", specifier = ">=6.0.2" },
-    { name = "truststore", specifier = ">=0.10.0" },
     { name = "uvicorn", specifier = ">=0.32.0" },
 ]
 
