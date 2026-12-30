@@ -25,63 +25,66 @@ body {
 .shell {
   width: min(1400px, calc(100% - 32px));
   margin-inline: auto;
-  padding: 12px 0 32px;
+  padding: 8px 0 20px;
   display: grid;
-  gap: 12px;
+  gap: 8px;
 }
 
-.topbar, .section-header, .card-head, .row, .row-info, .row-actions {
+.topbar, .section-header, .card-head, .row, .row-info, .row-actions, .published-ports {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
-.topbar, .card-head { padding-bottom: 6px; border-bottom: 1px solid var(--border); }
-.section-header { justify-content: space-between; margin-bottom: 6px; }
+.topbar, .card-head { padding-bottom: 3px; border-bottom: 1px solid var(--border); }
+.card-head { line-height: 1.2; }
+.section-header { justify-content: space-between; margin-bottom: 4px; }
 h1, h2 { margin: 0; font-size: 16px; font-weight: 650; }
 h3 { margin: 0; font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
 .note, .muted, .card-meta, .image-name { color: var(--muted); font-size: 12px; }
-.card-meta, .image-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.image-name { flex: 1 1 140px; font-family: ui-monospace, Menlo, monospace; font-size: 11px; }
+.card-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.image-name { overflow-wrap: anywhere; font-family: ui-monospace, Menlo, monospace; font-size: 11px; }
 
-.host-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 8px; }
+.host-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 4px 8px; }
 .host-chip {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 7px 10px;
+  gap: 8px;
+  padding: 4px 12px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
-.host-chip strong { min-width: 0; overflow-wrap: anywhere; }
+.host-chip strong { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 .host-chip .muted { margin-left: auto; }
 
 .card-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
+  gap: 4px;
 }
 
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 8px 12px;
+  padding: 4px 12px;
 }
 
 .row {
-  flex-wrap: wrap;
-  padding: 5px 0;
-  gap: 6px 10px;
+  padding: 2px 0;
+  gap: 4px 8px;
 }
 .row + .row { border-top: 1px solid var(--border); }
-.row-info { flex: 1 1 360px; flex-wrap: wrap; min-width: 0; gap: 6px 8px; }
-.row-actions { flex-wrap: wrap; justify-content: flex-end; margin-left: auto; gap: 5px; }
+.row-content { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.row-info { flex-wrap: wrap; row-gap: 2px; overflow-wrap: anywhere; }
+.published-ports { flex-wrap: wrap; gap: 2px 4px; }
+.row-actions { flex-wrap: wrap; justify-content: flex-end; max-width: 50%; min-width: 0; gap: 4px; }
 .row-actions:empty { display: none; }
 
 @media (max-width: 780px) {
-  .row-actions { flex-basis: 100%; }
+  .row { flex-direction: column; align-items: stretch; }
+  .row-actions { max-width: none; }
 }
 @media (max-width: 620px) {
   .shell { width: calc(100% - 24px); }
@@ -96,12 +99,14 @@ h3 { margin: 0; font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
 
 .badge {
   font-size: 11px;
-  padding: 2px 7px;
+  line-height: 14px;
+  padding: 0 4px;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--bg);
   overflow-wrap: anywhere;
 }
+.published-ports .badge { font-size: 10px; }
 .badge.ok { --tone: var(--ok); }
 .badge.warn { --tone: var(--warn); }
 .badge.err { --tone: var(--danger); }
@@ -113,14 +118,18 @@ h3 { margin: 0; font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
 
 .btn {
   appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: 1px solid var(--border);
   background: var(--bg);
   color: var(--text);
   border-radius: 6px;
-  padding: 4px 9px;
+  padding: 3px 9px;
   font: inherit;
   font-size: 12px;
   font-weight: 600;
+  line-height: 16px;
   text-decoration: none;
   cursor: pointer;
   white-space: nowrap;
@@ -131,7 +140,6 @@ h3 { margin: 0; font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 
 .error-text, .error-line { color: var(--danger); font-size: 12px; margin: 0; overflow-wrap: anywhere; }
-.error-line { width: 100%; }
 
 dialog:is(.pairing-dialog, .logs-dialog) {
   background: var(--surface);

@@ -115,6 +115,7 @@ function renderRow(kind, name, hostState) {
   const op = item?.operation;
   const status = op ? op.status : hostStatus !== "online" ? hostStatus : item.status ?? "missing";
 
+  const content = el("div", "row-content");
   const info = el("div", "row-info");
   const tone = op ? (op.status === "failed" ? "err" : "warn") : stateClass(status);
   info.append(
@@ -122,22 +123,25 @@ function renderRow(kind, name, hostState) {
     el("span", "host-name", host),
     el("span", `badge ${tone}`, status),
   );
+  content.append(info);
+  row.append(content);
   if (op) {
     info.append(el("span", "muted", op.stage));
   } else if (item?.image) {
-    const img = el("span", "image-name", item.image);
-    img.title = item.image;
-    info.append(img);
-    for (const p of item.published_ports || []) {
-      const addr = p.host_ip.includes(":") ? `[${p.host_ip}]` : p.host_ip;
-      info.append(el("span", "badge", `${addr}:${p.published} → ${p.target}/${p.protocol}`));
+    info.append(el("span", "image-name", item.image));
+    if (item.published_ports.length) {
+      const ports = el("div", "published-ports");
+      for (const p of item.published_ports) {
+        const addr = p.host_ip.includes(":") ? `[${p.host_ip}]` : p.host_ip;
+        ports.append(el("span", "badge", `${addr}:${p.published} → ${p.target}/${p.protocol}`));
+      }
+      content.append(ports);
     }
   } else if (error) {
     const err = el("span", "error-text", error);
     err.title = error;
     info.append(err);
   }
-  row.append(info);
 
   const actions = el("div", "row-actions");
   const dataset = { name, host };
@@ -146,7 +150,7 @@ function renderRow(kind, name, hostState) {
     if (op.status === "failed") {
       if (op.error) {
         const err = el("p", "error-line", op.error);
-        row.append(err);
+        content.append(err);
       }
       if (hasLogs) actions.append(btn("Logs", "logs", dataset));
       actions.append(btn("Dismiss", "dismiss", dataset));
