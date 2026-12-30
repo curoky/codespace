@@ -45,6 +45,7 @@ export_darwin() {
 # user tools
 add_path "$HOME/.local/bin"
 add_path_linux /opt/csecret
+add_path_darwin "$HOME/workspace/codespace/tools/csecret"
 add_path_linux "$HOME/.local/opt/codex-llmbox/bin"
 
 # rust

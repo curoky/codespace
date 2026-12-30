@@ -118,9 +118,36 @@ setup() {
   [ "$profile/config.toml" -ef "$HOME/.codex/llmbox.config.toml" ]
   [ "$(<"$profile/config.toml")" = local-config ]
   [ "$(<"$profile/sessions/keep")" = local-session ]
-  for skill in colab-drive-sync compact-git-history git-commit-message project-setup refactor retime-git-history write-agents-md; do
+  for skill in colab-drive-sync compact-git-history git-commit-message project-setup refactor retime-git-history use-github use-secrets write-agents-md; do
     [ "$profile/skills/$skill/SKILL.md" -ef "$WORKSPACE_HOME/.codex/skills/$skill/SKILL.md" ]
   done
+}
+
+@test "shared shell profile exposes csecret.sh on PATH for both Linux and macOS" {
+  local app_sh="$MACOS_DIR/../remote/workspace/rootfs/etc/profile.d/app.sh"
+  local darwin_path linux_path
+
+  darwin_path="$(
+    # shellcheck disable=SC2329 # Invoked when sourcing app.sh.
+    uname() { printf 'Darwin\n'; }
+    PATH=/usr/bin:/bin
+    # shellcheck source-path=SCRIPTDIR source=../../remote/workspace/rootfs/etc/profile.d/app.sh
+    source "$app_sh"
+    printf '%s\n' "$PATH"
+  )"
+  [[ ":$darwin_path:" == *":$HOME/workspace/codespace/tools/csecret:"* ]]
+  [[ ":$darwin_path:" != *":/opt/csecret:"* ]]
+
+  linux_path="$(
+    # shellcheck disable=SC2329 # Invoked when sourcing app.sh.
+    uname() { printf 'Linux\n'; }
+    PATH=/usr/bin:/bin
+    # shellcheck source-path=SCRIPTDIR source=../../remote/workspace/rootfs/etc/profile.d/app.sh
+    source "$app_sh"
+    printf '%s\n' "$PATH"
+  )"
+  [[ ":$linux_path:" == *":/opt/csecret:"* ]]
+  [[ ":$linux_path:" != *":$HOME/workspace/codespace/tools/csecret:"* ]]
 }
 
 @test "Kerberos profile installation reports an unexpected directory and preserves its contents" {

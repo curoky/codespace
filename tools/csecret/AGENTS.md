@@ -22,9 +22,10 @@
   只有完整认证后才发布明文；文件输出以 `0600` 原子替换目标。
 - 调用方可用 `--passphrase-stdin` 提供原样的单行口令。持有 Workspace key 的 Workspace 可解密
   Control 配置密文。
-- 文件密文归消费者目录；凭据发布、执行和续期归消费者。macOS 直接执行 checkout 中的 `csecret.sh`。
-- Workspace 内部调用直接执行 `/opt/csecret/csecret.sh`；交互式 Shell 通过
-  [app.sh](../../remote/workspace/rootfs/etc/profile.d/app.sh) 加入 `/opt/csecret`，使用 `csecret.sh`。
+- 文件密文归消费者目录；凭据发布、执行和续期归消费者。无交互/启动脚本直接执行固定路径
+  （Workspace 为 `/opt/csecret/csecret.sh`，macOS 为 checkout 中的 `tools/csecret/csecret.sh`）；
+  交互式 Shell 统一通过 [app.sh](../../remote/workspace/rootfs/etc/profile.d/app.sh) 将对应目录加入
+  `PATH`，直接调用 `csecret.sh`。
 
 用 [csecret Bats 测试](../../macos/tests/csecret.bats)的非敏感数据验证原生 GPG 与实际 CLI，
 不读取或输出个人凭据做测试。

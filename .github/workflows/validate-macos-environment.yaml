@@ -158,6 +158,7 @@ jobs:
             [[ "$(command -v python)" == "$UV_PYTHON_BIN_DIR/python" ]]
             [[ "$(command -v node)" == "$HOME"/.local/opt/node/*/bin/node ]]
             [[ "$(command -v java)" == "$JAVA_HOME/bin/java" ]]
+            [[ "$(command -v csecret.sh)" == "$HOME/workspace/codespace/tools/csecret/csecret.sh" ]]
             python -c "import ssl, ctypes, sqlite3"
             node --version
             java -version
