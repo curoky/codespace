@@ -70,7 +70,7 @@ def _deploy_container(
     containers.pull_image(
         client,
         image,
-        "always" if rebuild else pull_policy,
+        "always" if rebuild and pull_policy != "never" else pull_policy,
         platform=run_options.get("platform"),
     )
     stage("preparing data root")
@@ -234,7 +234,8 @@ def pair_t3(
 ) -> T3Pairing:
     """Issue a T3 credential for the running instance at its declared endpoint."""
     stage("pairing T3 Code")
-    if not connection.forwarding:
+    entry = config.placements[target].endpoints[T3_PORT]
+    if entry.tunnel is not None and not connection.data_tunnel_online(entry.tunnel):
         raise TransportError(f"TCP forwarding connection to {target.host!r} is unavailable")
     client = connection.client
     running = containers.require_container(client, target)
@@ -242,7 +243,6 @@ def pair_t3(
         raise ResourceConflict(f"workspace {target.id!r} is not running ({status})")
     cid = cast("str", running.id)
     try:
-        entry = config.placements[target].endpoints[T3_PORT]
         if not entry.matches(containers.inspected_ports(running)):
             raise ResourceConflict(
                 f"Workspace {target.id} does not publish its configured T3 endpoint"
@@ -267,7 +267,7 @@ def pair_t3(
             raise ValueError
     except ValueError, TypeError, KeyError:
         raise RuntimeError("workspace returned invalid T3 pairing data") from None
-    return T3Pairing("127.0.0.1", entry.local, SecretStr(credential))
+    return T3Pairing(entry.address, entry.port, SecretStr(credential))
 
 
 def apply_service(

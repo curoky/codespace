@@ -17,6 +17,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import Scope
 
 from control import containers, deploy, ssh_files
+from control.config.ports import DataTunnel
 from control.config.schema import (
     WEB_PORT,
     WORKSPACE_SSH_PORT,
@@ -58,7 +59,11 @@ def host_status(runtime: Runtime, host: str) -> dict[str, object]:
         raise ResourceNotFound(f"unknown host: {host}")
     config = runtime.config
     operations = {op.id: op for op in runtime.operations.for_host(host)}
-    names = {target.container_name for target in config.placements if target.host == host}
+    placements = {
+        target: placement for target, placement in config.placements.items() if target.host == host
+    }
+    names = {target.container_name for target in placements}
+    tunnel_status: dict[DataTunnel, bool] = {}
     try:
         inventory = {
             info.target: info
@@ -66,25 +71,34 @@ def host_status(runtime: Runtime, host: str) -> dict[str, object]:
         }
     except TransportError as exc:
         inventory = {}
-        status, forwarding, error = "offline", False, runtime.operations.redact(str(exc))
+        status, error = "offline", runtime.operations.redact(str(exc))
     else:
-        forwarding = connection.forwarding
-        status, error = "online", None if forwarding else "TCP forwarding connection is unavailable"
+        tunnel_status = {
+            tunnel: connection.data_tunnel_online(tunnel) for tunnel in config.data_forwards[host]
+        }
+        status = "online"
+        error = None
+        if host in runtime.failed_ssh_routes:
+            error = "Workspace SSH jump configuration is invalid"
+        elif not all(tunnel_status.values()):
+            error = "TCP forwarding connection is unavailable"
 
     rows: dict[ResourceKind, dict[str, dict[str, object]]] = {"workspace": {}, "service": {}}
-    for target, placement in config.placements.items():
-        if target.host != host:
-            continue
+    for target, placement in placements.items():
         info = inventory.get(target)
         published_ports = info.published_ports if info else []
-        active = forwarding and info is not None and info.status == "running"
+        active = info is not None and info.status == "running"
         endpoints = [
             {
                 "target": port,
-                "local": entry.local,
+                "address": entry.address,
+                "port": entry.port,
                 "published": entry.publication.published,
                 "host_ip": entry.publication.host_ip,
-                "ready": active and entry.matches(published_ports),
+                "ready": active
+                and entry.matches(published_ports)
+                and (not entry.proxy_jump or host not in runtime.failed_ssh_routes)
+                and (entry.tunnel is None or tunnel_status.get(entry.tunnel, False)),
             }
             for port, entry in placement.endpoints.items()
         ]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shlex
 import subprocess
 from dataclasses import dataclass
@@ -9,6 +10,7 @@ from fcntl import LOCK_EX, LOCK_NB, flock
 from pathlib import Path
 from typing import TYPE_CHECKING, TextIO
 
+from control.config.ports import DataTunnel
 from control.config.schema import RUNTIME_DIR, ResourceKind, Target
 from control.errors import ResourceConflict, TransportError
 
@@ -38,9 +40,8 @@ class HostSockets:
     def management(self) -> Path:
         return self.directory / f"{self.host}.manage.sock"
 
-    @property
-    def forwarding(self) -> Path:
-        return self.directory / f"{self.host}.forward.sock"
+    def data_tunnel(self, tunnel: DataTunnel) -> Path:
+        return self.directory / f"{self.host}.{tunnel}-forward.sock"
 
     @property
     def podman(self) -> Path:
@@ -65,9 +66,8 @@ class HostConnection:
             raise TransportError(f"management connection to {self.name!r} is unavailable")
         return self._client
 
-    @property
-    def forwarding(self) -> bool:
-        path = self._sockets.forwarding
+    def data_tunnel_online(self, tunnel: DataTunnel) -> bool:
+        path = self._sockets.data_tunnel(tunnel)
         command = ["ssh", "-F", "/dev/null", "-S", str(path), "-O", "check", self.name]
         try:
             result = subprocess.run(  # noqa: S603
@@ -79,6 +79,36 @@ class HostConnection:
 
     def close(self) -> None:
         self._client.close()  # type: ignore[no-untyped-call]
+
+
+def _ssh_proxies(host: str) -> dict[str, str]:
+    try:
+        result = subprocess.run(  # noqa: S603
+            ["/usr/bin/ssh", "-G", "--", host],
+            check=True,
+            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError(f"could not resolve OpenSSH configuration for {host!r}") from exc
+    return {
+        option: value
+        for line in result.stdout.splitlines()
+        for option, _, value in [line.partition(" ")]
+        if option in {"proxyjump", "proxycommand"} and value.lower() != "none"
+    }
+
+
+def proxy_jump(host: str) -> str:
+    """Resolve a named ProxyJump whose own SSH route is direct."""
+    jump = _ssh_proxies(host).get("proxyjump", "")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", jump):
+        raise ValueError(f"jump access for {host!r} requires one named OpenSSH ProxyJump")
+    if _ssh_proxies(jump):
+        raise ValueError(f"ProxyJump {jump!r} for {host!r} must be directly reachable")
+    return jump
 
 
 def run_host(

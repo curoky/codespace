@@ -113,12 +113,13 @@ class Runtime:
             tokens if tokens is not None else credentials.load_tokens(config.required_providers())
         )
         self.hosts = {name: HostConnection(name) for name in sorted(config.hosts)}
+        self.failed_ssh_routes: set[str] = set()
         self.operations = OperationStore((*self.tokens.values(), *config.secrets.values()))
 
     @contextmanager
     def running(self) -> Generator[None]:
         try:
-            publish_routes(self.config, SSH_ROUTES_DIR)
+            self.failed_ssh_routes = publish_routes(self.config, SSH_ROUTES_DIR)
             yield
         finally:
             for connection in self.hosts.values():

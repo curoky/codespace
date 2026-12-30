@@ -336,7 +336,7 @@ def test_pair_t3_requires_same_ready_instance_and_port(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     config = _config()
-    connection = SimpleNamespace(client=object(), forwarding=True)
+    connection = SimpleNamespace(client=object(), data_tunnel_online=lambda _tunnel: True)
     running = SimpleNamespace(
         id="1" * 64,
         attrs={
@@ -358,10 +358,10 @@ def test_pair_t3_requires_same_ready_instance_and_port(
     pairing = deploy.pair_t3(config, connection, target)  # type: ignore[arg-type]
     assert pairing.port == 50010
     assert pairing.credential.get_secret_value() == "pair-xyz"
-    connection.forwarding = False
+    connection.data_tunnel_online = lambda _tunnel: False
     with pytest.raises(TransportError, match="TCP forwarding connection"):
         deploy.pair_t3(config, connection, target)
-    connection.forwarding = True
+    connection.data_tunnel_online = lambda _tunnel: True
     running.attrs["NetworkSettings"]["Ports"]["8040/tcp"][0]["HostPort"] = "38041"
     monkeypatch.setattr(
         containers,
@@ -379,7 +379,7 @@ def test_pair_t3_requires_same_ready_instance_and_port(
 
 def test_pairing_discards_credential_when_alias_moves(monkeypatch: pytest.MonkeyPatch) -> None:
     config = _config()
-    connection = SimpleNamespace(client=object(), forwarding=True)
+    connection = SimpleNamespace(client=object(), data_tunnel_online=lambda _tunnel: True)
     old, new = (
         SimpleNamespace(
             id=char * 64,

@@ -9,13 +9,14 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
+from httpx2 import Response
 from podman.errors import NotFound
 from pydantic import SecretStr
 
 from control import containers, deploy, deploy_keys, maintenance, ssh_files
 from control import host as host_commands
 from control.config import credentials
-from control.config.ports import PublishedPort
+from control.config.ports import DataTunnel, PublishedPort
 from control.config.schema import Config, ResourceKind, Target
 from control.containers import ContainerInfo
 from control.errors import ResourceConflict, describe_error
@@ -125,7 +126,7 @@ def test_web_dashboard_endpoints_and_t3_same_origin(monkeypatch: pytest.MonkeyPa
     )
 
     runtime = Runtime(config, tokens={"github": "gh-tok"})
-    connection = SimpleNamespace(client=object(), forwarding=True)
+    connection = SimpleNamespace(client=object(), data_tunnel_online=lambda _tunnel: True)
     runtime.hosts["cpu1"] = connection
     app = create_app(runtime=runtime)
     client = TestClient(app, base_url="http://127.0.0.1:8003")
@@ -154,13 +155,13 @@ def test_web_dashboard_endpoints_and_t3_same_origin(monkeypatch: pytest.MonkeyPa
     assert ws["ssh_ready"]
     assert ws["status"] == "running" and ws["operation"] is None
     entries = {item["target"]: item for item in ws["endpoints"]}
-    assert entries[8040]["local"] == 50010
+    assert entries[8040]["port"] == 50010
     assert not entries[8040]["ready"]  # Existing instance still publishes its old Host port.
-    assert entries[8007]["local"] == 41002
+    assert entries[8007]["port"] == 41002
     assert entries[8007]["ready"]
     assert {item["target"] for item in service["endpoints"]} == {8080, 8008}
 
-    connection.forwarding = False
+    connection.data_tunnel_online = lambda _tunnel: False
     live = client.get("/api/hosts/cpu1").json()
     assert live["status"] == "online"
     assert live["error"] == "TCP forwarding connection is unavailable"
@@ -182,11 +183,82 @@ def test_web_dashboard_endpoints_and_t3_same_origin(monkeypatch: pytest.MonkeyPa
     assert good.json() == {"address": "127.0.0.1", "port": 50010, "credential": "code-123"}
 
 
+@pytest.mark.parametrize("access", ["direct", "jump"])
+def test_workspace_access_uses_only_its_own_tunnel(
+    monkeypatch: pytest.MonkeyPatch, access: str
+) -> None:
+    raw = _config().model_dump()
+    ports = raw["projects"]["demo"]["hosts"]["cpu1"]["ports"]
+    address = "192.0.2.10" if access == "direct" else "2001:db8::10"
+    ports[0].update(local=None, host_ip=address, access=access)
+    ports[1].update(local=50011 if access == "jump" else None, host_ip=address, access=access)
+    config = Config.model_validate(raw)
+    target = Target("workspace", "demo", "cpu1")
+    publications = [
+        PublishedPort(22, 41000, address),
+        PublishedPort(8040, 50010, address),
+        PublishedPort(8007, 41002, "127.0.0.1"),
+    ]
+    inspected = SimpleNamespace(id="instance", attrs={"State": {"Status": "running"}})
+    monkeypatch.setattr(ssh_files, "enrolled", lambda *_: True)
+    monkeypatch.setattr(
+        containers,
+        "list_containers",
+        lambda *_args, **_kwargs: [
+            ContainerInfo(target, inspected.id, "img", "running", publications)
+        ],
+    )
+    monkeypatch.setattr(containers, "require_container", lambda *_: inspected)
+    monkeypatch.setattr(containers, "inspected_ports", lambda *_: publications)
+    monkeypatch.setattr(
+        containers, "exec_container", lambda *_args, **_kwargs: (0, '{"credential":"test"}', "")
+    )
+    tunnels = {DataTunnel.HOST: False, DataTunnel.JUMP: True}
+    runtime = Runtime(config, tokens={"github": "fixture"})
+    runtime.hosts["cpu1"] = SimpleNamespace(client=object(), data_tunnel_online=tunnels.__getitem__)
+    client = TestClient(create_app(runtime=runtime), base_url="http://127.0.0.1:8003")
+
+    def workspace() -> dict:
+        return client.get("/api/hosts/cpu1").json()["placements"]["workspace"]["demo"]
+
+    state = workspace()
+    assert state["ssh_ready"]
+    assert {entry["target"]: entry["ready"] for entry in state["endpoints"]} == {
+        22: True,
+        8040: True,
+        8007: False,
+    }
+
+    def pair() -> Response:
+        return client.post(
+            "/api/workspaces/demo/cpu1/pair-t3",
+            headers={"origin": "http://127.0.0.1:8003"},
+        )
+
+    response = pair()
+    assert response.status_code == 200
+    expected = ("127.0.0.1", 50011) if access == "jump" else (address, 50010)
+    assert (response.json()["address"], response.json()["port"]) == expected
+
+    tunnels[DataTunnel.HOST] = True
+    tunnels[DataTunnel.JUMP] = False
+    state = workspace()
+    assert state["ssh_ready"]
+    assert {entry["target"]: entry["ready"] for entry in state["endpoints"]} == {
+        22: True,
+        8040: access == "direct",
+        8007: True,
+    }
+    assert pair().status_code == (503 if access == "jump" else 200)
+
+
 def test_dashboard_finishes_loading_and_reports_a_successful_delete(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     runtime = Runtime(_config(), tokens={})
-    runtime.hosts["cpu1"] = SimpleNamespace(client=object(), forwarding=True)
+    runtime.hosts["cpu1"] = SimpleNamespace(
+        client=object(), data_tunnel_online=lambda _tunnel: True
+    )
     api = TestClient(create_app(runtime=runtime), base_url="http://localhost")
     service = ContainerInfo(Target("service", "vllm", "cpu1"), "a" * 64, "img", "running")
     instances = [service]
@@ -475,7 +547,7 @@ def test_dashboard_ignores_containers_outside_its_placements() -> None:
         name="before-deadbeef-codespace-service-secret", labels={"codespace.kind": "service"}
     )
     podman = SimpleNamespace(containers=SimpleNamespace(list=lambda **_: [backup]))
-    runtime.hosts["cpu1"] = SimpleNamespace(client=podman, forwarding=True)
+    runtime.hosts["cpu1"] = SimpleNamespace(client=podman, data_tunnel_online=lambda _tunnel: True)
     api = TestClient(create_app(runtime=runtime), base_url="http://localhost")
 
     response = api.get("/api/hosts/cpu1")

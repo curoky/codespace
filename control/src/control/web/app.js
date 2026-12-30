@@ -196,27 +196,32 @@ function appendEndpoints(container, endpoints, dataset, kind) {
     if (kind === "workspace" && entry.target === 22) continue;
     const isT3 = kind === "workspace" && entry.target === T3_PORT;
     const caption = isT3 ? "T3" : String(entry.target);
+    const address = hostPort(entry.address, entry.port);
+    const published = hostPort(entry.host_ip || "*", entry.published);
     if (!entry.ready) {
       const failed = el("button", "btn", caption);
       failed.type = "button";
       failed.disabled = true;
-      failed.title = `Expected Host publication ${entry.host_ip || "*"}:${entry.published} → ${entry.target}/tcp`;
+      failed.title = `Expected Host publication ${published} → ${entry.target}/tcp`;
       container.append(failed);
     } else if (isT3) {
       const pairBtn = btn(caption, "pair-t3", dataset);
-      const via = `${entry.host_ip || "*"}:${entry.published} → `;
-      pairBtn.title = `Pair T3 Code on 127.0.0.1:${entry.local} → ${via}:${entry.target}`;
+      pairBtn.title = `Pair T3 Code at ${address}`;
       container.append(pairBtn);
     } else {
-      const href = `http://127.0.0.1:${entry.local}/`;
+      const href = `http://${address}/`;
       const a = link(caption, href);
       a.target = "_blank";
       a.rel = "noopener noreferrer";
-      const via = `${entry.host_ip || "*"}:${entry.published} → `;
-      a.title = `127.0.0.1:${entry.local} → ${via}:${entry.target}`;
+      a.title = `${address} → ${published} → ${entry.target}`;
       container.append(a);
     }
   }
+}
+
+function hostPort(address, port) {
+  const host = address.includes(":") ? `[${address}]` : address;
+  return `${host}:${port}`;
 }
 
 async function handleAction(event, kind) {
@@ -329,7 +334,7 @@ async function openT3Pairing(button, pairPath) {
   button.disabled = true;
   try {
     const { address, port, credential } = await api(pairPath, { method: "POST" });
-    const pairingUrl = new URL(`http://${address}:${port}/pair`);
+    const pairingUrl = new URL(`http://${hostPort(address, port)}/pair`);
     pairingUrl.hash = new URLSearchParams({ token: credential }).toString();
     const appUrl = `t3code://pair?${new URLSearchParams({ pairingUrl: pairingUrl.href })}`;
 

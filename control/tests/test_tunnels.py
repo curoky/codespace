@@ -8,15 +8,16 @@ from types import SimpleNamespace
 import pytest
 
 from control import tunnel
+from control.config.ports import DataTunnel
 from control.errors import TransportError
-from control.host import HostConnection, HostSockets
+from control.host import HostConnection, HostSockets, proxy_jump
 
 
 @pytest.mark.parametrize("status", [0, 255])
 def test_master_starts_with_all_fixed_forwards(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: int
 ) -> None:
-    control = HostSockets("fixture", tmp_path).forwarding
+    control = HostSockets("fixture", tmp_path).data_tunnel(DataTunnel.HOST)
     bindings = ("0.0.0.0:41000:127.0.0.1:41000", "0.0.0.0:41001:127.0.0.1:41001")
 
     class Master:
@@ -48,6 +49,7 @@ def test_web_consumes_and_leaves_native_sockets(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     sockets = HostSockets("fixture", tmp_path)
+    data_socket = sockets.data_tunnel(DataTunnel.HOST)
     host = HostConnection("fixture", tmp_path)
     with pytest.raises(TransportError, match="management connection"):
         _ = host.client
@@ -61,14 +63,30 @@ def test_web_consumes_and_leaves_native_sockets(
         assert host.client
 
         def check(command: list[str], **_kwargs: object) -> SimpleNamespace:
-            assert command[-5:] == ["-S", str(sockets.forwarding), "-O", "check", "fixture"]
-            return SimpleNamespace(returncode=0 if sockets.forwarding.is_socket() else 255)
+            assert command[-5:] == ["-S", str(data_socket), "-O", "check", "fixture"]
+            return SimpleNamespace(returncode=0 if data_socket.is_socket() else 255)
 
         monkeypatch.setattr("control.host.subprocess.run", check)
-        assert not host.forwarding
-        forwarding.bind(str(sockets.forwarding))
-        assert host.forwarding
+        assert not host.data_tunnel_online(DataTunnel.HOST)
+        forwarding.bind(str(data_socket))
+        assert host.data_tunnel_online(DataTunnel.HOST)
         host.close()
-        assert all(
-            path.is_socket() for path in (sockets.management, sockets.podman, sockets.forwarding)
-        )
+        assert all(path.is_socket() for path in (sockets.management, sockets.podman, data_socket))
+
+
+@pytest.mark.parametrize(
+    "jump_options", ["", "proxyjump other.example", "proxycommand ssh -W %h:%p other"]
+)
+def test_jump_route_requires_a_direct_jump(
+    monkeypatch: pytest.MonkeyPatch, jump_options: str
+) -> None:
+    def configuration(command: list[str], **_kwargs: object) -> SimpleNamespace:
+        output = "proxyjump jump.example" if command[-1] == "fixture" else jump_options
+        return SimpleNamespace(stdout=output)
+
+    monkeypatch.setattr("control.host.subprocess.run", configuration)
+    if jump_options:
+        with pytest.raises(ValueError, match="must be directly reachable"):
+            proxy_jump("fixture")
+    else:
+        assert proxy_jump("fixture") == "jump.example"

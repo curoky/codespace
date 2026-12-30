@@ -13,7 +13,7 @@
 Port 22
 #AddressFamily any
 ListenAddress 0.0.0.0
-#ListenAddress ::
+ListenAddress ::
 
 # The s6 sshd job generates this key in the instance filesystem on first boot.
 HostKey /etc/ssh/workspace/ssh_host_ed25519_key

@@ -25,5 +25,5 @@ fi
 # An unmanaged `serve` prints a pairing token to stdout. Never put it in service logs;
 # stderr stays in s6.t3code.log and native diagnostics stay in ~/.t3/userdata/logs.
 # Pair on demand through `/opt/codespace/bin/workspace pair-t3` or `t3 pair`; s6 owns start/stop.
-# Listen on all container interfaces for Host SSH forwarding; keep native pairing auth.
-exec /home/x/.local/opt/t3code/t3 serve --host 0.0.0.0 --port 8040 --base-dir /home/x/.t3 >/dev/null
+# Linux dual-stack listener accepts Podman publications on IPv4 and IPv6.
+exec /home/x/.local/opt/t3code/t3 serve --host :: --port 8040 --base-dir /home/x/.t3 >/dev/null

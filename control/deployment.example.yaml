@@ -5,11 +5,16 @@
 # After editing, update the ciphertext: ../tools/csecret/csecret.sh encrypt-file deployment.yaml
 # Use the default Podman bridge network with DNS enabled for container-name resolution.
 # Declare ports under each Project or Service deployment host. `published` is the
-# fixed Host port. Add `local` to forward a TCP port to Mac. The Host bind address
-# defaults to 127.0.0.1.
+# fixed Host port. Add `local` to forward a TCP port to Mac via the Host.
+# `access: direct` uses the specified Host interface and published port from Mac.
+# `access: jump` uses a single named ProxyJump from OpenSSH. Workspace SSH uses
+# ProxyJump directly; other TCP endpoints also set `local` for a tunnel to the jump.
+# Both access modes require an explicit reachable `host_ip`; ordinary binds
+# default to 127.0.0.1.
 # Container options use podman-py keys. Declare bind, tmpfs and named-volume
 # mounts under `mounts`, using type, source and target on each entry.
 # Mounts from all layers are appended. Each target and named volume must be unique.
+# A deployment host can add a `container` layer scoped to that instance.
 # Use `${RESOURCE_DATA}` for bind sources in the deployment's own data directory.
 hosts:
   cpu1:

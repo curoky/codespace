@@ -119,7 +119,7 @@ def test_example_config_is_valid() -> None:
     assert "codespace" in config.projects
     assert "credential-share" in config.services
     entry = config.placements[Target("workspace", "standalone-binaries", "cpu1")].endpoints[8040]
-    assert entry.local == 50010 and entry.publication.published == 50010
+    assert entry.port == 50010 and entry.publication.published == 50010
     # Every example container config resolves to a valid podman-py payload without translation loss.
     for target in config.placements:
         image, _policy, opts, _dirs = config.container_run(
@@ -254,7 +254,7 @@ def test_config_rejects_invalid_endpoints_and_networks() -> None:
 
     raw = _base_config()
     raw["projects"]["plain"]["hosts"]["cpu1"]["ports"][0].pop("local")  # type: ignore[index]
-    with pytest.raises(ValueError, match="must forward SSH and T3"):
+    with pytest.raises(ValueError, match="must provide SSH and T3 endpoints"):
         Config.model_validate(raw)
 
     # Workspace with host network mode
@@ -384,7 +384,7 @@ def test_ambiguous_or_native_port_declarations_fail() -> None:
     raw["projects"]["plain"]["hosts"]["cpu1"]["ports"].append(  # type: ignore[index]
         {"target": 8040, "published": 32000, "local": 32000, "host_ip": "::1"}
     )
-    with pytest.raises(ValueError, match="multiple Mac forwards"):
+    with pytest.raises(ValueError, match="multiple Mac endpoints"):
         Config.model_validate(raw)
 
     for key, value in [("ports", {"8040/tcp": 32000}), ("publish_all_ports", True)]:

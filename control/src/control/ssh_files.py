@@ -8,7 +8,10 @@ import re
 import tempfile
 from pathlib import Path
 
+from loguru import logger
+
 from control.config.schema import WORKSPACE_SSH_PORT, Config, Target
+from control.host import proxy_jump
 
 SSH_ROUTES_DIR = Path.home() / ".ssh/codespace"
 SSH_KNOWN_HOSTS_DIR = SSH_ROUTES_DIR / "known_hosts.d"
@@ -75,19 +78,42 @@ def write_private_file(path: Path, content: str) -> None:
         raise
 
 
-def publish_routes(config: Config, directory: Path) -> None:
-    """Publish one SSH config fragment per Workspace deployment."""
+def publish_routes(config: Config, directory: Path) -> set[str]:
+    """Publish Workspace aliases and report Hosts with an invalid jump route."""
     stale = set(directory.glob("workspace-*.conf"))
-    for target, placement in config.placements.items():
-        if target.kind == "workspace":
-            port = placement.endpoints[WORKSPACE_SSH_PORT].local
-            path = directory / f"workspace-{target.name}.{target.host}.conf"
-            write_private_file(
-                path,
-                f"Host {target.ssh_alias}\n  HostName 127.0.0.1\n"
-                f"  HostKeyAlias {target.ssh_alias}\n  Port {port}\n",
+    routes = {
+        target: placement.endpoints[WORKSPACE_SSH_PORT]
+        for target, placement in config.placements.items()
+        if target.kind == "workspace"
+    }
+    jumps: dict[str, str] = {}
+    failed_hosts = set()
+    for host in sorted({target.host for target, endpoint in routes.items() if endpoint.proxy_jump}):
+        try:
+            jumps[host] = proxy_jump(host)
+        except ValueError as exc:
+            failed_hosts.add(host)
+            logger.error("{}", exc)
+
+    for target, endpoint in routes.items():
+        if endpoint.proxy_jump and target.host in failed_hosts:
+            continue
+        access_options = ""
+        if endpoint.tunnel is None:
+            access_options = (
+                "  StrictHostKeyChecking yes\n"
+                "  UserKnownHostsFile ~/.ssh/codespace/known_hosts.d/%k\n"
             )
-            stale.discard(path)
+        jump = jumps[target.host] if endpoint.proxy_jump else "none"
+        path = directory / f"workspace-{target.name}.{target.host}.conf"
+        write_private_file(
+            path,
+            f"Host {target.ssh_alias}\n  HostName {endpoint.address}\n"
+            f"  HostKeyAlias {target.ssh_alias}\n  Port {endpoint.port}\n"
+            f"{access_options}  ProxyJump {jump}\n",
+        )
+        stale.discard(path)
     for path in stale:
         if path.is_file(follow_symlinks=False):
             path.unlink(missing_ok=True)
+    return failed_hosts

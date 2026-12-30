@@ -24,6 +24,74 @@ def test_ed25519_validation() -> None:
     assert ssh_files.ed25519_public_key(f"ssh-ed25519 {wrong_prefix}") is None
 
 
+@pytest.mark.parametrize(
+    ("access", "address", "t3_local", "jump_line"),
+    [
+        ("direct", "192.0.2.10", {}, "  ProxyJump none\n"),
+        ("jump", "2001:db8::10", {"local": 50011}, "  ProxyJump jump.example.test\n"),
+    ],
+)
+def test_ssh_routes_use_published_port_and_enrolled_key(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    access: str,
+    address: str,
+    t3_local: dict[str, int],
+    jump_line: str,
+) -> None:
+    monkeypatch.setattr(ssh_files, "proxy_jump", lambda _host: "jump.example.test")
+    config = Config.model_validate(
+        {
+            "hosts": {"server": {}},
+            "project_defaults": {"container": {"image": "test"}},
+            "projects": {
+                "demo": {
+                    "hosts": {
+                        "server": {
+                            "ports": [
+                                {
+                                    "target": 22,
+                                    "published": 41010,
+                                    "host_ip": address,
+                                    "access": access,
+                                },
+                                {
+                                    "target": 8040,
+                                    "published": 50010,
+                                    "host_ip": address,
+                                    "access": access,
+                                    **t3_local,
+                                },
+                            ]
+                        }
+                    }
+                }
+            },
+        }
+    )
+    ssh_files.publish_routes(config, tmp_path)
+    assert (tmp_path / "workspace-demo.server.conf").read_text() == (
+        f"Host codespace-workspace-demo.server\n  HostName {address}\n"
+        "  HostKeyAlias codespace-workspace-demo.server\n  Port 41010\n"
+        "  StrictHostKeyChecking yes\n"
+        "  UserKnownHostsFile ~/.ssh/codespace/known_hosts.d/%k\n"
+        f"{jump_line}"
+    )
+    t3 = config.placements[Target("workspace", "demo", "server")].endpoints[8040]
+    if access == "jump":
+        assert (t3.address, t3.port) == ("127.0.0.1", 50011)
+        assert t3.ssh_forward == "0.0.0.0:50011:[2001:db8::10]:50010"
+
+        def invalid_jump(_host: str) -> str:
+            raise ValueError("jump itself has a proxy")
+
+        monkeypatch.setattr(ssh_files, "proxy_jump", invalid_jump)
+        assert ssh_files.publish_routes(config, tmp_path) == {"server"}
+        assert not (tmp_path / "workspace-demo.server.conf").exists()
+    else:
+        assert (t3.address, t3.port) == (address, 50010)
+
+
 def test_configured_alias_and_instance_pin_have_independent_lifetimes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -62,11 +130,11 @@ def test_configured_alias_and_instance_pin_have_independent_lifetimes(
     assert set(routes.iterdir()) == {cpu1, cpu2}
     assert cpu1.read_text() == (
         "Host codespace-workspace-demo.cpu1\n  HostName 127.0.0.1\n"
-        "  HostKeyAlias codespace-workspace-demo.cpu1\n  Port 40001\n"
+        "  HostKeyAlias codespace-workspace-demo.cpu1\n  Port 40001\n  ProxyJump none\n"
     )
     assert cpu2.read_text() == (
         "Host codespace-workspace-demo.cpu2\n  HostName 127.0.0.1\n"
-        "  HostKeyAlias codespace-workspace-demo.cpu2\n  Port 40003\n"
+        "  HostKeyAlias codespace-workspace-demo.cpu2\n  Port 40003\n  ProxyJump none\n"
     )
     assert cpu1.stat().st_mode & 0o777 == 0o600
     assert not ssh_files.enrolled(target, cid)

@@ -11,12 +11,15 @@ Control 在 Mac 的 Lima VM 中管理远端 Linux Host 上的 Workspace、Servic
   容器 ID。配置见 [示例](deployment.example.yaml) 和 [schema](src/control/config/schema.py)。
   `container` 使用 podman-py 字段名，各层 `mounts` 拼接且目标不得重复。Workspace 的 `encrypt`
   继承项目默认值，由容器选择 `/workspace` 的视图。
-- 每台 Host 有独立的管理和数据 SSH master。管理连接执行 Host 命令并转发 Podman socket。
-  数据连接按[部署端口](src/control/config/ports.py)转发，远端实例停机时监听仍在。
+- 每台 Host 的管理 SSH master 执行 Host 命令并转发 Podman socket。
+  [部署端口](src/control/config/ports.py)可从 Mac 直连、经 SSH 跳板访问，或由数据 master 转发。
+  使用单跳访问时，Workspace SSH 直接经跳板，T3 等 TCP 端口由 Control 连到跳板转发。
+  跳板来自 OpenSSH 配置，必须能直接访问发布地址与端口。使用固定转发时，远端实例停机后监听仍在。
   `published` 在远端 Host 监听，`local` 在 Mac 全局唯一，8003 留给 Dashboard。
   共享 SSH 配置只声明连接和认证，Control 管理转发。
-- Workspace 必须转发 SSH 22 和 T3 8040。Dashboard 要求数据 master 在线、实例运行且实际
-  发布匹配，SSH 还要求该实例已登记公钥。T3 配对要求本机同源请求，签发前后核对实例与
+- Workspace 必须提供 SSH 22 和 T3 8040。Dashboard 要求实例运行且实际发布匹配，
+  经固定转发的端口还要求对应数据 master 在线，SSH 还要求该实例已登记公钥。
+  T3 配对要求本机同源请求，签发前后核对实例与
   发布端口，凭据响应禁止缓存。其他 HTTP 约束和路由见 [server.py](src/control/server.py)。
 - 部署、删除、配对和运维 CLI 共用每台 Host 的操作锁。受管容器中只有 Image Maintenance
   可挂载 Host Podman socket。Workspace 内的操作以 `x` 运行，入口是
@@ -74,8 +77,9 @@ Control 使用 Lima VM 的 host 网络。Lima 将 Dashboard 和固定转发自�
 
 Mac 与 Control 共用 `FILE:/tmp/krb5_ccache`，共享父目录可在 Mac 原子替换缓存后读到新票据。
 [Mac SSH 配置](../macos/home/.ssh/config) 读取 `~/.ssh/codespace/` 下的 Workspace 别名，
-与 Control SSH 共用 `known_hosts`。首次连接记录公钥，后续公钥变化时拒绝连接。
-Control 的实例公钥登记包含容器 ID，供 Dashboard 判断 SSH 就绪及删除实例时判断是否应移除登记。
+直连和单跳别名读取 Control 登记的实例公钥。其他连接使用共享 `known_hosts`，首次连接记录公钥，
+后续公钥变化时拒绝连接。Control 的实例公钥登记包含容器 ID，供 Dashboard 判断 SSH 就绪及
+删除实例时判断是否应移除登记。
 登录私钥由 Mac 管理。
 
 ### Control container files
@@ -101,7 +105,8 @@ Control 的实例公钥登记包含容器 ID，供 Dashboard 判断 SSH 就绪�
 | --- | --- |
 | `<host>.manage.sock` | 管理 SSH master，用于执行远端命令。 |
 | `<host>.podman.sock` | 管理 SSH master 转发的远端 `/run/podman/podman.sock`，供 Server 和运维 CLI 使用。 |
-| `<host>.forward.sock` | 数据 SSH master，用于维护和检查固定 TCP 转发。 |
+| `<host>.host-forward.sock` | 连接到 Host 的数据 SSH master，提供固定 TCP 转发。 |
+| `<host>.jump-forward.sock` | 直接连接该 Host 的跳板，为需要本地监听的单跳 TCP 端口提供转发。 |
 | `tunnels.txt` | 隧道进程启动时生成的各 Host 管理和数据连接命令，包含完整转发参数。 |
 | `jump-%C.sock` | `ProxyJump` 复用的 SSH 控制 socket，`%C` 由 OpenSSH 展开。 |
 | `<host>.lock` | Server 和运维 CLI 共用的每 Host 操作锁，关闭文件时释放。 |

@@ -10,8 +10,9 @@ from pathlib import Path
 
 from loguru import logger
 
+from control.config.ports import DataTunnel
 from control.config.schema import RUNTIME_DIR, Config, load_config
-from control.host import HostSockets
+from control.host import HostSockets, proxy_jump
 from control.ssh_files import write_private_file
 
 
@@ -118,20 +119,19 @@ async def _serve(config: Config) -> None:
                     )
                 )
             )
-            forwards = tuple(
-                endpoint.ssh_forward
-                for target, placement in config.placements.items()
-                if target.host == host
-                for endpoint in placement.endpoints.values()
-            )
-            forwarding = _ssh_command(host, sockets.forwarding, forwards)
-            tasks.append(group.create_task(_maintain(forwarding, sockets.forwarding, startup)))
-            dump.extend(
-                (
-                    f"# {host} management\n{shlex.join(management)}",
-                    f"# {host} forwarding\n{shlex.join(forwarding)}",
-                )
-            )
+            dump.append(f"# {host} management\n{shlex.join(management)}")
+            for tunnel, forwards in config.data_forwards[host].items():
+                destination = host
+                if tunnel == DataTunnel.JUMP:
+                    try:
+                        destination = await asyncio.to_thread(proxy_jump, host)
+                    except ValueError as exc:
+                        logger.error("{}", exc)
+                        continue
+                control = sockets.data_tunnel(tunnel)
+                forwarding = _ssh_command(destination, control, tuple(forwards))
+                tasks.append(group.create_task(_maintain(forwarding, control, startup)))
+                dump.append(f"# {host} {tunnel} forwarding\n{shlex.join(forwarding)}")
 
         try:
             write_private_file(RUNTIME_DIR / "tunnels.txt", "\n\n".join(dump) + "\n")

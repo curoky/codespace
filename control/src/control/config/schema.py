@@ -28,7 +28,7 @@ from control.config.options import (
     container_secret_names,
     resolve_container_run,
 )
-from control.config.ports import Placement, PortMapping
+from control.config.ports import DataTunnel, Placement, PortMapping
 from control.errors import ResourceNotFound
 
 RUNTIME_DIR = Path("/run/control")
@@ -222,11 +222,17 @@ class Config(FrozenModel):
                 raise ValueError(f"{target.id} references an unknown host")
             endpoints = placement.endpoints
             if target.kind == "workspace" and not {WORKSPACE_SSH_PORT, T3_PORT} <= endpoints.keys():
-                raise ValueError(f"{target.id} must forward SSH and T3 to Mac")
-            for entry in endpoints.values():
-                if entry.local in mac_ports:
-                    raise ValueError(f"duplicate local port {entry.local} at {target.id}")
-                mac_ports.add(entry.local)
+                raise ValueError(f"{target.id} must provide SSH and T3 endpoints")
+            for port, entry in endpoints.items():
+                workspace_ssh = target.kind == "workspace" and port == WORKSPACE_SSH_PORT
+                if entry.proxy_jump and not workspace_ssh:
+                    raise ValueError(f"jump access requires a local port at {target.id}:{port}")
+                if workspace_ssh and entry.tunnel == DataTunnel.JUMP:
+                    raise ValueError(f"Workspace SSH uses ProxyJump at {target.id}:{port}")
+                if entry.tunnel is not None:
+                    if entry.port in mac_ports:
+                        raise ValueError(f"duplicate local port {entry.port} at {target.id}")
+                    mac_ports.add(entry.port)
             resolved = self._resolve_container(target, placement)
             if "image" not in resolved:
                 raise ValueError(f"missing container.image for {target.id!r}")
@@ -251,6 +257,17 @@ class Config(FrozenModel):
             for name, resource in resources.items()
             for host, placement in resource.hosts.items()
         }
+
+    @cached_property
+    def data_forwards(self) -> dict[str, dict[DataTunnel, list[str]]]:
+        forwards: dict[str, dict[DataTunnel, list[str]]] = {host: {} for host in self.hosts}
+        for target, placement in self.placements.items():
+            for endpoint in placement.endpoints.values():
+                if endpoint.tunnel is not None:
+                    forwards[target.host].setdefault(endpoint.tunnel, []).append(
+                        endpoint.ssh_forward
+                    )
+        return forwards
 
     def require_target(self, kind: ResourceKind, name: str, host: str) -> Target:
         configured: ProjectConfig | ServiceConfig | None = (
@@ -282,7 +299,7 @@ class Config(FrozenModel):
         container: ContainerOptions = {}
         environment: dict[str, str] = {}
         mounts: list[MountOptions] = []
-        for layer in layers:
+        for layer in (*layers, placement.container):
             if layer is None:
                 continue
             container.update({key: value for key, value in layer.items() if value is not None})
