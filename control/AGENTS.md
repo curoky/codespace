@@ -73,8 +73,10 @@ Control 使用 Lima VM 的 host 网络。Lima 将 Dashboard 和固定转发自�
 通过 `user-v2` 使用 Mac VPN 路由。
 
 Mac 与 Control 共用 `FILE:/tmp/krb5_ccache`，共享父目录可在 Mac 原子替换缓存后读到新票据。
-[Mac SSH 配置](../macos/home/.ssh/config) 读取 `~/.ssh/codespace/` 下的别名和公钥登记，
-严格校验 Workspace 的公钥。登录私钥由 Mac 管理。
+[Mac SSH 配置](../macos/home/.ssh/config) 读取 `~/.ssh/codespace/` 下的 Workspace 别名，
+与 Control SSH 共用 `known_hosts`。首次连接记录公钥，后续公钥变化时拒绝连接。
+Control 的实例公钥登记包含容器 ID，供 Dashboard 判断 SSH 就绪及删除实例时判断是否应移除登记。
+登录私钥由 Mac 管理。
 
 ### Control container files
 
@@ -85,15 +87,15 @@ Mac 与 Control 共用 `FILE:/tmp/krb5_ccache`，共享父目录可在 Mac 原�
 | `/etc/control/deployment.yaml`、`/etc/control/secrets.json` | 从 checkout 只读挂载的部署配置与凭据。 |
 | `/home/x/.ssh/config` | 由镜像提供的 Control SSH 主配置，直接加载 Host 与跳板定义。 |
 | `/home/x/.ssh/config.d/devbox2.conf` | 从 devbox2 checkout 只读挂载的 Host 与跳板定义。 |
-| `/home/x/.ssh/codespace/` | Control 专用的 Mac 可写共享目录。Server 为每个 Workspace 部署位置写入 `<alias>.conf`，并在 `known_hosts.d/` 按别名登记实例公钥。 |
+| `/home/x/.ssh/codespace/` | Mac 可写共享目录。Server 发布 `workspace-<project>.<host>.conf`，在 `known_hosts.d/` 按 SSH 别名登记实例公钥。Mac 和 Control 的 OpenSSH 将 Workspace、Host 和跳板公钥保存在 `known_hosts`，Control 容器重建后继续使用。 |
 | `/etc/krb5.conf` | 从 Mac `/private/etc/krb5.conf` 只读挂载。 |
 | `/run/`、`/tmp/` | 可写 tmpfs。s6 初始化 `/run/control/`，并将 `/tmp/krb5_ccache` 链接到 `/mnt/macos-tmp/krb5_ccache`。 |
 
 ### Tunnel runtime files
 
 以下运行文件位于 `/run/control/`。隧道进程在连接断开后清理对应 socket 并重连。
-[Control SSH 配置](rootfs/home/x/.ssh/config) 对 Host 和跳板使用 `accept-new`，首次连接登记
-公钥，后续连接拒绝公钥变化。该目录随容器重建清空。
+该目录随容器重建清空。[Control SSH 配置](rootfs/home/x/.ssh/config) 在共享目录登记首次
+连接的 Host 和跳板公钥，后续连接拒绝公钥变化。
 
 | `/run/control/` 下的路径 | 用途 |
 | --- | --- |
@@ -102,7 +104,6 @@ Mac 与 Control 共用 `FILE:/tmp/krb5_ccache`，共享父目录可在 Mac 原�
 | `<host>.forward.sock` | 数据 SSH master，用于维护和检查固定 TCP 转发。 |
 | `tunnels.txt` | 隧道进程启动时生成的各 Host 管理和数据连接命令，包含完整转发参数。 |
 | `jump-%C.sock` | `ProxyJump` 复用的 SSH 控制 socket，`%C` 由 OpenSSH 展开。 |
-| `known_hosts` | Host 与跳板的公钥登记。 |
 | `<host>.lock` | Server 和运维 CLI 共用的每 Host 操作锁，关闭文件时释放。 |
 
 ### Remote Host storage

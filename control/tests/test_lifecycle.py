@@ -411,7 +411,9 @@ def test_invalid_registration_fails_before_stopping_workspace(
 ) -> None:
     monkeypatch.setattr(ssh_files, "SSH_KNOWN_HOSTS_DIR", tmp_path)
     target = Target("workspace", "demo", "cpu1")
-    ssh_files.host_key_path(target).write_text(f"{target.ssh_alias} ssh-ed25519 {_HOST_BLOB}\n")
+    ssh_files.host_key_path(target).write_text(
+        f"{target.ssh_alias} ssh-ed25519 {_HOST_BLOB} invalid-id\n"
+    )
     instance = SimpleNamespace(id="a" * 64, stop=lambda **_: pytest.fail("unexpected stop"))
     monkeypatch.setattr(containers, "find_container", lambda *_: instance)
     with pytest.raises(ValueError, match="invalid Workspace SSH registration"):

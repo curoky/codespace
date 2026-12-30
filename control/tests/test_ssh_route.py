@@ -57,8 +57,8 @@ def test_configured_alias_and_instance_pin_have_independent_lifetimes(
         }
     )
     ssh_files.publish_routes(cfg, routes)
-    cpu1 = routes / "codespace-workspace-demo.cpu1.conf"
-    cpu2 = routes / "codespace-workspace-demo.cpu2.conf"
+    cpu1 = routes / "workspace-demo.cpu1.conf"
+    cpu2 = routes / "workspace-demo.cpu2.conf"
     assert set(routes.iterdir()) == {cpu1, cpu2}
     assert cpu1.read_text() == (
         "Host codespace-workspace-demo.cpu1\n  HostName 127.0.0.1\n"
@@ -70,14 +70,18 @@ def test_configured_alias_and_instance_pin_have_independent_lifetimes(
     )
     assert cpu1.stat().st_mode & 0o777 == 0o600
     assert not ssh_files.enrolled(target, cid)
+    pin = ssh_files.host_key_path(target)
+    pin.parent.mkdir()
+    pin.write_text(f"{target.ssh_alias} ssh-ed25519 {_VALID_BLOB}\n")
+    assert not ssh_files.enrolled(target, cid)
     ssh_files.write_host_key(target, cid, _VALID_KEY)
     assert ssh_files.enrolled(target, cid)
     assert not ssh_files.enrolled(target, "b" * 64)
     custom = routes / "local.conf"
     custom.write_text("Host unrelated\n")
-    directory = routes / "codespace-workspace-directory.cpu1.conf"
+    directory = routes / "workspace-directory.cpu1.conf"
     directory.mkdir()
-    symlink = routes / "codespace-workspace-link.cpu1.conf"
+    symlink = routes / "workspace-link.cpu1.conf"
     symlink.symlink_to(custom)
     ssh_files.publish_routes(
         Config.model_validate({"hosts": {}, "project_defaults": {"container": {"image": "test"}}}),

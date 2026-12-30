@@ -43,13 +43,14 @@ def enrolled(target: Target, container_id: str) -> bool:
     except FileNotFoundError:
         return False
     if (
-        len(fields) != 4
+        len(fields) not in (3, 4)
         or fields[0] != target.ssh_alias
         or ed25519_public_key(" ".join(fields[1:3])) is None
-        or not re.fullmatch(r"[0-9a-f]{64}", fields[3])
+        or (len(fields) == 4 and not re.fullmatch(r"[0-9a-f]{64}", fields[3]))
     ):
         raise ValueError(f"invalid Workspace SSH registration: {path}")
-    return fields[3] == container_id
+    # OpenSSH may learn a key on first use. Only Control adds the container ID.
+    return fields[3:] == [container_id]
 
 
 def write_host_key(target: Target, container_id: str, public_key: str) -> None:
@@ -76,11 +77,11 @@ def write_private_file(path: Path, content: str) -> None:
 
 def publish_routes(config: Config, directory: Path) -> None:
     """Publish one SSH config fragment per Workspace deployment."""
-    stale = set(directory.glob("codespace-workspace-*.conf"))
+    stale = set(directory.glob("workspace-*.conf"))
     for target, placement in config.placements.items():
         if target.kind == "workspace":
             port = placement.endpoints[WORKSPACE_SSH_PORT].local
-            path = directory / f"{target.ssh_alias}.conf"
+            path = directory / f"workspace-{target.name}.{target.host}.conf"
             write_private_file(
                 path,
                 f"Host {target.ssh_alias}\n  HostName 127.0.0.1\n"
