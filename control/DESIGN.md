@@ -4,18 +4,20 @@
 
 [发布 workflow](../.github/workflows/publish-control-container-image.yaml) 在默认分支的镜像输入变化、
 定时或手动触发时构建 `ghcr.io/curoky/codespace:control` 的 amd64 和 arm64 镜像。
-[镜像构建](Dockerfile) 使用仓库根作为 context，由 [Dockerfile.dockerignore](Dockerfile.dockerignore)
-放行程序、[rootfs](rootfs/)、`config.yaml.gpg` 和 [csecret](../tools/csecret/AGENTS.md) 的脚本及凭据密文。
-`rootfs/` 按镜像内的路径组织入口及 s6 服务文件。
+[镜像构建](Dockerfile) 使用 Debian 和仓库根 context。[Dockerfile.dockerignore](Dockerfile.dockerignore)
+放行 Control 运行时输入和 [csecret](../tools/csecret/AGENTS.md) 的脚本及凭据密文。
+`control/` 的构建输入复制到 `/opt/control/`，uv 按 `.python-version` 安装 Python，并按 `uv.lock`
+同步运行时依赖。[rootfs](rootfs/) 按镜像内的路径组织入口及 s6 服务文件。
 [入口脚本](rootfs/opt/control/init.sh) 从 `CODESPACE_WORKSPACE_KEY` 读取解密口令，清除传给后续进程的环境变量，
 再通过 stdin 交给 csecret。明文位于 tmpfs 的 `/tmp/codespace/`，目录权限为 `0700`，文件为 `0600`。
 Podman 的容器配置保存启动环境，Machine 管理员可以查看。
 
 [启动器](start-container.sh) 在 Mac 的 rootful Podman Machine 中使用同一个镜像 ID 预检和启动。
-预检在隔离网络中运行解密入口的 `ports` 模式，校验配置及必需的 Git provider 凭据，并输出 Mac 端口。
-预检通过后才替换运行容器。Podman 根据 Machine 所见 SSH 目录的 UID/GID 运行用户 `x`，通过专用
-bridge 在 Mac 的 IPv4 loopback 同号发布 Dashboard 和声明的固定入口。s6 分别启动 Web 和隧道进程。
-容器根文件系统只读，SSH socket 同样位于 tmpfs。
+预检在隔离网络中使用同一组只读认证挂载，运行解密入口的 `validate` 模式。Podman 验证挂载源可用，
+入口脚本校验配置及必需的 Git provider 凭据。预检通过后才替换运行容器。
+Podman 根据 Machine 所见 SSH 目录的 UID/GID 运行用户 `x`，Control 共享 Linux VM 的网络。
+Dashboard 和 SSH 固定入口在 VM 中监听，Mac 本机访问依赖容器运行时同号转发到 localhost。
+s6 分别启动 Web 和隧道进程。容器根文件系统只读，SSH socket 位于 tmpfs。
 
 ## Mounts and file access
 
@@ -26,7 +28,7 @@ Mac 客户端从 `~/.ssh/codespace-client/` 读取登录私钥和 Git 信任文�
 
 启动器只读挂载 SSH 主配置、至少一份 `~/.ssh/config.d/*.conf`、Host 信任文件、Devbox2 的跳板配置
 及 Kerberos profile。缺少这些输入时启动器会报错。按 Mac 与跳板实际使用的 `IdentityFile` 在脚本中
-补充对应的只读挂载。所有源路径都需要对 Machine 可见。
+补充对应的只读挂载。挂载源和符号链接的目标都需要对 Machine 可见。
 
 [Home 装配](../macos/maintenance/home-links.sh) 将 Apple Heimdal 和 MIT Kerberos 的默认 FILE cache
 设为当前 Mac 用户的 `~/.local/state/krb5/krb5_ccache`。启动器只读挂载整个目录，镜像用
@@ -70,7 +72,7 @@ Dashboard 额外核对登记的容器 ID 和已发布的 SSH 端口。
 ## Deployment
 
 Mac 从 `~/workspace/codespace` 向 `task control:rebuild` 提供 `CODESPACE_WORKSPACE_KEY`。
-该任务创建或启动 rootful Machine、拉取镜像，调用启动器并等待 Dashboard 首页响应。
+该任务创建或启动 rootful Machine、拉取镜像，调用启动器并在 VM 内等待 Dashboard 首页响应。
 仓库内已装配 csecret 时，可以在命令执行期间传入口令。
 
 ```bash
@@ -88,5 +90,6 @@ podman build -f control/Dockerfile --ignorefile control/Dockerfile.dockerignore 
 `kinit` 签发票据。单独运行的续票程序若显式指定路径，也使用同一 FILE cache。
 
 
-从目标 Mac 访问 `http://127.0.0.1:8003/`，用一台运行的 Workspace 验证 `ssh space-…` 和 Dashboard
-的 T3 配对。替换 Control 容器后检查固定端口、SSH 别名是否恢复，并重新配对一次。
+在容器运行时为 Mac 配好 localhost 转发后，从 Mac 访问 `http://127.0.0.1:8003/`。用一台运行的
+Workspace 验证 `ssh space-…` 和 Dashboard 的 T3 配对。替换 Control 容器后检查固定端口、
+SSH 别名是否恢复，并重新配对一次。

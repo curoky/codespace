@@ -1,17 +1,17 @@
-FROM docker.io/library/python:3.15-slim-trixie AS dependencies
-COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /usr/local/bin/uv
-WORKDIR /opt/control
-COPY control/pyproject.toml control/uv.lock ./
-COPY control/src/ src/
-RUN uv sync --locked --no-dev --no-editable --python /usr/local/bin/python
+FROM docker.io/library/debian:13
 
-FROM docker.io/library/python:3.15-slim-trixie
 RUN apt-get update && apt-get install -y --no-install-recommends openssh-client ca-certificates s6 util-linux gpg jq \
     && rm -rf /var/lib/apt/lists/* \
     && install -d -m 0755 /home/x/.ssh
-COPY --from=dependencies /opt/control/.venv /opt/control/.venv
+
+COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /usr/local/bin/uv
+WORKDIR /opt/control
+COPY control/ ./
 COPY control/rootfs/ /
-COPY --chmod=0444 control/config.yaml.gpg /opt/control/config.yaml.gpg
+ENV UV_PYTHON_INSTALL_DIR=/opt/control/python
+RUN uv sync --managed-python --locked --no-dev --no-editable --no-cache \
+    && chmod 0444 config.yaml.gpg
+
 COPY --chmod=0755 tools/csecret/csecret.sh /opt/csecret/csecret.sh
 COPY --chmod=0444 tools/csecret/secrets.json.gpg /opt/csecret/secrets.json.gpg
 ENV HOME=/home/x PATH=/opt/control/.venv/bin:${PATH} PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1

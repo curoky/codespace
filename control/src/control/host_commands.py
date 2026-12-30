@@ -22,8 +22,6 @@ def run_host(
     action: str,
 ) -> subprocess.CompletedProcess[str]:
     """Execute one non-interactive shell command on a Host over SSH."""
-    if not connection.control_path.is_socket():
-        raise TransportError(f"management connection to {connection.name!r} is offline")
     # A lost mux socket must never cause ssh to authenticate a new session.
     command = [
         "ssh",

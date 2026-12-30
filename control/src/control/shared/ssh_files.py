@@ -59,12 +59,6 @@ def write_host_key(target: Target, container_id: str, public_key: str) -> None:
 
 
 def write_private_file(path: Path, content: str) -> None:
-    if (
-        path.is_file()
-        and path.stat().st_mode & 0o777 == 0o600
-        and path.read_text(encoding="utf-8") == content
-    ):
-        return
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     path.parent.chmod(0o700)
     fd, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent, text=True)

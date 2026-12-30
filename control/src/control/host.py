@@ -32,8 +32,6 @@ class HostConnection:
     @property
     def forwarding(self) -> bool:
         path = self._sockets.forwarding
-        if not path.is_socket():
-            return False
         command = ["ssh", "-F", "/dev/null", "-S", str(path), "-O", "check", self.name]
         try:
             result = subprocess.run(  # noqa: S603

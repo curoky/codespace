@@ -23,7 +23,10 @@ tasks:
       - macos/maintenance/start-podman.sh
       - podman --connection podman-machine-default-root pull ghcr.io/curoky/codespace:control
       - control/start-container.sh
-      - curl --noproxy '*' -fsS --retry 20 --retry-delay 1 --retry-connrefused --max-time 2 --retry-max-time 20 -o /dev/null http://127.0.0.1:8003/
+      - >-
+        podman machine ssh podman-machine-default
+        "curl --noproxy '*' -fsS --retry 20 --retry-delay 1 --retry-connrefused
+        --max-time 2 --retry-max-time 20 -o /dev/null http://127.0.0.1:8003/"
 
   default:
     desc: 列出所有可用 task

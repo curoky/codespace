@@ -20,7 +20,7 @@ Service 和访问它们的 SSH 转发。整个 Control 容器一起替换。镜�
 ## Main Flows
 
 1. 在 Mac 向 `task control:rebuild` 提供 `CODESPACE_WORKSPACE_KEY`，拉取镜像、校验启动输入、
-   替换容器并检查首页。Machine 运行且镜像就绪时可直接运行 [Bash 启动器](start-container.sh)。
+   替换容器并在 VM 内检查首页。Machine 运行且镜像就绪时可直接运行 [Bash 启动器](start-container.sh)。
 2. 容器解密配置和凭据到 tmpfs，s6 分别启动 Web 和隧道进程。Web 生成 SSH 别名，
    隧道进程建立固定转发。进程和端口约定见
    [SSH connections](DESIGN.md#ssh-connections)和 [Fixed endpoints](DESIGN.md#fixed-endpoints)。

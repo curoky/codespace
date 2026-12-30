@@ -72,14 +72,14 @@ def test_web_consumes_and_leaves_native_sockets(
         management.bind(str(sockets.management))
         podman.bind(str(sockets.podman))
         assert host.client
-        assert not host.forwarding
-        forwarding.bind(str(sockets.forwarding))
 
         def check(command: list[str], **_kwargs: object) -> SimpleNamespace:
             assert command[-5:] == ["-S", str(sockets.forwarding), "-O", "check", "fixture"]
-            return SimpleNamespace(returncode=0)
+            return SimpleNamespace(returncode=0 if sockets.forwarding.is_socket() else 255)
 
         monkeypatch.setattr("control.host.subprocess.run", check)
+        assert not host.forwarding
+        forwarding.bind(str(sockets.forwarding))
         assert host.forwarding
         host.close()
         assert all(

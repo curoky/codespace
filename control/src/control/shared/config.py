@@ -24,7 +24,7 @@ from control.shared.ports import Placement, PortMapping
 
 RUNTIME_DIR = Path("/tmp/codespace")  # noqa: S108 - private directory on the container tmpfs
 CONFIG_PATH = RUNTIME_DIR / "config.yaml"
-LISTEN_ADDRESS = "0.0.0.0"  # noqa: S104 - the dedicated bridge is published on Mac loopback
+LISTEN_ADDRESS = "0.0.0.0"  # noqa: S104 - the container runtime forwards access from the Mac
 WEB_PORT = 8003
 T3_PORT = 8040
 
