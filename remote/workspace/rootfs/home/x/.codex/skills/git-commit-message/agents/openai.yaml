@@ -1,0 +1,4 @@
+interface:
+  display_name: "Git Commit Message"
+  short_description: "按 Conventional Commits 规范生成、改写或评审 Git 提交信息"
+  default_prompt: "Use $git-commit-message to draft or review Conventional Commit messages for the current changes."

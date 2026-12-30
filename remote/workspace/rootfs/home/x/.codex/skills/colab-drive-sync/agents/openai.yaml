@@ -1,0 +1,4 @@
+interface:
+  display_name: "Colab Drive Sync"
+  short_description: "通过 colab ssh --proxy-mode 与 rsync 同步 Google Drive 与本机文件"
+  default_prompt: "Use $colab-drive-sync to pull, push, or verify files between Google Drive in Colab and this machine."

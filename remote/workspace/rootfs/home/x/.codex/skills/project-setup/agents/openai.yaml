@@ -1,0 +1,4 @@
+interface:
+  display_name: "Project Setup"
+  short_description: "从零搭建项目结构、工具链、版本基线、依赖治理与 CI/CD"
+  default_prompt: "Use $project-setup to scaffold or standardize this project's layout, toolchain, versioning, and CI."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Use Secrets"
+  short_description: "使用 csecret 离线读取个人凭据并按约定维护加密密文"
+  default_prompt: "Use $use-secrets to read credentials via csecret or update encrypted secret files when explicitly requested."

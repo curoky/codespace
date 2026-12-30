@@ -1,0 +1,4 @@
+interface:
+  display_name: "Workspace Doctor"
+  short_description: "对当前 Workspace 容器执行只读优先的系统环境全面体检"
+  default_prompt: "Use $doctor-workspace to run a read-only environment health check on the current Workspace."

@@ -1,0 +1,6 @@
+interface:
+  display_name: "Compact Git History"
+  short_description: "低影响精简线性 Git 历史，保留原始时间与 blame 链路"
+  default_prompt: "Use $compact-git-history to audit and compact this repository's linear Git history while preserving original timestamps and the final tree."
+policy:
+  allow_implicit_invocation: false
