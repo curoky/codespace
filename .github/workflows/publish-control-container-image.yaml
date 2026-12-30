@@ -5,12 +5,15 @@ on:
     branches: [master]
     paths:
       - '.github/workflows/publish-control-container-image.yaml'
-      - 'control/.dockerignore'
       - 'control/Dockerfile'
+      - 'control/Dockerfile.dockerignore'
+      - 'control/config.yaml.gpg'
       - 'control/image/**'
       - 'control/src/**'
       - 'control/pyproject.toml'
       - 'control/uv.lock'
+      - 'tools/csecret/csecret.sh'
+      - 'tools/csecret/secrets.json.gpg'
   schedule:
     - cron: '0 0 * * *' # 08:00 Asia/Shanghai
   workflow_dispatch:
@@ -46,7 +49,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/build-push-action@v7
         with:
-          context: control
+          context: .
           file: control/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true

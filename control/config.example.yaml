@@ -1,9 +1,12 @@
-# Prepare control/config.yaml locally. Dockerfile.private packages it and the complete
-# tools/csecret/secrets.json into the private image. Rebuild and replace it after rotation.
+# The Control image ships config.yaml.gpg. Keep editable plaintext local.
+# Re-encrypt after editing and use the published image to deploy changes.
 # On macOS, csecret uses codespace_workspace_key from tools/csecret/secrets.json.
 # From control/: ../tools/csecret/csecret.sh decrypt-file config.yaml.gpg
 # After editing, update the ciphertext: ../tools/csecret/csecret.sh encrypt-file config.yaml
 # Use the default Podman bridge network with DNS enabled for container-name resolution.
+# Declare ports under each Project or Service deployment host. `published` is the
+# fixed Host port. Add `local` to forward a TCP port to Mac. The Host bind address
+# defaults to 127.0.0.1.
 hosts:
   cpu1:
     container:
@@ -39,9 +42,6 @@ hosts:
         - /usr/local/[[mask]]:/usr/local/[[mask]]:ro
 
 project_defaults:
-  # Container TCP port -> offset from the base in each placement.
-  # Keep offsets stable. Each endpoint accepts one Host binding in the Compose container.ports list.
-  endpoints: {22: 0, 8040: 1, 8007: 2, 8008: 3}
   toolpack_volume: codespace-toolpack
   toolpack_image: ghcr.io/curoky/codespace:workspace-toolpack
   # Options under `container` follow Compose service syntax and pass through to Podman.
@@ -51,8 +51,6 @@ project_defaults:
     network_mode: bridge
     privileged: true
     restart: unless-stopped
-    ports:
-      - {target: 8040, host_ip: 0.0.0.0}
     secrets:
       # Workspace storage encryption and csecret-backed startup jobs use this mount.
       # Control's secret sync operation reads its value from tools/csecret/secrets.json.
@@ -87,11 +85,28 @@ project_defaults:
       - ${RESOURCE_DATA}/cache/.trae-cn-server/extensions:/home/x/.trae-cn-server/extensions
 
 projects:
-  # hosts maps each Host to a permanent port base. Reserve a fresh block for each placement.
   codespace:
     source:
       - {type: github, repository: curoky/codespace}
-    hosts: {cpu1: 41000, h100: 41010, cpu2: 41020}
+    hosts:
+      cpu1:
+        ports:
+          - {target: 8040, published: 41001, local: 41001, host_ip: 0.0.0.0}
+          - {target: 22, published: 41000, local: 41000}
+          - {target: 8007, published: 41002, local: 41002}
+          - {target: 8008, published: 41003, local: 41003}
+      h100:
+        ports:
+          - {target: 8040, published: 41011, local: 41011, host_ip: 0.0.0.0}
+          - {target: 22, published: 41010, local: 41010}
+          - {target: 8007, published: 41012, local: 41012}
+          - {target: 8008, published: 41013, local: 41013}
+      cpu2:
+        ports:
+          - {target: 8040, published: 41021, local: 41021, host_ip: 0.0.0.0}
+          - {target: 22, published: 41020, local: 41020}
+          - {target: 8007, published: 41022, local: 41022}
+          - {target: 8008, published: 41023, local: 41023}
     container:
       volumes:
         # Replacing the /workspace.enc mount with /workspace disables encryption.
@@ -99,49 +114,107 @@ projects:
 
   learn-ml:
     source: [{type: github, repository: curoky/learn-ml}]
-    hosts: {h100: 41030}
+    hosts:
+      h100:
+        ports:
+          - {target: 8040, published: 41031, local: 41031, host_ip: 0.0.0.0}
+          - {target: 22, published: 41030, local: 41030}
+          - {target: 8007, published: 41032, local: 41032}
+          - {target: 8008, published: 41033, local: 41033}
 
   tabgrove:
     source: [{type: github, repository: curoky/tabgrove}]
-    hosts: {cpu1: 41040}
+    hosts:
+      cpu1:
+        ports:
+          - {target: 8040, published: 41041, local: 41041, host_ip: 0.0.0.0}
+          - {target: 22, published: 41040, local: 41040}
+          - {target: 8007, published: 41042, local: 41042}
+          - {target: 8008, published: 41043, local: 41043}
 
   standalone-binaries:
     source: [{type: github, repository: curoky/standalone-binaries}]
-    hosts: {cpu1: 41050, h100: 41060}
-    # Override the Mac port for this placement. container.ports can specify a different Host port.
-    local_ports:
-      8040: {cpu1: 50010, h100: 50020}
+    hosts:
+      cpu1:
+        ports:
+          - {target: 8040, published: 50010, local: 50010, host_ip: 0.0.0.0}
+          - {target: 22, published: 41050, local: 41050}
+          - {target: 8007, published: 41052, local: 41052}
+          - {target: 8008, published: 41053, local: 41053}
+      h100:
+        ports:
+          - {target: 8040, published: 50020, local: 50020, host_ip: 0.0.0.0}
+          - {target: 22, published: 41060, local: 41060}
+          - {target: 8007, published: 41062, local: 41062}
+          - {target: 8008, published: 41063, local: 41063}
     container:
       volumes:
         - ${RESOURCE_DATA}/workspace:/workspace
 
   automation:
     source: [{type: github, repository: curoky/automation}]
-    hosts: {cpu1: 41070, cpu2: 41080}
+    hosts:
+      cpu1:
+        ports:
+          - {target: 8040, published: 41071, local: 41071, host_ip: 0.0.0.0}
+          - {target: 22, published: 41070, local: 41070}
+          - {target: 8007, published: 41072, local: 41072}
+          - {target: 8008, published: 41073, local: 41073}
+      cpu2:
+        ports:
+          - {target: 8040, published: 41081, local: 41081, host_ip: 0.0.0.0}
+          - {target: 22, published: 41080, local: 41080}
+          - {target: 8007, published: 41082, local: 41082}
+          - {target: 8008, published: 41083, local: 41083}
 
   userscripts:
     source: [{type: github, repository: curoky/userscripts}]
-    hosts: {cpu1: 41090}
+    hosts:
+      cpu1:
+        ports:
+          - {target: 8040, published: 41091, local: 41091, host_ip: 0.0.0.0}
+          - {target: 22, published: 41090, local: 41090}
+          - {target: 8007, published: 41092, local: 41092}
+          - {target: 8008, published: 41093, local: 41093}
 
   private-repo:
     source: [{type: git, url: "git@git.example.com:team/private-repo"}]
-    hosts: {cpu1: 41100}
+    hosts:
+      cpu1:
+        ports:
+          - {target: 22, published: 41100, local: 41100}
+          - {target: 8040, published: 41101, local: 41101}
+          - {target: 8007, published: 41102, local: 41102}
+          - {target: 8008, published: 41103, local: 41103}
     # Open the Workspace root instead of the default first checkout directory.
     open_path: /workspace
     container:
       image: registry.example.com/base/dev-image:latest
-      ports: []
       volumes:
         - ${RESOURCE_DATA}/workspace:/workspace
 
   gitlab-repo:
     source: [{type: gitlab, repository: example-group/example-project}]
-    hosts: {cpu1: 41110}
+    hosts:
+      cpu1:
+        ports:
+          - {target: 8040, published: 41111, local: 41111, host_ip: 0.0.0.0}
+          - {target: 22, published: 41110, local: 41110}
+          - {target: 8007, published: 41112, local: 41112}
+          - {target: 8008, published: 41113, local: 41113}
 
 services:
   image-maintenance:
-    hosts: {cpu1: 41120, cpu2: 41130, h100: 41140}
-    endpoints: {8008: 0}
+    hosts:
+      cpu1:
+        ports:
+          - {target: 8008, published: 41120, local: 41120}
+      cpu2:
+        ports:
+          - {target: 8008, published: 41130, local: 41130}
+      h100:
+        ports:
+          - {target: 8008, published: 41140, local: 41140}
     container:
       image: ghcr.io/curoky/codespace:service-image-maintenance
       pull_policy: always
@@ -151,9 +224,17 @@ services:
       restart: unless-stopped
 
   credential-share:
-    hosts: {cpu1: 41150, cpu2: 41160, h100: 41170}
-    # Only include 8081 here if this deployment also supplies the external LLM gateway.
-    endpoints: {8008: 0}
+    # Add target 8081 to a placement only when it supplies the external LLM gateway.
+    hosts:
+      cpu1:
+        ports:
+          - {target: 8008, published: 41150, local: 41150}
+      cpu2:
+        ports:
+          - {target: 8008, published: 41160, local: 41160}
+      h100:
+        ports:
+          - {target: 8008, published: 41170, local: 41170}
     # Credential files live in the container and are lost on recreation.
     container:
       image: ghcr.io/curoky/codespace:service-credential-share
@@ -163,8 +244,10 @@ services:
       restart: unless-stopped
 
   transcription-scheduler:
-    hosts: {h100: 41180}
-    endpoints: {8080: 0}
+    hosts:
+      h100:
+        ports:
+          - {target: 8080, published: 41180, local: 41180}
     container:
       image: ghcr.io/curoky/codespace:service-transcription-scheduler
       pull_policy: always
@@ -174,7 +257,8 @@ services:
       restart: unless-stopped
 
   transcription-models:
-    hosts: {h100: 41190}
+    hosts:
+      h100: {}
     container:
       image: ghcr.io/curoky/codespace:service-transcription-models
       pull_policy: always
@@ -195,8 +279,11 @@ services:
       restart: unless-stopped
 
   vllm:
-    hosts: {h100: 41200}
-    endpoints: {8080: 0, 8008: 1}
+    hosts:
+      h100:
+        ports:
+          - {target: 8080, published: 41200, local: 41200}
+          - {target: 8008, published: 41201, local: 41201}
     container:
       image: ghcr.io/curoky/codespace:service-vllm
       pull_policy: always
@@ -211,8 +298,11 @@ services:
       restart: unless-stopped
 
   sglang:
-    hosts: {h100: 41210}
-    endpoints: {8080: 0, 8008: 1}
+    hosts:
+      h100:
+        ports:
+          - {target: 8080, published: 41210, local: 41210}
+          - {target: 8008, published: 41211, local: 41211}
     container:
       image: ghcr.io/curoky/codespace:service-sglang
       pull_policy: always
@@ -227,8 +317,11 @@ services:
       restart: unless-stopped
 
   chatbox:
-    hosts: {h100: 41220}
-    endpoints: {8080: 0, 8008: 1}
+    hosts:
+      h100:
+        ports:
+          - {target: 8080, published: 41220, local: 41220}
+          - {target: 8008, published: 41221, local: 41221}
     container:
       image: ghcr.io/curoky/codespace:service-chatbox
       pull_policy: always

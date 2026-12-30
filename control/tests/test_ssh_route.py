@@ -36,7 +36,18 @@ def test_configured_alias_and_instance_pin_have_independent_lifetimes(
         {
             "hosts": {"cpu1": {}},
             "project_defaults": {"container": {"image": "test"}},
-            "projects": {"demo": {"hosts": {"cpu1": 40001}, "source": []}},
+            "projects": {
+                "demo": {
+                    "hosts": {
+                        "cpu1": {
+                            "ports": [
+                                {"target": 22, "published": 40001, "local": 40001},
+                                {"target": 8040, "published": 40002, "local": 40002},
+                            ]
+                        }
+                    }
+                }
+            },
         }
     )
     ssh_files.publish_routes(cfg, directory)

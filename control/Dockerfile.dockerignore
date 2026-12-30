@@ -1,0 +1,18 @@
+# Only Control runtime sources and canonical ciphertexts enter the build context.
+**
+!control/
+!control/Dockerfile
+!control/config.yaml.gpg
+!control/pyproject.toml
+!control/uv.lock
+!control/src/
+!control/src/**
+!control/image/
+!control/image/**
+!tools/
+!tools/csecret/
+!tools/csecret/csecret.sh
+!tools/csecret/secrets.json.gpg
+**/__pycache__
+**/*.py[cod]
+**/.DS_Store

@@ -3,11 +3,8 @@
 from __future__ import annotations
 
 import re
-import subprocess
 from dataclasses import replace
 from hashlib import sha256
-from pathlib import Path
-from threading import Event
 from types import SimpleNamespace
 
 import pytest
@@ -16,7 +13,6 @@ from podman.errors import NotFound
 from pydantic import SecretStr
 
 from control import host_commands
-from control.host import HostConnection, TransportError
 from control.shared import inventory
 from control.shared.config import Config, ResourceConflict, ResourceKind, Target, describe_error
 from control.shared.inventory import ContainerInfo, PublishedPort
@@ -31,10 +27,8 @@ def _config() -> Config:
             "hosts": {"cpu1": {}},
             "project_defaults": {
                 "toolpack_image": "ghcr.io/curoky/codespace:workspace-toolpack",
-                "endpoints": {22: 0, 8040: 1, 8007: 2, 8008: 3},
                 "container": {
                     "image": "ghcr.io/curoky/codespace:workspace-debian13",
-                    "ports": [{"target": 8040, "host_ip": "0.0.0.0"}],  # noqa: S104
                     "secrets": [
                         {"source": "codespace_workspace_key", "uid": "5230", "gid": "5230"}
                     ],
@@ -42,15 +36,33 @@ def _config() -> Config:
             },
             "projects": {
                 "demo": {
-                    "hosts": {"cpu1": 41000},
+                    "hosts": {
+                        "cpu1": {
+                            "ports": [
+                                {"target": 22, "published": 41000, "local": 41000},
+                                {
+                                    "target": 8040,
+                                    "published": 50010,
+                                    "local": 50010,
+                                    "host_ip": "0.0.0.0",  # noqa: S104
+                                },
+                                {"target": 8007, "published": 41002, "local": 41002},
+                            ]
+                        }
+                    },
                     "source": [{"type": "github", "repository": "curoky/demo"}],
-                    "local_ports": {8040: {"cpu1": 50010}},
                 }
             },
             "services": {
                 "vllm": {
-                    "hosts": {"cpu1": 41010},
-                    "endpoints": {8080: 0, 8008: 1},
+                    "hosts": {
+                        "cpu1": {
+                            "ports": [
+                                {"target": 8080, "published": 41010, "local": 41010},
+                                {"target": 8008, "published": 41011, "local": 41011},
+                            ]
+                        }
+                    },
                     "container": {"image": "ghcr.io/curoky/codespace:service-vllm"},
                 }
             },
@@ -88,7 +100,10 @@ def test_web_dashboard_endpoints_and_t3_same_origin(monkeypatch: pytest.MonkeyPa
             "w-1",
             "img:ws",
             "running",
-            [PublishedPort(8040, 38040, "0.0.0.0", "tcp")],  # noqa: S104
+            [
+                PublishedPort(8040, 38040, "0.0.0.0", "tcp"),  # noqa: S104
+                PublishedPort(8007, 41002, "127.0.0.1", "tcp"),
+            ],
         ),
         ContainerInfo("service", "vllm", "cpu1", "s-1", "img:svc", "running"),
     ]
@@ -102,7 +117,8 @@ def test_web_dashboard_endpoints_and_t3_same_origin(monkeypatch: pytest.MonkeyPa
     )
 
     runtime = Runtime(config, tokens={"github": "gh-tok"})
-    runtime.hosts["cpu1"] = SimpleNamespace(client=object(), connected=True, error=None)
+    connection = SimpleNamespace(client=object(), forwarding=True)
+    runtime.hosts["cpu1"] = connection
     app = create_app(runtime=runtime)
     client = TestClient(app, base_url="http://127.0.0.1:8003")
     home = client.get("/")
@@ -129,7 +145,14 @@ def test_web_dashboard_endpoints_and_t3_same_origin(monkeypatch: pytest.MonkeyPa
     assert entries[8040]["local_port"] == 50010
     assert not entries[8040]["ready"]  # Existing instance still publishes its old Host port.
     assert entries[8007]["local_port"] == 41002
+    assert entries[8007]["ready"]
     assert {item["target"] for item in service["endpoints"]} == {8080, 8008}
+
+    connection.forwarding = False
+    live = client.get("/api/hosts/cpu1").json()
+    assert live["status"] == "online"
+    assert live["error"] == "TCP forwarding connection is unavailable"
+    assert all(not entry["ready"] for row in live["containers"] for entry in row["endpoints"])
 
     # Cross-origin T3 pairing is rejected.
     bad = client.post("/api/workspaces/demo/cpu1/pair-t3", headers={"origin": "http://evil"})
@@ -148,7 +171,7 @@ def test_dashboard_finishes_loading_and_reports_a_successful_delete(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     runtime = Runtime(_config(), tokens={})
-    runtime.hosts["cpu1"] = SimpleNamespace(client=object(), connected=True, error=None)
+    runtime.hosts["cpu1"] = SimpleNamespace(client=object(), forwarding=True)
     api = TestClient(create_app(runtime=runtime), base_url="http://localhost")
     service = ContainerInfo("service", "vllm", "cpu1", "a" * 64, "img", "running")
     instances = [service]
@@ -216,8 +239,17 @@ def test_web_container_logs(
 def test_maintenance_secrets_and_prune(monkeypatch: pytest.MonkeyPatch) -> None:
     raw = _config().model_dump()
     raw["hosts"]["cpu2"] = {}
-    for name in ("stale", "shared"):
-        raw["projects"][name] = {"hosts": {"cpu1": 41200 + 10 * len(raw["projects"])}, "source": []}
+    for name, ssh, t3 in (("stale", 41210, 41211), ("shared", 41220, 41221)):
+        raw["projects"][name] = {
+            "hosts": {
+                "cpu1": {
+                    "ports": [
+                        {"target": 22, "published": ssh, "local": ssh},
+                        {"target": 8040, "published": t3, "local": t3},
+                    ]
+                }
+            }
+        }
     config = Config.model_validate(raw)
     created_secrets: dict[str, bytes] = {}
     deleted_dirs: list[tuple[str, str]] = []
@@ -331,7 +363,7 @@ def test_http_maintenance_and_host_lock(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setattr(
         maintenance, "sync_secrets", lambda cfg, connection, *, apply: seen.append(apply) or []
     )
-    assert client.get("/api/hosts/cpu1").json()["status"] == "loading"
+    assert client.get("/api/hosts/cpu1").json()["status"] == "offline"
     url = "/api/maintenance/secrets/sync"
     assert client.post(url).status_code == 200
     assert client.post(url, json={"apply": True}).status_code == 200
@@ -375,40 +407,3 @@ def test_toolpack_probe_errors_abort_before_fill(monkeypatch: pytest.MonkeyPatch
     )
     with pytest.raises(RuntimeError, match="marker read failed"):
         maintenance.sync_toolpack(cfg, connection, apply=True, force=False)
-
-
-def test_unexpected_ssh_worker_error_stops_and_is_reported(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    host = HostConnection("fixture", (), tmp_path)
-
-    def fail(_stop: Event) -> None:
-        raise PermissionError("invalid cache permissions")
-
-    monkeypatch.setattr(host, "connect", fail)
-    with pytest.raises(PermissionError, match="invalid cache permissions"):
-        host.run(Event())
-    with pytest.raises(RuntimeError, match="invalid cache permissions"):
-        _ = host.client
-
-
-def test_ssh_worker_retries_a_timed_out_forward_request(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    host = HostConnection("fixture", (), tmp_path)
-    stop = Event()
-    monkeypatch.setattr(stop, "wait", lambda _timeout: stop.is_set())
-    attempts = 0
-
-    def connect(_stop: Event) -> None:
-        nonlocal attempts
-        attempts += 1
-        if attempts == 1:
-            raise subprocess.TimeoutExpired("ssh", 30)
-        with pytest.raises(TransportError, match="timed out"):
-            _ = host.client
-        stop.set()
-
-    monkeypatch.setattr(host, "connect", connect)
-    host.run(stop)
-    assert attempts == 2

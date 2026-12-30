@@ -84,7 +84,7 @@ def write_private_file(path: Path, content: str) -> None:
 def publish_routes(config: Config, directory: Path) -> None:
     """Write the fixed aliases once at startup. Enrollment stays in known_hosts.d."""
     active = set()
-    for target, placement in config.port_plan.items():
+    for target, placement in config.placements.items():
         if target.kind == "workspace":
             path = directory / target.ssh_alias
             active.add(path)

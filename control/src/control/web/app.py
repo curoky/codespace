@@ -137,20 +137,22 @@ def host_status(runtime: Runtime, host: str) -> dict[str, object]:
     except TransportError as exc:
         return {
             "host": host,
-            "status": "loading" if connection.error is None else "offline",
+            "status": "offline",
             "error": runtime.operations.redact(str(exc)),
             "containers": [],
             "operations": operations,
         }
+    forwarding = connection.forwarding
     rows = []
     for info in items:
-        if info.target not in runtime.config.port_plan:
+        placement = runtime.config.placements.get(info.target)
+        if placement is None:
             continue
-        entries = runtime.config.port_plan[info.target].endpoints
+        entries = placement.endpoints
         ready = {
             port
             for port, entry in entries.items()
-            if info.status == "running" and entry.matches(info.published_ports)
+            if forwarding and info.status == "running" and entry.matches(info.published_ports)
         }
         row = {
             **asdict(info),
@@ -173,7 +175,7 @@ def host_status(runtime: Runtime, host: str) -> dict[str, object]:
     return {
         "host": host,
         "status": "online",
-        "error": None,
+        "error": None if forwarding else "TCP forwarding connection is unavailable",
         "containers": rows,
         "operations": operations,
     }

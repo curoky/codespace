@@ -155,6 +155,20 @@ mode_of() {
   [[ "$stderr" == *"$plaintext"* ]]
 }
 
+@test "csecret can decrypt with an explicit stdin passphrase" {
+  "$csecret" encrypt-file "$plaintext"
+  expected="$BATS_TEST_TMPDIR/expected.json"
+  mv "$plaintext" "$expected"
+
+  decrypted="$BATS_TEST_TMPDIR/decrypted.json"
+  if printf '%s' wrong-passphrase | "$csecret" --passphrase-stdin decrypt-file "$ciphertext" "$decrypted"; then
+    return 1
+  fi
+  [ ! -e "$decrypted" ]
+  printf '%s' fixture-passphrase | "$csecret" --passphrase-stdin decrypt-file "$ciphertext" "$decrypted"
+  cmp "$expected" "$decrypted"
+}
+
 @test "Workspace csecret uses only the mounted key" {
   "$csecret" encrypt-file "$plaintext"
   printf '%s\n' '{"codespace_workspace_key":"wrong-passphrase"}' >"$plaintext"

@@ -1,14 +1,13 @@
-"""Load credentials from the private image's JSON store."""
+"""Load credentials from the decrypted runtime JSON store."""
 
 from __future__ import annotations
 
 import json
 from collections.abc import Iterable
-from pathlib import Path
 
-from control.shared.config import WORKSPACE_KEY_SECRET, GitProvider
+from control.shared.config import RUNTIME_DIR, WORKSPACE_KEY_SECRET, GitProvider
 
-SECRETS_PATH = Path("/etc/codespace/secrets.json")
+SECRETS_PATH = RUNTIME_DIR / "secrets.json"
 
 
 def load_store() -> dict[str, object]:

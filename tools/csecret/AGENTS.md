@@ -15,14 +15,13 @@
   macOS 首次恢复时须从可信备份准备只含该 key 的本地 JSON，再解密完整内容。
 - 只读写 GnuPG AES-256-OCB（AEAD）密文；macOS 与 Workspace 的 GnuPG 都须支持 OCB。
 - key 只经内存/stdin 传给 GPG，`get` 认证完整密文后才输出值，不落地明文。Git 排除明文。
-  只有私有 Control 镜像内置明文 `control/config.yaml` 和完整的 `tools/csecret/secrets.json`，
-  制品与其构建缓存按凭据保管。其他镜像只分发密文。构建合同见 Codespace checkout 的
+  镜像分发密文。构建合同见 Codespace checkout 的
   [Control Plane Design](../../control/DESIGN.md#image-and-network)。
 - `encrypt-file FILE` 在原文件旁生成 `FILE.gpg`，不删除明文。
   `decrypt-file FILE.gpg [OUTPUT|-]` 默认写回同目录，也可指定目的文件或 stdout。
   只有完整认证后才发布明文；文件输出以 `0600` 原子替换目标。
-- 控制面配置使用相同的 Workspace key 手工加解密，持有该 key 的 Workspace 也能解密配置密文。
-  Control 直接读取已准备好的明文。私有镜像将准备工作放在构建端。
+- 调用方可以显式用 `--passphrase-stdin` 提供原样的单行口令。Control 启动入口用它解密配置
+  和凭据到 tmpfs。Control 配置使用同一个 Workspace key，持有该 key 的 Workspace 可解密配置密文。
 - 文件密文归消费者目录；凭据发布、执行和续期归消费者。macOS 直接执行 checkout 中的 `csecret.sh`。
 - Workspace 内部调用直接执行 `/opt/csecret/csecret.sh`；交互式 Shell 通过
   [app.sh](../../remote/workspace/rootfs/etc/profile.d/app.sh) 加入 `/opt/csecret`，使用 `csecret.sh`。

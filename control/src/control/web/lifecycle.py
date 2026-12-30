@@ -13,7 +13,7 @@ from podman.errors import NotFound
 from pydantic import SecretStr
 
 from control import host_commands
-from control.host import HostConnection
+from control.host import HostConnection, TransportError
 from control.shared import inventory, ssh_files
 from control.shared.config import (
     T3_PORT,
@@ -259,13 +259,15 @@ def pair_t3(
     """Issue a T3 credential for the running instance at its declared endpoint."""
     target = config.require_target("workspace", project, host)
     stage("pairing T3 Code")
+    if not connection.forwarding:
+        raise TransportError(f"TCP forwarding connection to {host!r} is unavailable")
     client = connection.client
     running = containers.require_container(client, target)
     if (status := running.attrs["State"]["Status"]) != "running":
         raise ResourceConflict(f"workspace {target.id!r} is not running ({status})")
     cid = cast("str", running.id)
     try:
-        entry = config.port_plan[target].endpoints[T3_PORT]
+        entry = config.placements[target].endpoints[T3_PORT]
         if not entry.matches(inventory.inspected_ports(running)):
             raise ResourceConflict(
                 f"Workspace {target.id} does not publish its configured T3 endpoint"

@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Generator
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
-from threading import Event, Lock
+from threading import Lock
 from typing import Literal
 
 from loguru import logger
@@ -14,7 +13,6 @@ from pydantic import BaseModel, ConfigDict
 
 from control.host import HostConnection
 from control.shared.config import (
-    RUNTIME_DIR,
     Config,
     GitProvider,
     ResourceConflict,
@@ -137,30 +135,14 @@ class Runtime:
         self.tokens = (
             tokens if tokens is not None else credentials.load_tokens(config.required_providers())
         )
-        self.hosts = {
-            name: HostConnection(
-                name,
-                tuple(
-                    entry
-                    for target, placement in config.port_plan.items()
-                    if target.host == name
-                    for entry in placement.endpoints.values()
-                ),
-            )
-            for name in sorted(config.hosts)
-        }
+        self.hosts = {name: HostConnection(name) for name in sorted(config.hosts)}
         self.operations = OperationStore((*self.tokens.values(), *config.secrets.values()))
 
     @contextmanager
     def running(self) -> Generator[None]:
-        RUNTIME_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
-        publish_routes(self.config, Path.home() / ".ssh/codespace/workspaces")
-        stop = Event()
-        with ThreadPoolExecutor(max_workers=max(1, len(self.hosts))) as workers:
-            futures = [workers.submit(connection.run, stop) for connection in self.hosts.values()]
-            try:
-                yield
-            finally:
-                stop.set()
-                for future in futures:
-                    future.result()
+        try:
+            publish_routes(self.config, Path.home() / ".ssh/codespace/workspaces")
+            yield
+        finally:
+            for connection in self.hosts.values():
+                connection.close()

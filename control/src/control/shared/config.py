@@ -17,19 +17,13 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    StrictInt,
     model_validator,
 )
 
-from control.shared.ports import (
-    PlacementPorts,
-    Port,
-    PublishedPort,
-    plan_placement,
-)
+from control.shared.ports import Placement, PortMapping
 
-CONFIG_PATH = Path("/etc/codespace/config.yaml")
 RUNTIME_DIR = Path("/tmp/codespace")  # noqa: S108 - private directory on the container tmpfs
+CONFIG_PATH = RUNTIME_DIR / "config.yaml"
 LISTEN_ADDRESS = "0.0.0.0"  # noqa: S104 - the dedicated bridge is published on Mac loopback
 WEB_PORT = 8003
 T3_PORT = 8040
@@ -63,9 +57,6 @@ type GitProvider = Literal["github", "gitlab"]
 type PullPolicy = Literal["always", "missing", "never"]
 type ResourceId = Annotated[str, Field(pattern=RESOURCE_ID_RE.pattern)]
 type HostId = Annotated[str, Field(pattern=HOST_ID_RE.pattern)]
-type LocalPort = Annotated[StrictInt, Field(ge=1024, le=65535)]
-type Offsets = dict[Port, Annotated[StrictInt, Field(ge=0, le=64511)]]
-type LocalPorts = dict[Port, dict[HostId, LocalPort]]
 type ContainerOptions = dict[str, Any]
 
 
@@ -97,6 +88,15 @@ type NonBlankString = Annotated[str, AfterValidator(_not_blank)]
 type WorkspacePath = Annotated[str, AfterValidator(_workspace_path)]
 type RepositoryPath = Annotated[str, Field(pattern=REPOSITORY_RE.pattern)]
 type GitUrl = Annotated[str, Field(pattern=GIT_URL_RE.pattern)]
+
+
+def _validate_container_options(options: ContainerOptions) -> ContainerOptions:
+    if {"ports", "publish_all_ports"} & options.keys():
+        raise ValueError("declare all published ports under the placement's hosts.<host>.ports")
+    return options
+
+
+type ContainerConfig = Annotated[ContainerOptions, AfterValidator(_validate_container_options)]
 
 
 @dataclass(frozen=True, slots=True)
@@ -404,24 +404,21 @@ type Source = Annotated[ProviderSource | GitSource, Field(discriminator="type")]
 
 class HostConfig(FrozenModel):
     forward_environment: list[NonBlankString] = Field(default_factory=list)
-    container: ContainerOptions | None = None
+    container: ContainerConfig | None = None
 
 
 class ProjectDefaults(FrozenModel):
     toolpack_image: NonBlankString | None = None
     toolpack_volume: NonBlankString = "codespace-toolpack"
-    endpoints: Offsets = Field(default_factory=lambda: {WORKSPACE_SSH_PORT: 0, T3_PORT: 1})
-    container: ContainerOptions = Field(default_factory=dict)
+    container: ContainerConfig = Field(default_factory=dict)
 
 
 class ProjectConfig(FrozenModel):
     description: NonBlankString | None = None
     source: list[Source] = Field(default_factory=list)
-    hosts: dict[HostId, LocalPort]
+    hosts: dict[HostId, Placement]
     open_path: WorkspacePath | None = None
-    endpoints: Offsets | None = None
-    local_ports: LocalPorts = Field(default_factory=dict)
-    container: ContainerOptions | None = None
+    container: ContainerConfig | None = None
 
     @model_validator(mode="after")
     def _validate_sources(self) -> Self:
@@ -449,10 +446,8 @@ class ProjectConfig(FrozenModel):
 
 
 class ServiceConfig(FrozenModel):
-    hosts: dict[HostId, LocalPort]
-    endpoints: Offsets = Field(default_factory=dict)
-    local_ports: LocalPorts = Field(default_factory=dict)
-    container: ContainerOptions = Field(default_factory=dict)
+    hosts: dict[HostId, Placement]
+    container: ContainerConfig = Field(default_factory=dict)
 
 
 class Config(FrozenModel):
@@ -472,14 +467,19 @@ class Config(FrozenModel):
             raise ValueError("project_defaults.container.image is required")
 
         mac_ports = {WEB_PORT}
-        remote_ports: dict[tuple[str, int, str], list[PublishedPort]] = defaultdict(list)
+        remote_ports: dict[tuple[str, int, str], list[PortMapping]] = defaultdict(list)
         aliases: set[str] = set()
-        for target, plan in self.port_plan.items():
+        for target, placement in self.placements.items():
+            if target.host not in self.hosts:
+                raise ValueError(f"{target.id} references an unknown host")
+            endpoints = placement.endpoints
             if target.kind == "workspace":
+                if not {WORKSPACE_SSH_PORT, T3_PORT} <= endpoints.keys():
+                    raise ValueError(f"{target.id} must forward SSH and T3 to Mac")
                 if target.ssh_alias in aliases:
                     raise ValueError(f"duplicate SSH alias {target.ssh_alias}")
                 aliases.add(target.ssh_alias)
-            for entry in plan.endpoints.values():
+            for entry in endpoints.values():
                 if entry.local in mac_ports:
                     raise ValueError(f"duplicate local port {entry.local} at {target.id}")
                 mac_ports.add(entry.local)
@@ -487,50 +487,26 @@ class Config(FrozenModel):
             container_secret_names(resolved)
             container_network_names(resolved)
             _, _, opts, _ = resolve_container_run(resolved, "/codespace-check")
-            if plan.publications and opts.get("network_mode") in {"host", "none"}:
+            if placement.ports and opts.get("network_mode") in {"host", "none"}:
                 raise ValueError(f"{target.id} needs a network that supports published ports")
-            for pub in plan.publications:
-                if pub.published:
-                    key = (target.host, pub.published, pub.protocol)
-                    if any(pub.overlaps(other) for other in remote_ports[key]):
-                        raise ValueError(
-                            f"duplicate Host {pub.protocol.upper()} port {pub.published} "
-                            f"on {target.host}"
-                        )
-                    remote_ports[key].append(pub)
+            for port in placement.ports:
+                key = (target.host, port.published, port.protocol)
+                if any(port.overlaps(other) for other in remote_ports[key]):
+                    raise ValueError(
+                        f"duplicate Host {port.protocol.upper()} port {port.published} "
+                        f"on {target.host}"
+                    )
+                remote_ports[key].append(port)
         return self
 
     @cached_property
-    def port_plan(self) -> dict[Target, PlacementPorts]:
-        plan = {}
-        for kind, resources in (("workspace", self.projects), ("service", self.services)):
-            for name, resource in resources.items():
-                offsets = (
-                    resource.endpoints
-                    if resource.endpoints is not None
-                    else self.project_defaults.endpoints
-                )
-                if kind == "workspace" and not {WORKSPACE_SSH_PORT, T3_PORT} <= offsets.keys():
-                    raise ValueError(f"Workspace {name} must declare SSH and T3 endpoints")
-                for port, overrides in resource.local_ports.items():
-                    if port not in offsets or overrides.keys() - resource.hosts.keys():
-                        raise ValueError(
-                            f"local_ports for {name}:{port}: unknown endpoint or unconfigured host"
-                        )
-                for host, base in resource.hosts.items():
-                    if host not in self.hosts:
-                        raise ValueError(f"{kind} {name} references unknown host {host}")
-                    target = Target(kind, name, host)
-                    local_ports = {
-                        port: resource.local_ports.get(port, {}).get(host, base + offset)
-                        for port, offset in offsets.items()
-                    }
-                    if any(local > 65535 for local in local_ports.values()):
-                        raise ValueError(f"local port out of range for {target.id}")
-                    plan[target] = plan_placement(
-                        local_ports, self._container(target).get("ports", [])
-                    )
-        return plan
+    def placements(self) -> dict[Target, Placement]:
+        return {
+            Target(kind, name, host): placement
+            for kind, resources in (("workspace", self.projects), ("service", self.services))
+            for name, resource in resources.items()
+            for host, placement in resource.hosts.items()
+        }
 
     def require_target(self, kind: ResourceKind, name: str, host: str) -> Target:
         configured: ProjectConfig | ServiceConfig | None = (
@@ -546,24 +522,19 @@ class Config(FrozenModel):
             )
         return Target(kind, name, host)
 
-    def _container(self, target: Target) -> ContainerOptions:
+    def resolved_container(self, target: Target) -> ContainerOptions:
+        host_container = self.hosts[target.host].container
         if target.kind == "workspace":
-            return _merge_container(
+            container = _merge_container(
                 self.project_defaults.container,
-                self.hosts[target.host].container,
+                host_container,
                 self.projects[target.name].container,
             )
-        return _merge_container(
-            self.hosts[target.host].container,
-            self.services[target.name].container,
-        )
-
-    def resolved_container(self, target: Target) -> ContainerOptions:
-        container = self._container(target)
-        if self.port_plan[target].publications:
-            container["ports"] = self.port_plan[target].podman_bindings()
         else:
-            container.pop("ports", None)
+            container = _merge_container(host_container, self.services[target.name].container)
+        placement = self.placements[target]
+        if placement.ports:
+            container["ports"] = placement.podman_bindings()
         return container
 
     def container_image(self, target: Target) -> str:
@@ -594,7 +565,7 @@ class Config(FrozenModel):
 
 
 def load_config(path: Path = CONFIG_PATH) -> Config:
-    """Read and validate the YAML configuration from the private image."""
+    """Read and validate the decrypted runtime YAML configuration."""
     try:
         raw = yaml.safe_load(path.read_bytes())
     except yaml.MarkedYAMLError as exc:

@@ -27,10 +27,8 @@ def _base_config() -> dict[str, object]:
         },
         "project_defaults": {
             "toolpack_image": "ghcr.io/curoky/codespace:workspace-toolpack",
-            "endpoints": {22: 0, 8040: 1, 8007: 2, 8008: 3},
             "container": {
                 "image": "ghcr.io/curoky/codespace:workspace-debian13",
-                "ports": [{"target": 8040, "host_ip": "0.0.0.0"}],  # noqa: S104
                 "volumes": [
                     "${RESOURCE_DATA}/workspace:/workspace.enc",
                     "${RESOURCE_DATA}/cache:/home/x/.cache",
@@ -40,24 +38,48 @@ def _base_config() -> dict[str, object]:
         },
         "projects": {
             "plain": {
-                "hosts": {"cpu1": 41000},
+                "hosts": {
+                    "cpu1": {
+                        "ports": [
+                            {"target": 8040, "published": 31040, "local": 50010},
+                            {"target": 22, "published": 41000, "local": 41000},
+                        ]
+                    }
+                },
                 "source": [{"type": "github", "repository": "curoky/codespace"}],
-                "local_ports": {8040: {"cpu1": 50010}},
                 "container": {
                     "volumes": ["${RESOURCE_DATA}/workspace:/workspace"],
                     "environment": {"SHARED": "override"},
                 },
             },
             "encrypted": {
-                "hosts": {"cpu1": 41100, "h100": 41110},
+                "hosts": {
+                    "cpu1": {
+                        "ports": [
+                            {"target": 22, "published": 41100, "local": 41100},
+                            {"target": 8040, "published": 41101, "local": 41101},
+                        ]
+                    },
+                    "h100": {
+                        "ports": [
+                            {"target": 22, "published": 41110, "local": 41110},
+                            {"target": 8040, "published": 41111, "local": 41111},
+                        ]
+                    },
+                },
                 "source": [{"type": "git", "url": "git@git.example.com:team/repo.git"}],
             },
         },
         "services": {
             "vllm": {
-                "hosts": {"h100": 41200},
-                "endpoints": {8080: 0, 8008: 1},
-                "local_ports": {8080: {"h100": 50080}},
+                "hosts": {
+                    "h100": {
+                        "ports": [
+                            {"target": 8080, "published": 50080, "local": 50080},
+                            {"target": 8008, "published": 41201, "local": 41201},
+                        ]
+                    }
+                },
                 "container": {"image": "ghcr.io/curoky/codespace:service-vllm"},
             }
         },
@@ -68,7 +90,7 @@ def test_example_config_is_valid() -> None:
     config = load_config(_EXAMPLE_CONFIG)
     assert "codespace" in config.projects
     assert "credential-share" in config.services
-    entry = config.port_plan[Target("workspace", "standalone-binaries", "cpu1")].endpoints[8040]
+    entry = config.placements[Target("workspace", "standalone-binaries", "cpu1")].endpoints[8040]
     assert entry.local == 50010 and entry.publication.published == 50010
     # Every example container config resolves to a valid podman-py payload without translation loss.
     for project_id, project in config.projects.items():
@@ -111,7 +133,13 @@ def test_volume_and_env_layering_replaces_workspace_mount() -> None:
 
 def test_compose_syntax_and_arbitrary_options_pass_through() -> None:
     raw = _base_config()
-    raw["projects"]["plain"]["container"].update(  # type: ignore[index]
+    project = raw["projects"]["plain"]  # type: ignore[index]
+    project["hosts"]["cpu1"]["ports"] = [
+        {"target": 8040, "published": 48040, "local": 50010},
+        {"target": 9000, "published": 9000, "protocol": "udp"},
+        {"target": 22, "published": 41000, "local": 41000},
+    ]
+    project["container"].update(
         {
             "restart": "on-failure:3",
             "ipc": "host",
@@ -120,10 +148,6 @@ def test_compose_syntax_and_arbitrary_options_pass_through() -> None:
                 {"source": "codespace_workspace_key", "uid": "5230", "gid": "5230", "mode": 0o400}
             ],
             "networks": ["mesh"],
-            "ports": [
-                {"target": 8040, "published": 48040, "host_ip": "127.0.0.1"},
-                "127.0.0.1:9000:9000/udp",
-            ],
             "extra_hosts": ["api.internal:10.0.0.5"],
             "mem_limit": "16g",
             "stop_timeout": 20,
@@ -157,16 +181,21 @@ def test_compose_syntax_and_arbitrary_options_pass_through() -> None:
 
 
 def test_config_rejects_invalid_endpoints_and_networks() -> None:
-    # Local port referencing a host not configured on the project
     raw = _base_config()
-    raw["projects"]["plain"]["local_ports"] = {8040: {"h100": 50010}}  # type: ignore[index]
-    with pytest.raises(ValueError, match="unconfigured host"):
+    hosts = raw["projects"]["plain"]["hosts"]  # type: ignore[index]
+    hosts["unknown"] = hosts.pop("cpu1")
+    with pytest.raises(ValueError, match="unknown host"):
         Config.model_validate(raw)
 
     # Duplicate local port across project and service
     raw = _base_config()
-    raw["services"]["vllm"]["local_ports"] = {8080: {"h100": 50010}}  # type: ignore[index]
+    raw["services"]["vllm"]["hosts"]["h100"]["ports"][0]["local"] = 50010  # type: ignore[index]
     with pytest.raises(ValueError, match="duplicate local port"):
+        Config.model_validate(raw)
+
+    raw = _base_config()
+    raw["projects"]["plain"]["hosts"]["cpu1"]["ports"][0].pop("local")  # type: ignore[index]
+    with pytest.raises(ValueError, match="must forward SSH and T3"):
         Config.model_validate(raw)
 
     # Workspace with host network mode
@@ -217,55 +246,77 @@ def test_credentials_loads_only_requested_providers(
 def test_fixed_endpoints_are_stable_across_config_additions() -> None:
     raw = _base_config()
     target = Target("workspace", "plain", "cpu1")
-    raw["projects"]["plain"]["container"]["ports"] = [  # type: ignore[index]
-        {"target": 8040, "host_ip": "0.0.0.0", "published": 31040},  # noqa: S104
-        "127.0.0.1:12345:9876/tcp",
-    ]
+    ports = raw["projects"]["plain"]["hosts"]["cpu1"]["ports"]  # type: ignore[index]
+    ports[0]["host_ip"] = "0.0.0.0"  # noqa: S104
+    ports.append({"target": 9876, "published": 12345})
     cfg = Config.model_validate(raw)
-    plan = cfg.port_plan[target]
-    assert plan.endpoints[8040].ssh_forward == "0.0.0.0:50010:127.0.0.1:31040"
-    assert plan.endpoints[22].ssh_forward == "0.0.0.0:41000:127.0.0.1:41000"
-    assert 9876 not in plan.endpoints
-    assert plan.podman_bindings()["9876/tcp"] == [("127.0.0.1", 12345)]
-    assert plan.podman_bindings()["8040/tcp"] == [("0.0.0.0", 31040)]  # noqa: S104
-    raw["projects"]["extra"] = {"hosts": {"cpu1": 41300}, "source": []}  # type: ignore[index]
-    assert Config.model_validate(raw).port_plan[target] == plan
+    placement = cfg.placements[target]
+    assert placement.endpoints[8040].ssh_forward == "0.0.0.0:50010:127.0.0.1:31040"
+    assert placement.endpoints[22].ssh_forward == "0.0.0.0:41000:127.0.0.1:41000"
+    assert 9876 not in placement.endpoints
+    assert placement.podman_bindings()["9876/tcp"] == [("127.0.0.1", 12345)]
+    assert placement.podman_bindings()["8040/tcp"] == [("0.0.0.0", 31040)]  # noqa: S104
+    raw["services"]["extra"] = {"hosts": {"cpu1": {}}, "container": {"image": "extra"}}  # type: ignore[index]
+    assert Config.model_validate(raw).placements[target] == placement
 
 
-def test_remote_collision_and_base_overflow_rejected() -> None:
+def test_remote_collision_rejected() -> None:
     raw = _base_config()
-    raw["hosts"]["cpu1"]["container"]["ports"] = ["127.0.0.1:31040:8040"]  # type: ignore[index]
+    raw["projects"]["encrypted"]["hosts"]["cpu1"]["ports"][1]["published"] = 31040  # type: ignore[index]
     with pytest.raises(ValueError, match="duplicate Host TCP port"):
         Config.model_validate(raw)
+
+
+@pytest.mark.parametrize(
+    ("binding", "error"),
+    [
+        ({"target": 9876}, "published"),
+        ({"target": 9876, "published": 0}, "greater than or equal to 1"),
+        ({"target": 9876, "published": 12001, "local": 65536}, "less than or equal to 65535"),
+        (
+            {"target": 9876, "published": 12001, "local": 12001, "protocol": "udp"},
+            "only TCP ports",
+        ),
+    ],
+)
+def test_invalid_port_declarations_are_rejected(binding: dict, error: str) -> None:
     raw = _base_config()
-    raw["projects"]["plain"]["hosts"] = {"cpu1": 65535}  # type: ignore[index]
-    with pytest.raises(ValueError, match="local port out of range"):
+    raw["projects"]["plain"]["hosts"]["cpu1"]["ports"].append(binding)  # type: ignore[index]
+    with pytest.raises(ValueError, match=error):
         Config.model_validate(raw)
 
 
 def test_standalone_publications_check_network_and_protocol() -> None:
     raw = _base_config()
     service = raw["services"]["vllm"]  # type: ignore[index]
-    service.update(endpoints={}, local_ports={})
+    ports = service["hosts"]["h100"]["ports"] = [
+        {"target": 53, "published": 31000, "protocol": "udp"},
+        {"target": 53, "published": 31000},
+    ]
     options = service["container"]
-    options["ports"] = ["127.0.0.1:31000:53/udp", "127.0.0.1:31000:53/tcp"]
     Config.model_validate(raw)
     options["network_mode"] = "none"
     with pytest.raises(ValueError, match="network that supports published ports"):
         Config.model_validate(raw)
     del options["network_mode"]
-    options["ports"].append("0.0.0.0:31000:8053/udp")
+    ports.append({"target": 8053, "published": 31000, "host_ip": "0.0.0.0", "protocol": "udp"})  # noqa: S104
     with pytest.raises(ValueError, match="duplicate Host UDP port 31000"):
         Config.model_validate(raw)
 
 
 def test_ambiguous_or_native_port_declarations_fail() -> None:
-    from control.shared.ports import plan_placement
+    raw = _base_config()
+    raw["projects"]["plain"]["hosts"]["cpu1"]["ports"].append(  # type: ignore[index]
+        {"target": 8040, "published": 32000, "local": 32000, "host_ip": "::1"}
+    )
+    with pytest.raises(ValueError, match="multiple Mac forwards"):
+        Config.model_validate(raw)
 
-    with pytest.raises(ValueError, match="multiple Host publications"):
-        plan_placement({8040: 41000}, ["127.0.0.1:32000:8040", "[::1]:32001:8040"])
-    with pytest.raises(ValueError, match="Compose list"):
-        plan_placement({8040: 41000}, {"8040/tcp": {"ip": "::1", "range": 3}})
+    for key, value in [("ports", {"8040/tcp": 32000}), ("publish_all_ports", True)]:
+        raw = _base_config()
+        raw["project_defaults"]["container"][key] = value  # type: ignore[index]
+        with pytest.raises(ValueError, match=r"hosts\.<host>\.ports"):
+            Config.model_validate(raw)
 
 
 def test_configuration_error_reports_the_field_without_private_values(tmp_path: Path) -> None:

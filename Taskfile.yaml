@@ -17,22 +17,11 @@ vars:
 
 tasks:
   control:rebuild:
-    desc: 从发布的 runtime 重建 Mac 私有 Control 镜像并替换容器
+    desc: 拉取发布的 Control 镜像并替换 Mac 容器
     platforms: [darwin]
     cmds:
       - macos/maintenance/start-podman.sh
-      - |
-        set -eu
-        connection=podman-machine-default-root
-        runtime=ghcr.io/curoky/codespace:control
-        podman --connection "$connection" pull "$runtime"
-        ssh_dir=$(printf '%q' "$HOME/.ssh")
-        owner=$(podman machine ssh podman-machine-default "stat -Lc '%u:%g' -- $ssh_dir")
-        podman --connection "$connection" build \
-          -f control/Dockerfile.private --ignorefile control/Dockerfile.private.dockerignore \
-          --build-arg "CONTROL_IMAGE=$runtime" \
-          --build-arg "CONTROL_UID=${owner%:*}" --build-arg "CONTROL_GID=${owner#*:}" \
-          -t localhost/codespace-control:private .
+      - podman --connection podman-machine-default-root pull ghcr.io/curoky/codespace:control
       - control/start-container.sh
       - curl --noproxy '*' -fsS --retry 20 --retry-delay 1 --retry-connrefused --max-time 2 --retry-max-time 20 -o /dev/null http://127.0.0.1:8003/
 

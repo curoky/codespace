@@ -4,7 +4,7 @@
 
 usage() {
   local name="${0##*/}"
-  printf 'Usage: %s get KEY\n       %s encrypt-file FILE\n       %s decrypt-file FILE.gpg [OUTPUT|-]\n' \
+  printf 'Usage: %s [--passphrase-stdin] get KEY\n       %s [--passphrase-stdin] encrypt-file FILE\n       %s [--passphrase-stdin] decrypt-file FILE.gpg [OUTPUT|-]\n' \
     "$name" "$name" "$name"
 }
 
@@ -25,8 +25,13 @@ check_arguments() {
 }
 
 read_passphrase() {
-  local directory="$1" key='' source
-  case "$(uname -s)" in
+  local directory="$1" source="$2" key=''
+  case "$source" in
+    stdin)
+      if IFS= read -r -d '' key; then
+        key=''
+      fi
+      ;;
     Darwin)
       source="$directory/secrets.json"
       key="$(jq -ers '
@@ -129,11 +134,17 @@ main() (
     usage
     return
   fi
+  local source=stdin
+  if [[ "${1:-}" == --passphrase-stdin ]]; then
+    shift
+  else
+    source="$(uname -s)"
+  fi
   check_arguments "$@"
 
   local directory passphrase gpg_home
   directory="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")"
-  passphrase="$(read_passphrase "$directory")"
+  passphrase="$(read_passphrase "$directory" "$source")"
   gpg_home="$(mktemp -d)"
   trap 'rm -rf -- "$gpg_home"' EXIT
 

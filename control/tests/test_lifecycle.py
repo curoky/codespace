@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from control import host_commands
+from control.host import TransportError
 from control.shared import ssh_files
 from control.shared.config import Config, ResourceConflict, Target
 from control.web import containers, deploy_keys, lifecycle
@@ -27,24 +28,34 @@ def _config() -> Config:
         {
             "hosts": {"cpu1": {"forward_environment": ["CORP_IP"]}},
             "project_defaults": {
-                "endpoints": {22: 0, 8040: 1, 8007: 2, 8008: 3},
                 "container": {
                     "image": "ghcr.io/curoky/codespace:workspace-debian13",
-                    "ports": [{"target": 8040, "published": 38040, "host_ip": "0.0.0.0"}],  # noqa: S104
                     "volumes": ["${RESOURCE_DATA}/workspace:/workspace.enc"],
                 },
             },
             "projects": {
                 "demo": {
-                    "hosts": {"cpu1": 41000},
+                    "hosts": {
+                        "cpu1": {
+                            "ports": [
+                                {"target": 22, "published": 41000, "local": 41000},
+                                {
+                                    "target": 8040,
+                                    "published": 38040,
+                                    "local": 50010,
+                                    "host_ip": "0.0.0.0",  # noqa: S104
+                                },
+                            ]
+                        }
+                    },
                     "source": [{"type": "github", "repository": "curoky/demo"}],
-                    "local_ports": {8040: {"cpu1": 50010}},
                 }
             },
             "services": {
                 "cache": {
-                    "hosts": {"cpu1": 41010},
-                    "endpoints": {8008: 0},
+                    "hosts": {
+                        "cpu1": {"ports": [{"target": 8008, "published": 41010, "local": 41010}]}
+                    },
                     "container": {"image": "ghcr.io/curoky/codespace:service-cache"},
                 }
             },
@@ -229,7 +240,7 @@ def test_pair_t3_requires_same_ready_instance_and_port(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     config = _config()
-    connection = SimpleNamespace(client=object())
+    connection = SimpleNamespace(client=object(), forwarding=True)
     running = SimpleNamespace(
         id="1" * 64,
         attrs={
@@ -250,6 +261,10 @@ def test_pair_t3_requires_same_ready_instance_and_port(
     pairing = lifecycle.pair_t3(config, connection, "demo", "cpu1")  # type: ignore[arg-type]
     assert pairing.port == 50010
     assert pairing.credential.get_secret_value() == "pair-xyz"
+    connection.forwarding = False
+    with pytest.raises(TransportError, match="TCP forwarding connection"):
+        lifecycle.pair_t3(config, connection, "demo", "cpu1")
+    connection.forwarding = True
     running.attrs["NetworkSettings"]["Ports"]["8040/tcp"][0]["HostPort"] = "38041"
     monkeypatch.setattr(
         containers,
@@ -267,7 +282,7 @@ def test_pair_t3_requires_same_ready_instance_and_port(
 
 def test_pairing_discards_credential_when_alias_moves(monkeypatch: pytest.MonkeyPatch) -> None:
     config = _config()
-    connection = SimpleNamespace(client=object())
+    connection = SimpleNamespace(client=object(), forwarding=True)
     old, new = (
         SimpleNamespace(
             id=char * 64,
