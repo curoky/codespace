@@ -76,8 +76,8 @@ TCP 记录写明 `local` 时转发到该 Mac 端口，省略时仅在 Host 上�
 相同地址，后续连接就会到达新实例。请为该部署位置专用这些 Host 端口。
 每个容器 TCP 端口最多声明一条 Mac 转发。
 
-Dashboard 先读取 `GET /api/dashboard` 的配置布局，再分别请求 `GET /api/hosts/{host}`。
-每次 Host 请求都读取当前的 Podman 清单。管理连接未就绪时返回离线。固定入口可用要求数据 master
+Dashboard 先读取 `GET /api/dashboard` 的分组布局，再独立请求每台 Host 的 `GET /api/hosts/{host}`。
+Host 响应按部署位置返回配置、当前实例及操作进度。管理连接未就绪时标记为离线。固定入口可用要求数据 master
 在线且容器的实际发布匹配。读取清单或登记失败时返回错误。
 长操作按 Host 更新进度，创建、删除和配对使用完整容器 ID。T3 签发凭据前后核对实例与真实的 Host 端口。普通删除保留持久数据。
 Mac SSH 别名在 Control 启动时按配置写出，原生 SSH 严格检查受信 Host 登记的公钥。
@@ -94,11 +94,15 @@ socket。每台 Host 的锁覆盖 Server 部署、删除和配对，以及 CLI �
 ```bash
 task control:maintenance -- sync-secrets
 task control:maintenance -- sync-toolpack --host cpu1 --apply
-task control:maintenance -- prune-workspaces
+task control:maintenance -- prune-data
+task control:maintenance -- prune-data --host h100 --target service:vllm
 task control:maintenance -- prune-deploy-keys
 ```
 
 命令默认预览所有配置的 Host，加 `--host` 可选一台。加 `--apply` 才写入或清理。
+`prune-data` 默认检查 Workspace 数据目录。使用 `--host` 和 `--target workspace:NAME`
+或 `--target service:NAME` 可以检查单一部署位置。先在 Dashboard 删除实例，再预览并确认该目录
+的 `in_use` 为 `no`，最后用 `--apply` 清理。仍有容器或 bind mount 引用的目录会保留。
 `sync-toolpack --force --apply` 可重填已有卷。输出为按 Host 分组的 JSON，任一 Host 忙或失败时返回非零状态。
 
 ## Deployment

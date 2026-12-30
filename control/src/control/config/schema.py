@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import copy
 import re
 from collections import defaultdict
 from dataclasses import dataclass
@@ -25,6 +24,9 @@ from control.config.options import (
     ContainerConfig,
     ContainerOptions,
     MountOptions,
+    PullPolicy,
+    container_secret_names,
+    resolve_container_run,
 )
 from control.config.ports import Placement, PortMapping
 from control.errors import ResourceNotFound
@@ -263,8 +265,10 @@ class Config(FrozenModel):
             )
         return Target(kind, name, host)
 
-    def resolved_container(self, target: Target) -> ContainerOptions:
-        return copy.deepcopy(self._containers[target])
+    def container_run(
+        self, target: Target, data_path: str
+    ) -> tuple[str, PullPolicy, ContainerOptions, list[str]]:
+        return resolve_container_run(self._containers[target], data_path)
 
     def _resolve_container(self, target: Target, placement: Placement) -> ContainerOptions:
         host_container = self.hosts[target.host].container
@@ -285,7 +289,8 @@ class Config(FrozenModel):
             mounts.extend(layer.get("mounts", []))
 
         targets: set[str] = set()
-        volumes: set[str] = set()
+        volumes: dict[str, dict[str, str]] = {}
+        container.pop("mounts", None)
         for mount in mounts:
             mount_target = mount["target"]
             if mount_target in targets:
@@ -295,10 +300,14 @@ class Config(FrozenModel):
                 source = mount["source"]
                 if source in volumes:
                     raise ValueError(f"{target.id} has duplicate volume source {source!r}")
-                volumes.add(source)
-
-        if "mounts" in container:
-            container["mounts"] = mounts
+                volumes[source] = {
+                    "bind": mount_target,
+                    "mode": "ro" if mount.get("read_only") else "rw",
+                }
+            else:
+                container.setdefault("mounts", []).append(mount)
+        if volumes:
+            container["volumes"] = volumes
         if project is not None:
             encrypt = self.project_defaults.encrypt if project.encrypt is None else project.encrypt
             environment["CODESPACE_WORKSPACE_ENCRYPT"] = "true" if encrypt else "false"
@@ -310,6 +319,9 @@ class Config(FrozenModel):
 
     def container_image(self, target: Target) -> str:
         return cast("str", self._containers[target]["image"])
+
+    def uses_secret(self, target: Target, name: str) -> bool:
+        return name in container_secret_names(self._containers[target])
 
     def required_providers(self) -> set[GitProvider]:
         return {

@@ -14,7 +14,6 @@ from pydantic import SecretStr
 
 from control import containers, deploy_keys, ssh_files
 from control import host as host_commands
-from control.config.options import ContainerOptions, resolve_container_run
 from control.config.schema import (
     T3_PORT,
     Config,
@@ -44,15 +43,26 @@ def _noop(_message: str) -> None:
 
 
 def _deploy_container(
+    config: Config,
     connection: HostConnection,
     target: Target,
-    container: ContainerOptions,
     existing: Container | None,
     stage: Progress,
+    *,
+    rebuild: bool = False,
 ) -> Container:
     client = connection.client
+    forwarded = {}
+    if target.kind == "workspace" and (names := config.hosts[target.host].forward_environment):
+        stage("reading host environment")
+        forwarded = host_commands.read_host_environment(connection, names)
     data_path = host_commands.resolve_data_paths(connection).for_target(target)
-    image, pull_policy, run_options, data_dirs = resolve_container_run(container, data_path)
+    image, pull_policy, run_options, data_dirs = config.container_run(target, data_path)
+    if target.kind == "workspace":
+        environment = {**forwarded, **run_options["environment"]}
+        environment.setdefault("T3CODE_ENVIRONMENT_LABEL", target.ssh_alias)
+        run_options["environment"] = environment
+        run_options.setdefault("hostname", target.container_name)
     if existing is not None:
         stage("checking networks and secrets")
         containers.require_dependencies(client, run_options)
@@ -60,7 +70,7 @@ def _deploy_container(
     containers.pull_image(
         client,
         image,
-        pull_policy,
+        "always" if rebuild else pull_policy,
         platform=run_options.get("platform"),
     )
     stage("preparing data root")
@@ -105,17 +115,9 @@ def deploy_workspace(
     if mode == "rebuild" and existing is None:
         raise ResourceConflict(f"workspace {target.id!r} does not exist; create it instead")
 
-    container = config.resolved_container(target)
-    if names := config.hosts[target.host].forward_environment:
-        stage("reading host environment")
-        forwarded = host_commands.read_host_environment(connection, names)
-        container["environment"] = {**forwarded, **container.get("environment", {})}
-    environment = container["environment"]
-    environment.setdefault("T3CODE_ENVIRONMENT_LABEL", target.ssh_alias)
-    container.setdefault("hostname", target.container_name)
-    if mode == "rebuild":
-        container["pull_policy"] = "always"
-    created = _deploy_container(connection, target, container, existing, stage)
+    created = _deploy_container(
+        config, connection, target, existing, stage, rebuild=mode == "rebuild"
+    )
     cid = cast("str", created.id)
     stage("waiting for workspace")
     keys = _workspace_ready(client, target, cid)
@@ -195,26 +197,15 @@ def _retire(target: Target, instance: Container) -> None:
         ssh_files.host_key_path(target).unlink()
 
 
-def _purge_data(config: Config, connection: HostConnection, target: Target) -> bool:
-    data = host_commands.resolve_data_paths(connection)
-    root = data.resource_root(target.kind)
-    path = data.for_target(target)
-    if path not in host_commands.list_data_dirs(connection, root):
-        return False
-    containers.remove_data_directory(connection.client, config.container_image(target), root, path)
-    return True
-
-
 def remove_target(
     config: Config,
     connection: HostConnection,
     tokens: Mapping[GitProvider, str],
     target: Target,
     *,
-    purge: bool,
     stage: Progress = _noop,
-) -> tuple[bool, bool]:
-    """Remove an instance, revoke Workspace keys, and optionally purge its data."""
+) -> bool:
+    """Remove an instance and revoke Workspace keys."""
     client = connection.client
     existing = containers.find_container(client, target)
 
@@ -231,11 +222,7 @@ def remove_target(
                     f"failed to revoke deploy key from {source.type}:{source.repository}"
                 ) from None
 
-    data_removed = False
-    if purge:
-        stage(f"purging {target.kind} data")
-        data_removed = _purge_data(config, connection, target)
-    return existing is not None, data_removed
+    return existing is not None
 
 
 def pair_t3(
@@ -294,7 +281,7 @@ def apply_service(
     client = connection.client
     stage("checking container")
     existing = containers.find_container(client, target)
-    _deploy_container(connection, target, config.resolved_container(target), existing, stage)
+    _deploy_container(config, connection, target, existing, stage)
 
 
 def read_logs(connection: HostConnection, target: Target) -> str:

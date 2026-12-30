@@ -4,12 +4,11 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
-from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import quote
 
-from fastapi import APIRouter, BackgroundTasks, FastAPI, Query, Request, Response
+from fastapi import APIRouter, BackgroundTasks, FastAPI, Request, Response
 from fastapi import Path as ApiPath
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -24,6 +23,7 @@ from control.config.schema import (
     Config,
     HostId,
     ResourceId,
+    ResourceKind,
     Target,
     load_config,
 )
@@ -35,42 +35,19 @@ WEB_DIR = Path(__file__).with_name("web")
 
 
 def dashboard_layout(config: Config) -> dict[str, object]:
-    projects = []
-    for name, project in config.projects.items():
-        placements = []
-        open_path = quote(project.resolved_open_path(), safe="/")
-        for host in project.hosts:
-            target = Target("workspace", name, host)
-            placements.append(
-                {
-                    "host": host,
-                    "desired_image": config.container_image(target),
-                    "ssh_command": f"ssh {target.ssh_alias}",
-                    "vscode_url": f"vscode://vscode-remote/ssh-remote+{quote(target.ssh_alias)}{open_path}",
-                }
-            )
-        projects.append(
-            {
-                "id": name,
-                "description": project.description,
-                "sources": [
-                    s.url if s.type == "git" else f"{s.type}:{s.repository}" for s in project.source
-                ],
-                "hosts": placements,
-            }
-        )
-    services = [
+    projects = [
         {
             "id": name,
-            "hosts": [
-                {
-                    "host": host,
-                    "desired_image": config.container_image(Target("service", name, host)),
-                }
-                for host in service.hosts
+            "description": project.description,
+            "sources": [
+                s.url if s.type == "git" else f"{s.type}:{s.repository}" for s in project.source
             ],
+            "hosts": list(project.hosts),
         }
-        for name, service in config.services.items()
+        for name, project in config.projects.items()
+    ]
+    services = [
+        {"id": name, "hosts": list(service.hosts)} for name, service in config.services.items()
     ]
     return {"hosts": sorted(config.hosts), "projects": projects, "services": services}
 
@@ -79,57 +56,66 @@ def host_status(runtime: Runtime, host: str) -> dict[str, object]:
     connection = runtime.hosts.get(host)
     if connection is None:
         raise ResourceNotFound(f"unknown host: {host}")
-    operations = runtime.operations.for_host(host)
+    config = runtime.config
+    operations = {op.id: op for op in runtime.operations.for_host(host)}
     try:
-        items = containers.list_containers(connection.client, host)
+        inventory = {
+            info.target: info
+            for info in containers.list_containers(connection.client, host)
+            if info.target in config.placements
+        }
     except TransportError as exc:
-        return {
-            "host": host,
-            "status": "offline",
-            "error": runtime.operations.redact(str(exc)),
-            "containers": [],
-            "operations": operations,
-        }
-    forwarding = connection.forwarding
-    rows = []
-    for info in items:
-        placement = runtime.config.placements.get(info.target)
-        if placement is None:
+        inventory = {}
+        status, forwarding, error = "offline", False, runtime.operations.redact(str(exc))
+    else:
+        forwarding = connection.forwarding
+        status, error = "online", None if forwarding else "TCP forwarding connection is unavailable"
+
+    rows: dict[ResourceKind, dict[str, dict[str, object]]] = {"workspace": {}, "service": {}}
+    for target, placement in config.placements.items():
+        if target.host != host:
             continue
-        entries = placement.endpoints
-        ready = {
-            port
-            for port, entry in entries.items()
-            if forwarding and info.status == "running" and entry.matches(info.published_ports)
+        info = inventory.get(target)
+        published_ports = info.published_ports if info else []
+        active = forwarding and info is not None and info.status == "running"
+        endpoints = [
+            {
+                "target": port,
+                "local": entry.local,
+                "published": entry.publication.published,
+                "host_ip": entry.publication.host_ip,
+                "ready": active and entry.matches(published_ports),
+            }
+            for port, entry in placement.endpoints.items()
+        ]
+        row: dict[str, object] = {
+            "desired_image": config.container_image(target),
+            "image": info.image if info else None,
+            "status": info.status if info else None,
+            "published_ports": published_ports,
+            "operation": operations.get(target.id),
+            "endpoints": endpoints,
         }
-        row = {
-            **asdict(info.target),
-            "container_id": info.container_id,
-            "image": info.image,
-            "status": info.status,
-            "published_ports": info.published_ports,
-            "endpoints": [
-                {
-                    "target": port,
-                    "local": entry.local,
-                    "published": entry.publication.published,
-                    "host_ip": entry.publication.host_ip,
-                    "ready": port in ready,
-                }
-                for port, entry in entries.items()
-            ],
-        }
-        if info.target.kind == "workspace":
-            row["ssh_ready"] = WORKSPACE_SSH_PORT in ready and ssh_files.enrolled(
-                info.target, info.container_id
+        if target.kind == "workspace":
+            alias = target.ssh_alias
+            open_path = quote(config.projects[target.name].resolved_open_path(), safe="/")
+            row["ssh_command"] = f"ssh {alias}"
+            row["vscode_url"] = f"vscode://vscode-remote/ssh-remote+{quote(alias)}{open_path}"
+            row["ssh_ready"] = (
+                info is not None
+                and any(
+                    entry["target"] == WORKSPACE_SSH_PORT and entry["ready"] for entry in endpoints
+                )
+                and ssh_files.enrolled(target, info.container_id)
             )
-        rows.append(row)
+        rows[target.kind][target.name] = row
     return {
         "host": host,
-        "status": "online",
-        "error": None if forwarding else "TCP forwarding connection is unavailable",
-        "containers": rows,
-        "operations": operations,
+        "status": status,
+        "error": error,
+        "container_count": len(inventory),
+        "busy": any(op.status != "failed" for op in operations.values()),
+        "placements": rows,
     }
 
 
@@ -164,14 +150,14 @@ def create_router(runtime: Runtime) -> APIRouter:
         response.headers["Cache-Control"] = "no-store"
         return {"logs": operations.redact(deploy.read_logs(runtime.hosts[target.host], target))}
 
-    def remove(target: Target, *, purge: bool) -> dict[str, bool]:
-        removed, data_removed = run_now(
+    def remove(target: Target) -> dict[str, bool]:
+        removed = run_now(
             target,
             lambda stage: deploy.remove_target(
-                config, runtime.hosts[target.host], runtime.tokens, target, purge=purge, stage=stage
+                config, runtime.hosts[target.host], runtime.tokens, target, stage=stage
             ),
         )
-        return {"removed": removed, "data_removed": data_removed}
+        return {"removed": removed}
 
     @api.get("/dashboard")
     def dashboard(response: Response) -> dict[str, object]:
@@ -210,12 +196,8 @@ def create_router(runtime: Runtime) -> APIRouter:
         return _deploy_workspace(project, host, mode="rebuild", background=background)
 
     @api.delete("/workspaces/{project}/{host}")
-    def delete_workspace(
-        project: IdPath,
-        host: HostPath,
-        purge: Annotated[bool, Query()] = False,
-    ) -> dict[str, bool]:
-        return remove(config.require_target("workspace", project, host), purge=purge)
+    def delete_workspace(project: IdPath, host: HostPath) -> dict[str, bool]:
+        return remove(config.require_target("workspace", project, host))
 
     @api.get("/workspaces/{project}/{host}/logs")
     def workspace_logs(project: IdPath, host: HostPath, response: Response) -> dict[str, str]:
@@ -254,12 +236,8 @@ def create_router(runtime: Runtime) -> APIRouter:
         )
 
     @api.delete("/services/{service}/{host}")
-    def remove_service(
-        service: IdPath,
-        host: HostPath,
-        purge: Annotated[bool, Query()] = False,
-    ) -> dict[str, bool]:
-        return remove(config.require_target("service", service, host), purge=purge)
+    def remove_service(service: IdPath, host: HostPath) -> dict[str, bool]:
+        return remove(config.require_target("service", service, host))
 
     @api.get("/services/{service}/{host}/logs")
     def service_logs(service: IdPath, host: HostPath, response: Response) -> dict[str, str]:

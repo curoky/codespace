@@ -180,7 +180,6 @@ def test_deploy_and_remove_workspace_uses_cohesive_container_cli(
     exec_calls: list[list[str]] = []
     registered: list[tuple[str, str, str, str, str]] = []
     revoked: list[tuple[str, str, str, str]] = []
-    purged: list[tuple[str, str]] = []
     fake_container = SimpleNamespace(id="1" * 64, stop=lambda **_kw: None, remove=lambda: None)
 
     monkeypatch.setattr(containers, "find_container", lambda _c, _t: None)
@@ -203,7 +202,7 @@ def test_deploy_and_remove_workspace_uses_cohesive_container_cli(
     monkeypatch.setattr(
         containers,
         "remove_data_directory",
-        lambda _c, _img, root, target_path, **_kw: purged.append((root, target_path)),
+        lambda *_: pytest.fail("instance removal must preserve persistent data"),
     )
 
     def fake_exec(_c: object, _name: str, cmd: list[str], **_kw: object) -> tuple[int, str, str]:
@@ -289,16 +288,13 @@ def test_deploy_and_remove_workspace_uses_cohesive_container_cli(
     assert (tmp_path / "known_hosts.d/codespace-workspace-demo.cpu1").is_file()
 
     monkeypatch.setattr(containers, "find_container", lambda _c, _t: fake_container)
-    monkeypatch.setattr(host_commands, "list_data_dirs", lambda _r, root: [f"{root}/demo"])
-    deploy.remove_target(
+    assert deploy.remove_target(
         config,
         connection,  # type: ignore[arg-type]
         {"github": "gh-tok"},
         Target("workspace", "demo", "cpu1"),
-        purge=True,
     )
     assert revoked == [("github", "gh-tok", "curoky/demo", "workspace:demo@cpu1")]
-    assert purged == [("/home/ops/codespace/workspaces", "/home/ops/codespace/workspaces/demo")]
     assert not (tmp_path / "known_hosts.d/codespace-workspace-demo.cpu1").exists()
 
 
@@ -306,11 +302,6 @@ def test_retry_delete_after_provider_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config, connection = _config(), SimpleNamespace(client=object())
-    monkeypatch.setattr(
-        host_commands,
-        "resolve_data_paths",
-        lambda _: host_commands.HostDataPaths("/home/ops/codespace"),
-    )
     remaining = [
         SimpleNamespace(id="a" * 64, stop=lambda **kw: None, remove=lambda: remaining.clear())
     ]
@@ -327,19 +318,17 @@ def test_retry_delete_after_provider_failure(
     )
     monkeypatch.setattr(ssh_files, "SSH_KNOWN_HOSTS_DIR", tmp_path)
     monkeypatch.setattr(deploy_keys, "revoke_key", revoke)
-    monkeypatch.setattr(host_commands, "list_data_dirs", lambda *_: [])
     with pytest.raises(RuntimeError, match="failed to revoke"):
         deploy.remove_target(
             config,
             connection,
             {"github": "fixture"},
             Target("workspace", "demo", "cpu1"),
-            purge=True,
         )
     assert not remaining
-    assert deploy.remove_target(
-        config, connection, {"github": "fixture"}, Target("workspace", "demo", "cpu1"), purge=True
-    ) == (False, False)
+    assert not deploy.remove_target(
+        config, connection, {"github": "fixture"}, Target("workspace", "demo", "cpu1")
+    )
     assert revoked == ["workspace:demo@cpu1", "workspace:demo@cpu1"]
 
 
@@ -426,4 +415,4 @@ def test_invalid_registration_fails_before_stopping_workspace(
     instance = SimpleNamespace(id="a" * 64, stop=lambda **_: pytest.fail("unexpected stop"))
     monkeypatch.setattr(containers, "find_container", lambda *_: instance)
     with pytest.raises(ValueError, match="invalid Workspace SSH registration"):
-        deploy.remove_target(_config(), SimpleNamespace(client=object()), {}, target, purge=False)
+        deploy.remove_target(_config(), SimpleNamespace(client=object()), {}, target)

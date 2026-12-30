@@ -1,4 +1,4 @@
-"""Dry-run-first Host maintenance commands: secrets, toolpack, workspaces, and deploy keys."""
+"""Dry-run-first Host maintenance commands for secrets, Toolpack, data, and deploy keys."""
 
 from __future__ import annotations
 
@@ -18,7 +18,6 @@ from podman.errors import NotFound
 from control import containers, deploy_keys
 from control import host as host_commands
 from control.config.credentials import load_tokens, load_workspace_key, redact
-from control.config.options import container_secret_names
 from control.config.schema import (
     WORKSPACE_KEY_SECRET,
     Config,
@@ -27,7 +26,7 @@ from control.config.schema import (
     Target,
     load_config,
 )
-from control.errors import ResourceConflict, describe_error
+from control.errors import ResourceConflict, ResourceNotFound, describe_error
 from control.host import HostConnection, acquire_host_lock
 
 _DIGEST_MARKER = ".codespace-toolpack-digest"
@@ -43,10 +42,9 @@ def sync_secrets(config: Config, connection: HostConnection, *, apply: bool) -> 
     host = connection.name
     values = {name: value.encode() for name, value in config.secrets.items()}
     if any(
-        WORKSPACE_KEY_SECRET
-        in container_secret_names(config.resolved_container(Target("workspace", project_id, host)))
-        for project_id, project in config.projects.items()
-        if host in project.hosts
+        config.uses_secret(target, WORKSPACE_KEY_SECRET)
+        for target in config.placements
+        if target.host == host and target.kind == "workspace"
     ):
         values[WORKSPACE_KEY_SECRET] = load_workspace_key()
     if not values:
@@ -154,27 +152,33 @@ def _fill_toolpack(
         raise RuntimeError(f"Toolpack fill failed ({code}): {detail}")
 
 
-def prune_workspaces(config: Config, connection: HostConnection, *, apply: bool) -> Rows:
+def prune_data(
+    config: Config, connection: HostConnection, *, target: Target | None, apply: bool
+) -> Rows:
     host = connection.name
     data = host_commands.resolve_data_paths(connection)
-    root = data.resource_root("workspace")
+    kind = target.kind if target is not None else "workspace"
+    root = data.resource_root(kind)
     paths = host_commands.list_data_dirs(connection, root)
+    if target is not None:
+        selected_path = data.for_target(target)
+        paths = [path for path in paths if path == selected_path]
     if not paths:
         return []
     client = connection.client
-    workspaces = {
-        target.container_name: PurePosixPath(data.for_target(target))
-        for target in config.placements
-        if target.kind == "workspace" and target.host == host
+    directories = {
+        placement.container_name: PurePosixPath(data.for_target(placement))
+        for placement in config.placements
+        if placement.kind == kind and placement.host == host
     }
-    managed = set(workspaces.values())
+    managed = set(directories.values())
     references: set[PurePosixPath] = set()
     for item in client.containers.list(all=True):
         try:
             item.reload()
         except NotFound:
             continue
-        if path := workspaces.get(item.name):
+        if path := directories.get(item.name):
             references.add(path)
         for mount in item.attrs["Mounts"] or ():
             if mount["Type"] == "bind":
@@ -229,14 +233,17 @@ def prune_deploy_keys(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run a maintenance command against Control Hosts")
     parser.add_argument(
-        "action", choices=["sync-secrets", "sync-toolpack", "prune-workspaces", "prune-deploy-keys"]
+        "action", choices=["sync-secrets", "sync-toolpack", "prune-data", "prune-deploy-keys"]
     )
     parser.add_argument("--host", help="operate on one Host (default: all configured Hosts)")
+    parser.add_argument("--target", help="prune one workspace:NAME or service:NAME on --host")
     parser.add_argument("--apply", action="store_true", help="apply changes (default: preview)")
     parser.add_argument("--force", action="store_true", help="refill the Toolpack volume")
     args = parser.parse_args(argv)
     if args.force and args.action != "sync-toolpack":
         parser.error("--force requires sync-toolpack")
+    if args.target is not None and (args.action != "prune-data" or args.host is None):
+        parser.error("--target requires prune-data and --host")
 
     try:
         config = load_config()
@@ -248,6 +255,15 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if args.host is not None and args.host not in config.hosts:
         parser.error(f"unknown Host {args.host!r}")
+    target = None
+    if args.target is not None:
+        kind, _, name = args.target.partition(":")
+        if kind not in ("workspace", "service") or not name:
+            parser.error("--target must be workspace:NAME or service:NAME")
+        try:
+            target = config.require_target(kind, name, args.host)
+        except ResourceNotFound as exc:
+            parser.error(str(exc))
     hosts = [args.host] if args.host is not None else sorted(config.hosts)
     secrets = (*tokens.values(), *config.secrets.values())
 
@@ -259,8 +275,8 @@ def main(argv: list[str] | None = None) -> int:
                         rows = sync_secrets(config, connection, apply=args.apply)
                     case "sync-toolpack":
                         rows = sync_toolpack(config, connection, apply=args.apply, force=args.force)
-                    case "prune-workspaces":
-                        rows = prune_workspaces(config, connection, apply=args.apply)
+                    case "prune-data":
+                        rows = prune_data(config, connection, target=target, apply=args.apply)
                     case _:
                         rows = prune_deploy_keys(config, connection, tokens, apply=args.apply)
                 return {"host": host, "status": "ok", "items": rows}

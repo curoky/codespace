@@ -9,7 +9,6 @@ import pytest
 from podman.domain.containers_create import CreateMixin
 
 from control.config import credentials
-from control.config.options import resolve_container_run
 from control.config.schema import Config, Target, load_config
 
 _EXAMPLE_CONFIG = Path(__file__).resolve().parents[1] / "deployment.example.yaml"
@@ -122,32 +121,20 @@ def test_example_config_is_valid() -> None:
     entry = config.placements[Target("workspace", "standalone-binaries", "cpu1")].endpoints[8040]
     assert entry.local == 50010 and entry.publication.published == 50010
     # Every example container config resolves to a valid podman-py payload without translation loss.
-    for project_id, project in config.projects.items():
-        for host in project.hosts:
-            target = Target("workspace", project_id, host)
-            image, _policy, opts, _dirs = resolve_container_run(
-                config.resolved_container(target), f"/data/workspaces/{project_id}"
-            )
-            payload = CreateMixin._render_payload(
-                {**opts, "image": image, "name": target.container_name}
-            )
-            assert payload["image"] == image
-    for service_id, service in config.services.items():
-        for host in service.hosts:
-            target = Target("service", service_id, host)
-            image, _policy, opts, _dirs = resolve_container_run(
-                config.resolved_container(target), f"/data/services/{service_id}"
-            )
-            payload = CreateMixin._render_payload(
-                {**opts, "image": image, "name": target.container_name}
-            )
-            assert payload["image"] == image
+    for target in config.placements:
+        image, _policy, opts, _dirs = config.container_run(
+            target, f"/data/{target.kind}s/{target.name}"
+        )
+        payload = CreateMixin._render_payload(
+            {**opts, "image": image, "name": target.container_name}
+        )
+        assert payload["image"] == image
 
 
 def test_workspace_mounts_are_independent_of_encryption_mode() -> None:
     config = Config.model_validate(_base_config())
-    plain = config.resolved_container(Target("workspace", "plain", "cpu1"))
-    _image, _policy, opts, data_dirs = resolve_container_run(plain, "/data/workspaces/plain")
+    plain = Target("workspace", "plain", "cpu1")
+    _image, _policy, opts, data_dirs = config.container_run(plain, "/data/workspaces/plain")
     mounts = {(m["source"], m["target"]) for m in opts["mounts"]}
     assert ("/data/workspaces/plain/workspace.plain", "/workspace.plain") in mounts
     assert ("/data/workspaces/plain/workspace.enc", "/workspace.enc") in mounts
@@ -161,8 +148,13 @@ def test_workspace_mounts_are_independent_of_encryption_mode() -> None:
         "CODESPACE_WORKSPACE_ENCRYPT": "false",
     }
 
-    encrypted = config.resolved_container(Target("workspace", "encrypted", "cpu1"))
-    _img, _pol, enc_opts, _dirs = resolve_container_run(encrypted, "/data/workspaces/encrypted")
+    opts["environment"]["BASE"] = "modified"
+    _, _, next_opts, next_dirs = config.container_run(plain, "/other/plain")
+    assert next_opts["environment"]["BASE"] == "1"
+    assert "/other/plain/workspace.plain" in next_dirs
+
+    encrypted = Target("workspace", "encrypted", "cpu1")
+    _img, _pol, enc_opts, _dirs = config.container_run(encrypted, "/data/workspaces/encrypted")
     assert {m["target"] for m in enc_opts["mounts"]} >= {"/workspace.plain", "/workspace.enc"}
     assert enc_opts["environment"]["CODESPACE_WORKSPACE_ENCRYPT"] == "true"
 
@@ -201,8 +193,8 @@ def test_native_container_options_pass_through() -> None:
         }
     )
     config = Config.model_validate(raw)
-    image, _policy, opts, _dirs = resolve_container_run(
-        config.resolved_container(Target("workspace", "plain", "cpu1")), "/data/ws"
+    image, _policy, opts, _dirs = config.container_run(
+        Target("workspace", "plain", "cpu1"), "/data/ws"
     )
     payload = CreateMixin._render_payload(
         {**opts, "image": image, "name": "codespace-workspace-plain"}

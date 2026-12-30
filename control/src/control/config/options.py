@@ -95,35 +95,22 @@ def container_secret_names(container: Mapping[str, Any]) -> list[str]:
 
 
 def resolve_container_run(
-    container: Mapping[str, Any],
+    container: ContainerOptions,
     data_path: str,
 ) -> tuple[str, PullPolicy, ContainerOptions, list[str]]:
-    options: ContainerOptions = copy.deepcopy(dict(container))
+    options = copy.deepcopy(container)
     image = options.pop("image")
     pull_policy = options.pop("pull_policy", "missing")
 
     root = PurePosixPath(data_path)
     data_dirs = []
-    mounts = []
-    volumes = {}
-    for mount in options.pop("mounts", []):
+    for mount in options.get("mounts", []):
+        if mount["type"] != "bind":
+            continue
         source = mount["source"]
-        if mount["type"] == "volume":
-            volumes[source] = {
-                "bind": mount["target"],
-                "mode": "ro" if mount.get("read_only") else "rw",
-            }
-        else:
-            if mount["type"] == "bind":
-                if source.startswith(RESOURCE_DATA_PLACEHOLDER):
-                    source = data_path + source.removeprefix(RESOURCE_DATA_PLACEHOLDER)
-                    mount["source"] = source
-                if PurePosixPath(source).is_relative_to(root):
-                    data_dirs.append(source)
-            mounts.append(mount)
-
-    if mounts:
-        options["mounts"] = mounts
-    if volumes:
-        options["volumes"] = volumes
+        if source.startswith(RESOURCE_DATA_PLACEHOLDER):
+            source = data_path + source.removeprefix(RESOURCE_DATA_PLACEHOLDER)
+            mount["source"] = source
+        if PurePosixPath(source).is_relative_to(root):
+            data_dirs.append(source)
     return image, pull_policy, options, data_dirs

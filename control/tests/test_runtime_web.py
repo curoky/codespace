@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from podman.errors import NotFound
 from pydantic import SecretStr
 
-from control import containers, deploy, deploy_keys, maintenance, server
+from control import containers, deploy, deploy_keys, maintenance, ssh_files
 from control import host as host_commands
 from control.config import credentials
 from control.config.ports import PublishedPort
@@ -97,27 +97,24 @@ def test_operation_store_exclusivity_and_failure_dismiss() -> None:
 
 def test_web_dashboard_endpoints_and_t3_same_origin(monkeypatch: pytest.MonkeyPatch) -> None:
     config = _config()
-    layout_calls = []
-    render_layout = server.dashboard_layout
-
-    def counted_layout(config: Config) -> dict[str, object]:
-        layout_calls.append(config)
-        return render_layout(config)
-
-    monkeypatch.setattr(server, "dashboard_layout", counted_layout)
+    ws_target = Target("workspace", "demo", "cpu1")
     items = [
         ContainerInfo(
-            Target("workspace", "demo", "cpu1"),
+            ws_target,
             "w-1",
             "img:ws",
             "running",
             [
+                PublishedPort(22, 41000, "127.0.0.1"),
                 PublishedPort(8040, 38040, "0.0.0.0", "tcp"),  # noqa: S104
                 PublishedPort(8007, 41002, "127.0.0.1", "tcp"),
             ],
         ),
         ContainerInfo(Target("service", "vllm", "cpu1"), "s-1", "img:svc", "running"),
     ]
+    monkeypatch.setattr(
+        ssh_files, "enrolled", lambda target, cid: (target, cid) == (ws_target, "w-1")
+    )
     monkeypatch.setattr(containers, "list_containers", lambda _c, _h, **_kw: items)
     monkeypatch.setattr(
         deploy,
@@ -145,14 +142,17 @@ def test_web_dashboard_endpoints_and_t3_same_origin(monkeypatch: pytest.MonkeyPa
     assert res.status_code == 200
     assert res.headers["cache-control"] == "no-store"
     data = res.json()
-    assert client.get("/api/dashboard").json() == data
-    assert layout_calls == [config]
     assert data["projects"][0]["sources"] == ["github:curoky/demo"]
+    assert data["projects"][0]["hosts"] == ["cpu1"]
     assert data["hosts"] == ["cpu1"]
-    assert data["projects"][0]["hosts"][0]["ssh_command"] == "ssh codespace-workspace-demo.cpu1"
     live = client.get("/api/hosts/cpu1").json()
     assert live["status"] == "online"
-    ws, service = live["containers"]
+    assert live["container_count"] == 2
+    ws = live["placements"]["workspace"]["demo"]
+    service = live["placements"]["service"]["vllm"]
+    assert ws["ssh_command"] == "ssh codespace-workspace-demo.cpu1"
+    assert ws["ssh_ready"]
+    assert ws["status"] == "running" and ws["operation"] is None
     entries = {item["target"]: item for item in ws["endpoints"]}
     assert entries[8040]["local"] == 50010
     assert not entries[8040]["ready"]  # Existing instance still publishes its old Host port.
@@ -164,7 +164,9 @@ def test_web_dashboard_endpoints_and_t3_same_origin(monkeypatch: pytest.MonkeyPa
     live = client.get("/api/hosts/cpu1").json()
     assert live["status"] == "online"
     assert live["error"] == "TCP forwarding connection is unavailable"
-    assert all(not entry["ready"] for row in live["containers"] for entry in row["endpoints"])
+    ws = live["placements"]["workspace"]["demo"]
+    assert not ws["ssh_ready"]
+    assert all(not entry["ready"] for entry in ws["endpoints"])
 
     # Cross-origin T3 pairing is rejected.
     bad = client.post("/api/workspaces/demo/cpu1/pair-t3", headers={"origin": "http://evil"})
@@ -200,14 +202,28 @@ def test_dashboard_finishes_loading_and_reports_a_successful_delete(
 
     instance = SimpleNamespace(id=service.container_id, stop=stop, remove=fail_remove)
     monkeypatch.setattr(containers, "find_container", lambda *_: instance)
-    assert api.get("/api/hosts/cpu1").json()["containers"][0]["status"] == "running"
+    live = api.get("/api/hosts/cpu1").json()
+    assert live["placements"]["service"]["vllm"]["status"] == "running"
+    assert live["placements"]["workspace"]["demo"]["status"] is None
+    runtime.operations.reserve(service.target)
+    live = api.get("/api/hosts/cpu1").json()
+    assert live["busy"]
+    assert live["placements"]["service"]["vllm"]["operation"]["status"] == "queued"
+    with runtime.operations.run(service.target):
+        pass
 
     url = "/api/services/vllm/cpu1"
     assert api.delete(url).status_code == 500
-    assert api.get("/api/hosts/cpu1").json()["containers"][0]["status"] == "exited"
+    live = api.get("/api/hosts/cpu1").json()
+    row = live["placements"]["service"]["vllm"]
+    assert row["status"] == "exited" and row["operation"]["status"] == "failed"
+    assert not live["busy"]
     instance.remove = instances.clear
-    assert api.delete(url).json() == {"removed": True, "data_removed": False}
-    assert api.get("/api/hosts/cpu1").json()["containers"] == []
+    assert api.delete(url).json() == {"removed": True}
+    live = api.get("/api/hosts/cpu1").json()
+    assert live["container_count"] == 0
+    row = live["placements"]["service"]["vllm"]
+    assert row["status"] is None and row["operation"] is None
 
 
 @pytest.mark.parametrize(
@@ -342,7 +358,7 @@ def test_maintenance_secrets_and_prune(tmp_path: Path, monkeypatch: pytest.Monke
     assert created_secrets == {"hf_token": b"hf-secret"}
 
     connection.name = "cpu1"
-    rows = maintenance.prune_workspaces(config, connection, apply=True)
+    rows = maintenance.prune_data(config, connection, target=None, apply=True)
     assert {"path": f"{root}/backups", "in_use": "unmanaged"} in rows
     assert {"path": f"{root}/shared", "in_use": "yes"} in rows
     assert deleted_dirs == [
@@ -356,6 +372,54 @@ def test_maintenance_secrets_and_prune(tmp_path: Path, monkeypatch: pytest.Monke
     monkeypatch.setattr(containers, "list_containers", lambda _c, _h, **_kw: [])
     maintenance.prune_deploy_keys(config, connection, {"github": "gh-tok"}, apply=True)
     assert deleted_keys == [("github", "curoky/demo", [1])]
+
+
+def test_prune_data_cli_targets_only_idle_service_data(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = _config()
+    data = host_commands.HostDataPaths("/home/ops/codespace")
+    root = data.resource_root("service")
+    path = f"{root}/vllm"
+    mounted = SimpleNamespace(
+        name="other-container",
+        reload=lambda: None,
+        attrs={"Mounts": [{"Type": "bind", "Source": f"{path}/cache"}]},
+    )
+    references = [mounted]
+    client = SimpleNamespace(containers=SimpleNamespace(list=lambda *, all: references.copy()))
+    monkeypatch.setattr(maintenance, "load_config", lambda: config)
+    monkeypatch.setattr(
+        maintenance,
+        "HostConnection",
+        lambda name: SimpleNamespace(name=name, client=client, close=lambda: None),
+    )
+    monkeypatch.setattr(host_commands, "resolve_data_paths", lambda _: data)
+    monkeypatch.setattr(
+        host_commands,
+        "list_data_dirs",
+        lambda _connection, parent: [f"{parent}/vllm", f"{parent}/other"],
+    )
+    deleted = []
+    monkeypatch.setattr(
+        containers,
+        "remove_data_directory",
+        lambda _client, _image, root, path: deleted.append((root, path)),
+    )
+
+    command = ["prune-data", "--host", "cpu1", "--target", "service:vllm"]
+    assert maintenance.main([*command, "--apply"]) == 0
+    assert json.loads(capsys.readouterr().out)["hosts"][0]["items"] == [
+        {"path": path, "in_use": "yes"}
+    ]
+    references.clear()
+    assert maintenance.main(command) == 0
+    assert json.loads(capsys.readouterr().out)["hosts"][0]["items"] == [
+        {"path": path, "in_use": "no"}
+    ]
+    assert deleted == []
+    assert maintenance.main([*command, "--apply"]) == 0
+    assert deleted == [(root, path)]
 
 
 def test_maintenance_error_preserves_suppressed_context(monkeypatch: pytest.MonkeyPatch) -> None:
