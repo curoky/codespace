@@ -9,7 +9,8 @@ Service 和访问它们的 SSH 转发。整个 Control 容器一起替换。镜�
 
 - 每个 `(project/service, host)` 至多一个实例。[部署配置](config.example.yaml) 及其
   [schema](src/control/config/schema.py) 定义 placement 和固定端口。`container` 使用 podman-py 字段名，
-  bind、tmpfs 和命名卷统一声明在 `mounts`。
+  各层 `mounts` 拼接，目标路径不得重复。Workspace 的 `encrypt` 继承项目默认值，由容器选择
+  `/workspace` 的视图。
 - 独立隧道进程为每台 Host 维护管理和数据两条 OpenSSH master。Server 通过管理 master 和 Podman
   原生 socket 操作 Host，并用数据 master 判断固定 TCP 入口的状态。部署、删除和配对按 Host
   互斥，获取实例后按完整容器 ID 操作。

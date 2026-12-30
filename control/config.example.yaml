@@ -9,7 +9,7 @@
 # defaults to 127.0.0.1.
 # Container options use podman-py keys. Declare bind, tmpfs and named-volume
 # mounts under `mounts`, using type, source and target on each entry.
-# Later layers replace mounts with the same target or bind/volume source.
+# Mounts from all layers are appended. Each target and named volume must be unique.
 # Use `${RESOURCE_DATA}` for bind sources in the deployment's own data directory.
 hosts:
   cpu1:
@@ -46,6 +46,7 @@ hosts:
         - {type: bind, source: '/usr/local/[[mask]]', target: '/usr/local/[[mask]]', read_only: true}
 
 project_defaults:
+  encrypt: true
   toolpack_volume: codespace-toolpack
   toolpack_image: ghcr.io/curoky/codespace:workspace-toolpack
   container:
@@ -68,8 +69,10 @@ project_defaults:
       - {type: tmpfs, source: tmpfs, target: /run, mode: '0755'}
       # Apply a Control Toolpack sync before launching a Workspace that uses this mount.
       - {type: volume, source: codespace-toolpack, target: /opt/toolpack, read_only: true}
-      # Mounting /workspace.enc automatically enables gocryptfs inside the container.
-      - {type: bind, source: '${RESOURCE_DATA}/workspace', target: /workspace.enc}
+      # Before rebuilding an existing Workspace, move its old workspace directory
+      # to workspace.plain or workspace.enc according to its storage mode.
+      - {type: bind, source: '${RESOURCE_DATA}/workspace.plain', target: /workspace.plain}
+      - {type: bind, source: '${RESOURCE_DATA}/workspace.enc', target: /workspace.enc}
       - {type: bind, source: '${RESOURCE_DATA}/podman', target: /opt/podman/data}
       - {type: bind, source: '${RESOURCE_DATA}/cache/.t3', target: /home/x/.t3}
       - {type: bind, source: '${RESOURCE_DATA}/cache/.codex-profile-llmbox/sessions', target: /home/x/.codex-profile-llmbox/sessions}
@@ -88,6 +91,7 @@ project_defaults:
 
 projects:
   codespace:
+    encrypt: false
     source:
       - {type: github, repository: curoky/codespace}
     hosts:
@@ -109,10 +113,6 @@ projects:
           - {target: 22, published: 41020, local: 41020}
           - {target: 8007, published: 41022, local: 41022}
           - {target: 8008, published: 41023, local: 41023}
-    container:
-      mounts:
-        # Replacing the /workspace.enc mount with /workspace disables encryption.
-        - {type: bind, source: '${RESOURCE_DATA}/workspace', target: /workspace}
 
   learn-ml:
     source: [{type: github, repository: curoky/learn-ml}]
@@ -135,6 +135,7 @@ projects:
           - {target: 8008, published: 41043, local: 41043}
 
   standalone-binaries:
+    encrypt: false
     source: [{type: github, repository: curoky/standalone-binaries}]
     hosts:
       cpu1:
@@ -149,9 +150,6 @@ projects:
           - {target: 22, published: 41060, local: 41060}
           - {target: 8007, published: 41062, local: 41062}
           - {target: 8008, published: 41063, local: 41063}
-    container:
-      mounts:
-        - {type: bind, source: '${RESOURCE_DATA}/workspace', target: /workspace}
 
   automation:
     source: [{type: github, repository: curoky/automation}]
@@ -180,6 +178,7 @@ projects:
           - {target: 8008, published: 41093, local: 41093}
 
   private-repo:
+    encrypt: false
     source: [{type: git, url: "git@git.example.com:team/private-repo"}]
     hosts:
       cpu1:
@@ -192,8 +191,6 @@ projects:
     open_path: /workspace
     container:
       image: registry.example.com/base/dev-image:latest
-      mounts:
-        - {type: bind, source: '${RESOURCE_DATA}/workspace', target: /workspace}
 
   gitlab-repo:
     source: [{type: gitlab, repository: example-group/example-project}]

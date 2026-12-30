@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import re
 from collections import defaultdict
 from dataclasses import dataclass
@@ -15,13 +16,14 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StrictBool,
     model_validator,
 )
 
 from control.config.options import (
     ContainerConfig,
     ContainerOptions,
-    merge_container,
+    MountOptions,
 )
 from control.config.ports import Placement, PortMapping
 from control.errors import ResourceNotFound
@@ -150,12 +152,14 @@ class HostConfig(FrozenModel):
 
 
 class ProjectDefaults(FrozenModel):
+    encrypt: StrictBool = True
     toolpack_image: NonBlankString | None = None
     toolpack_volume: NonBlankString = "codespace-toolpack"
     container: ContainerConfig = Field(default_factory=dict)
 
 
 class ProjectConfig(FrozenModel):
+    encrypt: StrictBool | None = None
     description: NonBlankString | None = None
     source: list[Source] = Field(default_factory=list)
     hosts: dict[HostId, Placement]
@@ -265,18 +269,46 @@ class Config(FrozenModel):
 
     def resolved_container(self, target: Target) -> ContainerOptions:
         host_container = self.hosts[target.host].container
-        if target.kind == "workspace":
-            container = merge_container(
-                self.project_defaults.container,
-                host_container,
-                self.projects[target.name].container,
-            )
+        project = self.projects[target.name] if target.kind == "workspace" else None
+        if project is not None:
+            layers = (self.project_defaults.container, host_container, project.container)
         else:
-            container = merge_container(host_container, self.services[target.name].container)
+            layers = (host_container, self.services[target.name].container)
+
+        container: ContainerOptions = {}
+        environment: dict[str, str] = {}
+        mounts: list[MountOptions] = []
+        for layer in layers:
+            if layer is None:
+                continue
+            container.update({key: value for key, value in layer.items() if value is not None})
+            environment.update(layer.get("environment", {}))
+            mounts.extend(layer.get("mounts", []))
+
+        targets: set[str] = set()
+        volumes: set[str] = set()
+        for mount in mounts:
+            mount_target = "/" + str(PurePosixPath(mount["target"])).lstrip("/")
+            if mount_target in targets:
+                raise ValueError(f"{target.id} has duplicate mount target {mount_target!r}")
+            targets.add(mount_target)
+            if mount["type"] == "volume":
+                source = mount["source"]
+                if source in volumes:
+                    raise ValueError(f"{target.id} has duplicate volume source {source!r}")
+                volumes.add(source)
+
+        if "mounts" in container:
+            container["mounts"] = mounts
+        if project is not None:
+            encrypt = self.project_defaults.encrypt if project.encrypt is None else project.encrypt
+            environment["CODESPACE_WORKSPACE_ENCRYPT"] = "true" if encrypt else "false"
+        if environment or "environment" in container:
+            container["environment"] = environment
         placement = self.placements[target]
         if placement.ports:
             container["ports"] = placement.podman_bindings()
-        return container
+        return copy.deepcopy(container)
 
     def container_image(self, target: Target) -> str:
         image = self.resolved_container(target).get("image")
@@ -296,10 +328,8 @@ class Config(FrozenModel):
         return self.projects[project].resolved_open_path()
 
     def workspace_helper_image(self, host: str) -> str:
-        image = merge_container(
-            self.project_defaults.container,
-            self.hosts[host].container,
-        ).get("image")
+        host_container = self.hosts[host].container or {}
+        image = host_container.get("image", self.project_defaults.container.get("image"))
         if not isinstance(image, str) or not image.strip():
             raise ValueError(f"missing default workspace image for host {host!r}")
         return image

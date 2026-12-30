@@ -34,9 +34,14 @@ def _config() -> Config:
                     "mounts": [
                         {
                             "type": "bind",
-                            "source": "${RESOURCE_DATA}/workspace",
+                            "source": "${RESOURCE_DATA}/workspace.plain",
+                            "target": "/workspace.plain",
+                        },
+                        {
+                            "type": "bind",
+                            "source": "${RESOURCE_DATA}/workspace.enc",
                             "target": "/workspace.enc",
-                        }
+                        },
                     ],
                 },
             },
@@ -198,7 +203,7 @@ def test_deploy_and_remove_workspace_uses_cohesive_container_cli(
     assert len(created_calls) == 1
     _target, _image, options, hostname = created_calls[0]
     assert hostname == "space-demo-cpu1"
-    assert options["environment"] == {"CORP_IP": "10.0.0.1"}
+    assert options["environment"] == {"CORP_IP": "10.0.0.1", "CODESPACE_WORKSPACE_ENCRYPT": "true"}
     assert exec_calls == [
         [
             "/opt/codespace/bin/workspace",

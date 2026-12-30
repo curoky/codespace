@@ -34,13 +34,19 @@ def _base_config() -> dict[str, object]:
             "h100": {"container": {"devices": ["nvidia.com/gpu=all"]}},
         },
         "project_defaults": {
+            "encrypt": True,
             "toolpack_image": "ghcr.io/curoky/codespace:workspace-toolpack",
             "container": {
                 "image": "ghcr.io/curoky/codespace:workspace-debian13",
                 "mounts": [
                     {
                         "type": "bind",
-                        "source": "${RESOURCE_DATA}/workspace",
+                        "source": "${RESOURCE_DATA}/workspace.plain",
+                        "target": "/workspace.plain",
+                    },
+                    {
+                        "type": "bind",
+                        "source": "${RESOURCE_DATA}/workspace.enc",
                         "target": "/workspace.enc",
                     },
                     {
@@ -54,6 +60,7 @@ def _base_config() -> dict[str, object]:
         },
         "projects": {
             "plain": {
+                "encrypt": False,
                 "hosts": {
                     "cpu1": {
                         "ports": [
@@ -67,8 +74,8 @@ def _base_config() -> dict[str, object]:
                     "mounts": [
                         {
                             "type": "bind",
-                            "source": "${RESOURCE_DATA}/workspace",
-                            "target": "/workspace",
+                            "source": "/etc/krb5.conf",
+                            "target": "/etc/krb5-copy.conf",
                         }
                     ],
                     "environment": {"SHARED": "override"},
@@ -137,20 +144,34 @@ def test_example_config_is_valid() -> None:
             assert payload["image"] == image
 
 
-def test_mount_and_env_layering_replaces_workspace_mount() -> None:
+def test_workspace_mounts_are_independent_of_encryption_mode() -> None:
     config = Config.model_validate(_base_config())
     plain = config.resolved_container(Target("workspace", "plain", "cpu1"))
     _image, _policy, opts, data_dirs = resolve_container_run(plain, "/data/workspaces/plain")
     mounts = {(m["source"], m["target"]) for m in opts["mounts"]}
-    assert ("/data/workspaces/plain/workspace", "/workspace") in mounts
-    assert ("/data/workspaces/plain/workspace", "/workspace.enc") not in mounts
+    assert ("/data/workspaces/plain/workspace.plain", "/workspace.plain") in mounts
+    assert ("/data/workspaces/plain/workspace.enc", "/workspace.enc") in mounts
     assert ("/etc/krb5.conf", "/etc/krb5.conf") in mounts
-    assert "/data/workspaces/plain/workspace" in data_dirs
-    assert opts["environment"] == {"BASE": "1", "SHARED": "override"}
+    assert ("/etc/krb5.conf", "/etc/krb5-copy.conf") in mounts
+    assert "/data/workspaces/plain/workspace.plain" in data_dirs
+    assert "/data/workspaces/plain/workspace.enc" in data_dirs
+    assert opts["environment"] == {
+        "BASE": "1",
+        "SHARED": "override",
+        "CODESPACE_WORKSPACE_ENCRYPT": "false",
+    }
 
     encrypted = config.resolved_container(Target("workspace", "encrypted", "cpu1"))
     _img, _pol, enc_opts, _dirs = resolve_container_run(encrypted, "/data/workspaces/encrypted")
-    assert any(m["target"] == "/workspace.enc" for m in enc_opts["mounts"])
+    assert {m["target"] for m in enc_opts["mounts"]} >= {"/workspace.plain", "/workspace.enc"}
+    assert enc_opts["environment"]["CODESPACE_WORKSPACE_ENCRYPT"] == "true"
+
+
+def test_config_rejects_duplicate_mount_targets_across_layers() -> None:
+    raw = _base_config()
+    raw["projects"]["plain"]["container"]["mounts"][0]["target"] = "/etc/krb5.conf/"  # type: ignore[index]
+    with pytest.raises(ValueError, match=r"duplicate mount target '/etc/krb5\.conf'"):
+        Config.model_validate(raw)
 
 
 def test_native_container_options_pass_through() -> None:

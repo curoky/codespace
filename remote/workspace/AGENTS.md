@@ -30,9 +30,11 @@
 - **启动**：容器由 s6 PID 1 启动 `default`；WSL 保留 Microsoft `/init`，由
   [boot helper](rootfs/opt/wsl/boot.sh) 从同一份构建期 graph 启动 `wsl`，不经控制面注入配置。
   改 bundle 时同时核对传递依赖及所需的 secret、挂载和环境输入。
-- **服务就绪**：挂载就绪依赖写入 [s6 graph](rootfs/etc/s6/s6-rc.d/)。T3 等待工作区挂载和
-  LLMBox profile/auth，不等待私有工具安装。容器运行期不依赖控制面注入的专用环境变量
-  （加密按 `/workspace.enc` 挂载点自检测，T3 label 未设时回退容器 hostname）。
+- **服务就绪**：挂载就绪依赖写入 [s6 graph](rootfs/etc/s6/s6-rc.d/)。受管容器通过
+  `CODESPACE_WORKSPACE_ENCRYPT` 选择 `/workspace` 的视图，明文链接到 `/workspace.plain`，
+  加密通过 gocryptfs 从 `/workspace.enc` 挂载。无挂载的 WSL 和独立容器使用本地
+  `/workspace`。T3 等待工作区就绪和 LLMBox profile/auth，与私有工具安装独立。
+  T3 label 未设时使用容器 hostname。
   各 job 启动时解密自己目录下的密文，明文写在密文旁，s6 停止时不删除。
   [hosts-init](rootfs/etc/s6/s6-rc.d/init/hosts-init/) 将原 `/etc/hosts` 备份为
   `/etc/hosts.bk`，再原样追加解密后的条目，保留 Podman 或 WSL 生成的内容，不去重。

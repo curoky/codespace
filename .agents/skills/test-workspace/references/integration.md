@@ -56,7 +56,10 @@ Credential Share 使用独立的空 WebDAV 目录，不发布端口；它足够�
 若修改了 Credential Share 或共享 s6，用本地构建的受影响镜像替换引用。
 
 需要从外部测 SSH 时，启动时加 `--publish 127.0.0.1::22`，用 `podman port` 查实际端口；
-客户端私钥留在客户端。测加密挂载时另起容器，挂载独立可写的 `/workspace.enc`（容器自动启用 gocryptfs）。
+客户端私钥留在客户端。验证受管挂载时另起容器，使用独立可写的 `/workspace.plain` 和
+`/workspace.enc`，分别传入 `--env CODESPACE_WORKSPACE_ENCRYPT=false` 和
+`--env CODESPACE_WORKSPACE_ENCRYPT=true`。确认明文模式只写明文目录，加密模式下
+`/workspace` 是 FUSE 挂载，明文目录未被写入，两种模式均可重启读回。
 启动后按 [Validation Checklist](validation.md) 检查。
 
 ## Toolpack

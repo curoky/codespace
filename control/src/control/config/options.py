@@ -1,4 +1,4 @@
-"""Layer native Podman options and resolve resource mount paths at deployment."""
+"""Validate native Podman options and resolve resource mount paths at deployment."""
 
 from __future__ import annotations
 
@@ -88,37 +88,6 @@ def _validate_container_layer(options: ContainerLayer) -> ContainerLayer:
 
 
 type ContainerConfig = Annotated[ContainerLayer, AfterValidator(_validate_container_layer)]
-
-
-def merge_container(*layers: Mapping[str, Any] | None) -> ContainerOptions:
-    """Overlay options by key, environment by name, and mounts by source or target."""
-    merged: ContainerOptions = {}
-    for layer in layers:
-        if layer is None:
-            continue
-        for key, value in layer.items():
-            if value is None:
-                continue
-            if key == "environment":
-                merged.setdefault("environment", {}).update(value)
-            elif key == "mounts":
-                entries = merged.setdefault("mounts", [])
-                if not value:
-                    entries.clear()
-                for mount in value:
-                    for index, entry in enumerate(entries):
-                        if entry["target"] == mount["target"] or (
-                            mount["type"] != "tmpfs"
-                            and entry["type"] == mount["type"]
-                            and entry["source"] == mount["source"]
-                        ):
-                            entries[index] = copy.deepcopy(mount)
-                            break
-                    else:
-                        entries.append(copy.deepcopy(mount))
-            else:
-                merged[key] = copy.deepcopy(value)
-    return merged
 
 
 def container_secret_names(container: Mapping[str, Any]) -> list[str]:
