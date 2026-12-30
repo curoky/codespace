@@ -8,6 +8,7 @@ installs:
     - atuin
     - autoconf
     - automake
+    - b3sum
     # - bash
     - bat
     - bats
@@ -22,6 +23,7 @@ installs:
     - bzip2
     - cacert
     - cloc
+    - cloudflared
     - cmake
     # - cmake_3_27_9
     # - cmake_4_1_2

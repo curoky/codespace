@@ -9,6 +9,7 @@ installs:
     - atuin
     # - autoconf
     # - automake
+    - b3sum
     # - bash
     - bat
     - bats
@@ -20,6 +21,7 @@ installs:
     - bzip2
     # - cacert
     - cloc
+    - cloudflared
     # - colima
     - connect
     - coreutils
