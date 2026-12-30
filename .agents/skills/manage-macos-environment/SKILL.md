@@ -47,6 +47,14 @@ executable 已安装且用户 LaunchAgent 已启动。executable 缺失或源码
 `~/.config/atuin/server.toml`（权限 `0600`）设置 `db_uri`，不把部署值写入 checkout。
 私有 SSH Host 定义放在本机 `~/.ssh/config.d/*.conf`。
 
+## 可选 Apple Container 初始化
+
+默认维护只按 Brewfile 安装或升级 `container`。明确要求初始化时，执行
+`brew services start container` 启用登录时启动，再用
+`"$(brew --prefix container)/bin/container" system status` 等待 API 服务显示 `running`。
+Homebrew 的登录服务不会自动安装 Linux 内核，服务就绪后用同一个 CLI 执行
+`system kernel set --recommended`，再运行一个短生命周期的 Linux 容器验证内核。
+
 ## 认证与验证
 
 首次连接 Workspace、登录私钥缺失或轮换后，确认 csecret 可解密，再在 Home 装配后运行
