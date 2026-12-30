@@ -27,8 +27,8 @@ description: 使用 csecret 读取个人凭据；用户明确要求维护时更�
   启动脚本加密前用 `bash -n` 校验，不依赖交互式 profile，须可重复运行，且不得向 s6 日志输出凭据。
 - Linux 密文更新后须重建 image 或同步副本。控制面启动时从镜像密文解密凭据到 tmpfs。
   更新 provider token 后部署包含新密文的 Control 镜像。向 Host 分发 Workspace key 使用
-  `POST /api/maintenance/secrets/sync`，
-  默认仅预览，执行时提交 JSON `{"apply":true}`。编辑控制面配置时，按 checkout 中
+  Mac 上的 `task control:maintenance -- sync-secrets`，
+  默认仅预览，执行时加 `--apply`。编辑控制面配置时，按 checkout 中
   `control/config.example.yaml` 的命令用同一个 Workspace key 解密
   `control/config.yaml.gpg`，不入 Git。
 - SSH 客户端登录密钥轮换：在仓库外生成 Ed25519 密钥，将加密后的私钥保存到

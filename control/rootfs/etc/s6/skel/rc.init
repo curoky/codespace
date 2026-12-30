@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export PATH="/usr/local/bin:/usr/local/sbin:/usr/local/libexec:/usr/bin:/usr/sbin:/bin:/sbin"
+rm -f /run/s6/container_environment/PATH
+
+runlevel="$1"
+shift
+
+if [[ ${1-} == validate ]]; then
+  runlevel=decrypt
+  set -- /opt/control/.venv/bin/python -Bc '
+from control.config.credentials import load_tokens
+from control.config.schema import load_config
+
+load_tokens(load_config().required_providers())
+'
+fi
+
+status=0
+s6-rc-init -c /etc/s6/db /run/service && s6-rc -v2 -up change "$runlevel" || status=$?
+if ((status == 0)); then
+  (($#)) || exit 0
+  "$@" || status=$?
+fi
+
+printf '%s\n' "$status" >/run/s6-linux-init-container-results/exitcode
+exec s6-linux-init-hpr -h

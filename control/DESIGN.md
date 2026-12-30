@@ -7,23 +7,26 @@
 [镜像构建](Dockerfile) 使用 Debian 和仓库根 context。[Dockerfile.dockerignore](Dockerfile.dockerignore)
 放行 Control 运行时输入和 [csecret](../tools/csecret/AGENTS.md) 的脚本及凭据密文。
 `control/` 的构建输入复制到 `/opt/control/`，uv 按 `.python-version` 安装 Python，并按 `uv.lock`
-同步运行时依赖。[rootfs](rootfs/) 按镜像内的路径组织入口及 s6 服务文件。
-[入口脚本](rootfs/opt/control/init.sh) 从 `CODESPACE_WORKSPACE_KEY` 读取解密口令，清除传给后续进程的环境变量，
-再通过 stdin 交给 csecret。明文位于 tmpfs 的 `/tmp/codespace/`，目录权限为 `0700`，文件为 `0600`。
-Podman 的容器配置保存启动环境，Machine 管理员可以查看。
+同步运行时依赖。[rootfs](rootfs/) 按镜像内的路径组织 s6 服务定义。
+Control 与 Workspace 通过同一份 [s6 安装脚本](../remote/runtime/s6/install-s6.sh) 编译服务数据库、
+生成镜像入口，并复用 [关机和 runlevel hooks](../remote/runtime/s6/shared/skel/)。
+启动时 s6-rc 拉起默认 bundle。Server 和隧道都依赖 [解密 oneshot](rootfs/etc/s6/s6-rc.d/init/decrypt/)。
+Podman 将口令以 `0400` 挂载到 `/run/secrets/codespace_workspace_key`，文件归 Control 运行用户所有。
+解密 oneshot 调用 csecret，直接读取该文件。
+明文位于 tmpfs 的 `/tmp/codespace/`，目录权限为 `0700`，文件为 `0600`。
 
-[启动器](start-container.sh) 在 Mac 的 rootful Podman Machine 中使用同一个镜像 ID 预检和启动。
-预检在隔离网络中使用同一组只读认证挂载，运行解密入口的 `validate` 模式。Podman 验证挂载源可用，
-入口脚本校验配置及必需的 Git provider 凭据。预检通过后才替换运行容器。
+[启动器](start-container.sh) 在 Mac 的 rootful Podman Machine 中使用已安装的镜像直接替换容器。
+Podman 报告镜像和挂载错误，解密失败时容器退出，Server 和隧道进程在读取配置和凭据时报告错误。
+启动失败时，旧容器可能已被移除。
 Podman 根据 Machine 所见 SSH 目录的 UID/GID 运行用户 `x`，Control 共享 Linux VM 的网络。
 Dashboard 和 SSH 固定入口在 VM 中监听，Mac 本机访问依赖容器运行时同号转发到 localhost。
-s6 分别启动 Web 和隧道进程。容器根文件系统只读，SSH socket 位于 tmpfs。
+容器根文件系统只读，`/run` 和 `/tmp` 使用 tmpfs，分别存放 s6 运行状态和 SSH socket 等运行文件。
 
 ## Mounts and file access
 
 Control 只写回 Mac 上的 `~/.ssh/codespace/known_hosts.d/` 和 `~/.ssh/codespace/workspaces/`，
-两者分别作为目录挂载。Web 在前者持久登记 Workspace host 公钥与完整容器 ID，Control 启动时在后者原子更新
-别名。Mac 的 [SSH 配置](../macos/home/.ssh/config) 通过 Include 读取别名并校验公钥。
+两者分别作为目录挂载。Server 在前者持久登记 Workspace host 公钥与完整容器 ID，启动时在后者
+原子替换统一的别名文件 `config`。Mac 的 [SSH 配置](../macos/home/.ssh/config) 通过 Include 读取别名并校验公钥。
 Mac 客户端从 `~/.ssh/codespace-client/` 读取登录私钥和 Git 信任文件。
 
 启动器只读挂载 SSH 主配置、至少一份 `~/.ssh/config.d/*.conf`、Host 信任文件、Devbox2 的跳板配置
@@ -36,15 +39,18 @@ Mac 客户端从 `~/.ssh/codespace-client/` 读取登录私钥和 Git 信任文�
 
 ## SSH connections
 
-隧道进程从配置为每台 Host 建立两条 SSH 连接，分别负责管理和固定 TCP 转发。注册完每条连接的
-监听后才发布其控制 socket。连接断开时按同一配置重连，s6 分别监督 Web 和隧道进程。
-Web 直接使用 `/tmp/codespace/` 下的原生 socket。
+[隧道进程](src/control/tunnel.py) 从配置为每台 Host 建立两条 SSH 连接，分别负责管理和固定 TCP 转发。
+启动 master 时以 `-L` 一次性传入固定转发，OpenSSH 完成监听后在固定路径发布控制 socket。
+Control 使用的 SSH Include 只声明连接和认证设置。`LocalForward`、`RemoteForward` 和
+`DynamicForward` 不适用于这些 Host，固定转发统一在 Control 配置声明。
+连接断开时按同一配置重连，s6 分别监督 Server 和隧道进程。
+Server 和运维 CLI 直接使用 `/tmp/codespace/` 下的原生管理 socket。
 
 | Socket | 用途 |
 | --- | --- |
-| `<host>.mgmt.sock` | 管理 SSH master 的控制入口。Web 复用它执行远端命令。 |
+| `<host>.mgmt.sock` | 管理 SSH master 的控制入口，供 Server 和运维 CLI 执行远端命令。 |
 | `<host>.podman.sock` | 管理连接转发的 Unix socket，目标为远端 `/run/podman/podman.sock`。 |
-| `<host>.fwd.sock` | 数据 SSH master 的控制入口。Web 通过 OpenSSH 检查它，Mac 客户端连接已发布的 TCP 端口。 |
+| `<host>.fwd.sock` | 数据 SSH master 的控制入口。Server 通过 OpenSSH 检查它，Mac 客户端连接已发布的 TCP 端口。 |
 
 ## Fixed endpoints
 
@@ -69,18 +75,42 @@ Dashboard 额外核对登记的容器 ID 和已发布的 SSH 端口。
 
 调整端口后替换 Control 并重建相应的 Workspace 或 Service，Podman 在创建容器时应用发布配置。
 
-## Deployment
+## Host maintenance
 
-Mac 从 `~/workspace/codespace` 向 `task control:rebuild` 提供 `CODESPACE_WORKSPACE_KEY`。
-该任务创建或启动 rootful Machine、拉取镜像，调用启动器并在 VM 内等待 Dashboard 首页响应。
-仓库内已装配 csecret 时，可以在命令执行期间传入口令。
+[运维 CLI](src/control/maintenance.py) 在 Control 容器内独立执行，读取解密后的配置并使用隧道进程的原生管理
+socket。每台 Host 的锁覆盖 Server 部署、删除和配对，以及 CLI 运维。锁随调用进程关闭文件而释放。
+同步 Workspace key 使用 Control 启动解密时读取的同一个 `/run/secrets/codespace_workspace_key`。
 
 ```bash
-CODESPACE_WORKSPACE_KEY="$(tools/csecret/csecret.sh get codespace_workspace_key)" task control:rebuild
+task control:maintenance -- sync-secrets
+task control:maintenance -- sync-toolpack --host cpu1 --apply
+task control:maintenance -- prune-workspaces
+task control:maintenance -- prune-deploy-keys
 ```
 
-配置和凭据密文更新后，等新镜像发布再执行该任务。只调整认证挂载或复用已安装的镜像时，
-向 `control/start-container.sh` 提供同一变量。可在仓库根本地构建镜像。
+命令默认预览所有配置的 Host，加 `--host` 可选一台。加 `--apply` 才写入或清理。
+`sync-toolpack --force --apply` 可重填已有卷。输出为按 Host 分组的 JSON，任一 Host 忙或失败时返回非零状态。
+
+## Deployment
+
+Mac 从 `~/workspace/codespace` 运行 `task control:rebuild`。该任务创建或启动 rootful Machine、
+拉取镜像，从本机 csecret 经 stdin 注册 Podman secret，调用启动器并在 VM 内等待 Dashboard 首页响应。
+
+```bash
+task control:rebuild
+```
+
+配置和凭据密文更新后，等新镜像发布再执行该任务。Machine 中已有镜像和 secret 时，可直接运行
+`control/start-container.sh`。需要在替换前预检时，运行 `control/start-container.sh validate`。
+预检使用隔离网络中的临时容器，仅执行解密并检查配置和所需 Git provider 凭据。
+首次单独运行启动器或预检前，可手动注册 secret。
+
+```bash
+tools/csecret/csecret.sh get codespace_workspace_key |
+  podman --connection podman-machine-default-root secret create --replace codespace_workspace_key -
+```
+
+可在仓库根本地构建镜像。
 
 ```bash
 podman build -f control/Dockerfile --ignorefile control/Dockerfile.dockerignore -t localhost/control-runtime:dev .

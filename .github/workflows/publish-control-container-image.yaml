@@ -13,6 +13,8 @@ on:
       - 'control/src/**'
       - 'control/pyproject.toml'
       - 'control/uv.lock'
+      - 'remote/runtime/s6/install-s6.sh'
+      - 'remote/runtime/s6/shared/skel/**'
       - 'tools/csecret/csecret.sh'
       - 'tools/csecret/secrets.json.gpg'
   schedule:

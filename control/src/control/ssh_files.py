@@ -8,7 +8,7 @@ import re
 import tempfile
 from pathlib import Path
 
-from control.shared.config import WORKSPACE_SSH_PORT, Config, Target
+from control.config.schema import WORKSPACE_SSH_PORT, Config, Target
 
 SSH_KNOWN_HOSTS_DIR = Path.home() / ".ssh/codespace/known_hosts.d"
 
@@ -75,18 +75,14 @@ def write_private_file(path: Path, content: str) -> None:
         raise
 
 
-def publish_routes(config: Config, directory: Path) -> None:
-    """Write the fixed aliases once at startup. Enrollment stays in known_hosts.d."""
-    active = set()
+def publish_routes(config: Config, path: Path) -> None:
+    """Publish all fixed aliases together. Enrollment stays in known_hosts.d."""
+    routes = []
     for target, placement in config.placements.items():
         if target.kind == "workspace":
-            path = directory / target.ssh_alias
-            active.add(path)
             port = placement.endpoints[WORKSPACE_SSH_PORT].local
-            write_private_file(
-                path,
+            routes.append(
                 f"Host {target.ssh_alias}\n  HostName 127.0.0.1\n"
                 f"  HostKeyAlias {target.ssh_alias}\n  Port {port}\n",
             )
-    for stale in set(directory.glob("space-*")) - active:
-        stale.unlink()
+    write_private_file(path, "\n".join(routes))

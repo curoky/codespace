@@ -6,22 +6,16 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
 from threading import Lock
-from typing import Literal
+from typing import Literal, TextIO
 
 from loguru import logger
 from pydantic import BaseModel, ConfigDict
 
-from control.host import HostConnection
-from control.shared.config import (
-    Config,
-    GitProvider,
-    ResourceConflict,
-    ResourceKind,
-    Target,
-    describe_error,
-)
-from control.shared.ssh_files import publish_routes
-from control.web import credentials
+from control.config import credentials
+from control.config.schema import Config, GitProvider, ResourceKind, Target
+from control.errors import ResourceConflict, describe_error
+from control.host import HostConnection, acquire_host_lock
+from control.ssh_files import publish_routes
 
 type OperationStatus = Literal["queued", "running", "failed"]
 type Progress = Callable[[str], None]
@@ -43,15 +37,13 @@ class OperationStore:
     """Track one active or failed lifecycle operation per Host and Target."""
 
     def __init__(self, secrets: tuple[str, ...] = ()) -> None:
-        self._secrets = tuple(sorted({v for v in secrets if v}, key=len, reverse=True))
+        self._secrets = secrets
         self._operations: dict[str, Operation] = {}
         self._lock = Lock()
-        self._busy: set[str] = set()
+        self._host_locks: dict[str, TextIO] = {}
 
     def redact(self, value: str) -> str:
-        for secret in self._secrets:
-            value = value.replace(secret, "[redacted]")
-        return value
+        return credentials.redact(value, self._secrets)
 
     def reserve(self, target: Target) -> Operation:
         operation = Operation(
@@ -63,9 +55,7 @@ class OperationStore:
             stage="queued",
         )
         with self._lock:
-            if target.host in self._busy:
-                raise ResourceConflict(f"operation already running for {target.id!r}")
-            self._busy.add(target.host)
+            self._host_locks[target.host] = acquire_host_lock(target.host)
             self._operations[target.id] = operation
         return operation
 
@@ -95,19 +85,7 @@ class OperationStore:
                 del self._operations[target.id]
         finally:
             with self._lock:
-                self._busy.remove(target.host)
-
-    @contextmanager
-    def maintenance(self, host: str) -> Generator[None]:
-        with self._lock:
-            if host in self._busy:
-                raise ResourceConflict(f"host {host} is busy")
-            self._busy.add(host)
-        try:
-            yield
-        finally:
-            with self._lock:
-                self._busy.remove(host)
+                self._host_locks.pop(target.host).close()
 
     def dismiss_failed(self, target: Target) -> bool:
         with self._lock:
@@ -141,7 +119,7 @@ class Runtime:
     @contextmanager
     def running(self) -> Generator[None]:
         try:
-            publish_routes(self.config, Path.home() / ".ssh/codespace/workspaces")
+            publish_routes(self.config, Path.home() / ".ssh/codespace/workspaces/config")
             yield
         finally:
             for connection in self.hosts.values():

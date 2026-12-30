@@ -12,21 +12,18 @@ from podman.domain.containers import Container
 from podman.errors import NotFound
 from pydantic import SecretStr
 
-from control import host_commands
-from control.host import HostConnection, TransportError
-from control.shared import inventory, ssh_files
-from control.shared.config import (
+from control import containers, deploy_keys, ssh_files
+from control import host as host_commands
+from control.config.options import ContainerOptions, resolve_container_run
+from control.config.schema import (
     T3_PORT,
     Config,
-    ContainerOptions,
     GitProvider,
     ProviderSource,
-    ResourceConflict,
-    ResourceNotFound,
     Target,
-    resolve_container_run,
 )
-from control.web import containers, deploy_keys
+from control.errors import ResourceConflict, ResourceNotFound, TransportError
+from control.host import HostConnection
 
 type Progress = Callable[[str], None]
 
@@ -88,15 +85,13 @@ def deploy_workspace(
     config: Config,
     connection: HostConnection,
     tokens: Mapping[GitProvider, str],
-    project: str,
-    host: str,
+    target: Target,
     *,
     mode: Literal["create", "rebuild"],
     stage: Progress = _noop,
 ) -> None:
     """Create or rebuild one Workspace container and initialize it via the container CLI."""
-    target = config.require_target("workspace", project, host)
-    credentials = _provider_credentials(config, project, tokens)
+    credentials = _provider_credentials(config, target.name, tokens)
     client = connection.client
 
     stage("checking container")
@@ -107,7 +102,7 @@ def deploy_workspace(
         raise ResourceConflict(f"workspace {target.id!r} does not exist; create it instead")
 
     forwarded: dict[str, str] = {}
-    if names := config.hosts[host].forward_environment:
+    if names := config.hosts[target.host].forward_environment:
         stage("reading host environment")
         forwarded = host_commands.read_host_environment(connection, names)
 
@@ -116,7 +111,7 @@ def deploy_workspace(
         container["environment"] = {**forwarded, **container.get("environment", {})}
     if mode == "rebuild":
         container["pull_policy"] = "always"
-    data_path = host_commands.resolve_data_paths(connection).workspace(project)
+    data_path = host_commands.resolve_data_paths(connection).workspace(target.name)
     image, run_options = _prepare(connection, container, data_path, stage)
 
     stage("replacing container" if mode == "rebuild" else "creating container")
@@ -141,7 +136,7 @@ def deploy_workspace(
                 provider_source.type, token, provider_source.repository, target.id, deploy_pub
             )
 
-    for source in config.projects[project].source:
+    for source in config.projects[target.name].source:
         stage(f"checking out {source.checkout_name}")
         exit_code, _stdout, stderr = containers.exec_container(
             client,
@@ -164,7 +159,7 @@ def deploy_workspace(
     exit_code, _stdout, stderr = containers.exec_container(
         client,
         cid,
-        [_WORKSPACE_CLI, "prepare", config.open_path(project)],
+        [_WORKSPACE_CLI, "prepare", config.open_path(target.name)],
     )
     if exit_code != 0:
         detail = stderr.strip() or f"exit code {exit_code}"
@@ -214,36 +209,35 @@ def _purge_data(config: Config, connection: HostConnection, target: Target) -> b
     return True
 
 
-def remove_workspace(
+def remove_target(
     config: Config,
     connection: HostConnection,
     tokens: Mapping[GitProvider, str],
-    project: str,
-    host: str,
+    target: Target,
     *,
     purge: bool,
     stage: Progress = _noop,
 ) -> tuple[bool, bool]:
-    """Remove a Workspace and its keys. Purge its data only when requested."""
-    target = config.require_target("workspace", project, host)
+    """Remove an instance, revoke Workspace keys, and optionally purge its data."""
     client = connection.client
     existing = containers.find_container(client, target)
 
     if existing is not None:
         stage("removing container")
         _retire(target, existing)
-    stage("revoking deploy keys")
-    for source, token in _provider_credentials(config, project, tokens):
-        try:
-            deploy_keys.revoke_key(source.type, token, source.repository, target.id)
-        except Exception:
-            raise RuntimeError(
-                f"failed to revoke deploy key from {source.type}:{source.repository}"
-            ) from None
+    if target.kind == "workspace":
+        stage("revoking deploy keys")
+        for source, token in _provider_credentials(config, target.name, tokens):
+            try:
+                deploy_keys.revoke_key(source.type, token, source.repository, target.id)
+            except Exception:
+                raise RuntimeError(
+                    f"failed to revoke deploy key from {source.type}:{source.repository}"
+                ) from None
 
     data_removed = False
     if purge:
-        stage("purging workspace data")
+        stage(f"purging {target.kind} data")
         data_removed = _purge_data(config, connection, target)
     return existing is not None, data_removed
 
@@ -251,16 +245,14 @@ def remove_workspace(
 def pair_t3(
     config: Config,
     connection: HostConnection,
-    project: str,
-    host: str,
+    target: Target,
     *,
     stage: Progress = _noop,
 ) -> T3Pairing:
     """Issue a T3 credential for the running instance at its declared endpoint."""
-    target = config.require_target("workspace", project, host)
     stage("pairing T3 Code")
     if not connection.forwarding:
-        raise TransportError(f"TCP forwarding connection to {host!r} is unavailable")
+        raise TransportError(f"TCP forwarding connection to {target.host!r} is unavailable")
     client = connection.client
     running = containers.require_container(client, target)
     if (status := running.attrs["State"]["Status"]) != "running":
@@ -268,7 +260,7 @@ def pair_t3(
     cid = cast("str", running.id)
     try:
         entry = config.placements[target].endpoints[T3_PORT]
-        if not entry.matches(inventory.inspected_ports(running)):
+        if not entry.matches(containers.inspected_ports(running)):
             raise ResourceConflict(
                 f"Workspace {target.id} does not publish its configured T3 endpoint"
             )
@@ -279,7 +271,7 @@ def pair_t3(
         if (
             current.id != cid
             or current.attrs["State"]["Status"] != "running"
-            or not entry.matches(inventory.inspected_ports(current))
+            or not entry.matches(containers.inspected_ports(current))
         ):
             raise ResourceConflict("Workspace or T3 port changed during pairing")
     except (NotFound, ResourceNotFound) as exc:
@@ -298,46 +290,21 @@ def pair_t3(
 def apply_service(
     config: Config,
     connection: HostConnection,
-    service: str,
-    host: str,
+    target: Target,
     *,
     stage: Progress = _noop,
 ) -> None:
     """Replace or create a Host-singleton Service container."""
-    target = config.require_target("service", service, host)
     client = connection.client
     stage("checking container")
     existing = containers.find_container(client, target)
-    data_path = host_commands.resolve_data_paths(connection).service(service)
+    data_path = host_commands.resolve_data_paths(connection).service(target.name)
     image, run_options = _prepare(connection, config.resolved_container(target), data_path, stage)
 
     stage("replacing container" if existing is not None else "creating container")
     if existing is not None:
         _retire(target, existing)
     containers.create_container(client, target, image, run_options)
-
-
-def remove_service(
-    config: Config,
-    connection: HostConnection,
-    service: str,
-    host: str,
-    *,
-    purge: bool,
-    stage: Progress = _noop,
-) -> tuple[bool, bool]:
-    """Remove a Service container if present and optionally purge its data directory."""
-    target = config.require_target("service", service, host)
-    client = connection.client
-    existing = containers.find_container(client, target)
-    if existing is not None:
-        stage("removing container")
-        _retire(target, existing)
-    data_removed = False
-    if purge:
-        stage("purging service data")
-        data_removed = _purge_data(config, connection, target)
-    return existing is not None, data_removed
 
 
 def read_logs(connection: HostConnection, target: Target) -> str:

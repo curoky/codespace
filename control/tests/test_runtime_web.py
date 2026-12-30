@@ -1,10 +1,12 @@
-"""Tests for Inventory, OperationStore, maintenance tasks, and the Web API."""
+"""Tests for the HTTP API, operation state, and maintenance CLI."""
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import replace
 from hashlib import sha256
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -12,13 +14,20 @@ from fastapi.testclient import TestClient
 from podman.errors import NotFound
 from pydantic import SecretStr
 
-from control import host_commands
-from control.shared import inventory
-from control.shared.config import Config, ResourceConflict, ResourceKind, Target, describe_error
-from control.shared.inventory import ContainerInfo, PublishedPort
-from control.web import containers, credentials, deploy_keys, lifecycle, maintenance
-from control.web.app import create_app
-from control.web.runtime import OperationStore, Runtime
+from control import containers, deploy, deploy_keys, maintenance, server
+from control import host as host_commands
+from control.config import credentials
+from control.config.ports import PublishedPort
+from control.config.schema import Config, ResourceKind, Target
+from control.containers import ContainerInfo
+from control.errors import ResourceConflict, describe_error
+from control.operations import OperationStore, Runtime
+from control.server import create_app
+
+
+@pytest.fixture(autouse=True)
+def host_lock_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(host_commands, "RUNTIME_DIR", tmp_path)
 
 
 def _config() -> Config:
@@ -29,9 +38,7 @@ def _config() -> Config:
                 "toolpack_image": "ghcr.io/curoky/codespace:workspace-toolpack",
                 "container": {
                     "image": "ghcr.io/curoky/codespace:workspace-debian13",
-                    "secrets": [
-                        {"source": "codespace_workspace_key", "uid": "5230", "gid": "5230"}
-                    ],
+                    "secrets": [{"source": "codespace_workspace_key", "uid": 5230, "gid": 5230}],
                 },
             },
             "projects": {
@@ -92,7 +99,15 @@ def test_operation_store_exclusivity_and_failure_dismiss() -> None:
 
 def test_web_dashboard_endpoints_and_t3_same_origin(monkeypatch: pytest.MonkeyPatch) -> None:
     config = _config()
-    containers = [
+    layout_calls = []
+    render_layout = server.dashboard_layout
+
+    def counted_layout(config: Config) -> dict[str, object]:
+        layout_calls.append(config)
+        return render_layout(config)
+
+    monkeypatch.setattr(server, "dashboard_layout", counted_layout)
+    items = [
         ContainerInfo(
             "workspace",
             "demo",
@@ -107,11 +122,11 @@ def test_web_dashboard_endpoints_and_t3_same_origin(monkeypatch: pytest.MonkeyPa
         ),
         ContainerInfo("service", "vllm", "cpu1", "s-1", "img:svc", "running"),
     ]
-    monkeypatch.setattr(inventory, "list_containers", lambda _c, _h, **_kw: containers)
+    monkeypatch.setattr(containers, "list_containers", lambda _c, _h, **_kw: items)
     monkeypatch.setattr(
-        lifecycle,
+        deploy,
         "pair_t3",
-        lambda _cfg, _tr, _proj, _host, **_kw: lifecycle.T3Pairing(
+        lambda _cfg, _tr, _target, **_kw: deploy.T3Pairing(
             "127.0.0.1", 50010, SecretStr("code-123")
         ),
     )
@@ -135,6 +150,8 @@ def test_web_dashboard_endpoints_and_t3_same_origin(monkeypatch: pytest.MonkeyPa
     assert res.status_code == 200
     assert res.headers["cache-control"] == "no-store"
     data = res.json()
+    assert client.get("/api/dashboard").json() == data
+    assert layout_calls == [config]
     assert data["projects"][0]["sources"] == ["github:curoky/demo"]
     assert data["hosts"] == ["cpu1"]
     assert data["projects"][0]["hosts"][0]["ssh_command"] == "ssh space-demo-cpu1"
@@ -175,7 +192,7 @@ def test_dashboard_finishes_loading_and_reports_a_successful_delete(
     api = TestClient(create_app(runtime=runtime), base_url="http://localhost")
     service = ContainerInfo("service", "vllm", "cpu1", "a" * 64, "img", "running")
     instances = [service]
-    monkeypatch.setattr(inventory, "list_containers", lambda *_: instances.copy())
+    monkeypatch.setattr(containers, "list_containers", lambda *_: instances.copy())
 
     def stop(*, ignore: bool = False) -> None:
         if instances[0].status == "exited" and not ignore:
@@ -236,7 +253,7 @@ def test_web_container_logs(
     assert looked_up == [target.container_name, target.container_name]
 
 
-def test_maintenance_secrets_and_prune(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_maintenance_secrets_and_prune(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     raw = _config().model_dump()
     raw["hosts"]["cpu2"] = {}
     for name, ssh, t3 in (("stale", 41210, 41211), ("shared", 41220, 41221)):
@@ -283,15 +300,16 @@ def test_maintenance_secrets_and_prune(monkeypatch: pytest.MonkeyPatch) -> None:
         "resolve_data_paths",
         lambda _: host_commands.HostDataPaths("/home/ops/codespace"),
     )
-    monkeypatch.setattr(maintenance, "load_workspace_key", lambda: "ws-secret")
-    monkeypatch.setattr(credentials, "load_workspace_key", lambda: "ws-secret")
+    key_file = tmp_path / "workspace-key"
+    key_file.write_bytes(b"ws-secret\n")
+    monkeypatch.setattr(credentials, "WORKSPACE_KEY_PATH", key_file)
     monkeypatch.setattr(
         host_commands,
         "list_data_dirs",
         lambda _r, root: [f"{root}/{name}" for name in ("demo", "stale", "shared", "backups")],
     )
     monkeypatch.setattr(
-        inventory,
+        containers,
         "list_containers",
         lambda _c, _h, **_kw: [ContainerInfo("workspace", "demo", "cpu1", "w-1", "img", "running")],
     )
@@ -335,7 +353,7 @@ def test_maintenance_secrets_and_prune(monkeypatch: pytest.MonkeyPatch) -> None:
     assert deleted_keys == []
 
     # When no active Workspace containers exist, only managed titles are pruned.
-    monkeypatch.setattr(inventory, "list_containers", lambda _c, _h, **_kw: [])
+    monkeypatch.setattr(containers, "list_containers", lambda _c, _h, **_kw: [])
     maintenance.prune_deploy_keys(config, connection, {"github": "gh-tok"}, apply=True)
     assert deleted_keys == [("github", "curoky/demo", [1])]
 
@@ -345,7 +363,7 @@ def test_maintenance_error_preserves_suppressed_context(monkeypatch: pytest.Monk
         raise RuntimeError("private response body")
 
     cfg = _config()
-    monkeypatch.setattr(maintenance, "load_workspace_key", lambda: "fixture")
+    monkeypatch.setattr(maintenance, "load_workspace_key", lambda: b"fixture")
     client = SimpleNamespace(
         secrets=SimpleNamespace(exists=lambda _: True), api=SimpleNamespace(post=fail)
     )
@@ -355,7 +373,9 @@ def test_maintenance_error_preserves_suppressed_context(monkeypatch: pytest.Monk
     assert "private response body" not in describe_error(error.value)
 
 
-def test_http_maintenance_and_host_lock(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_maintenance_cli_and_server_share_host_lock(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     cfg = _config()
     runtime = Runtime(cfg, tokens={})
     client = TestClient(create_app(runtime=runtime), base_url="http://localhost")
@@ -363,15 +383,25 @@ def test_http_maintenance_and_host_lock(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setattr(
         maintenance, "sync_secrets", lambda cfg, connection, *, apply: seen.append(apply) or []
     )
+    monkeypatch.setattr(
+        maintenance, "HostConnection", lambda name: SimpleNamespace(name=name, close=lambda: None)
+    )
+    monkeypatch.setattr(maintenance, "load_config", lambda: cfg)
     assert client.get("/api/hosts/cpu1").json()["status"] == "offline"
-    url = "/api/maintenance/secrets/sync"
-    assert client.post(url).status_code == 200
-    assert client.post(url, json={"apply": True}).status_code == 200
-    assert client.post(url, json={"apply": "true"}).status_code == 422
+    url = "/api/services/vllm/cpu1/apply"
     assert client.post(url, headers={"Origin": "http://example.org"}).status_code == 403
     assert client.get("/api/hosts/cpu1", headers={"Host": "untrusted.example"}).status_code == 403
-    with runtime.operations.maintenance("cpu1"):
-        assert client.post(url, json={"apply": True}).status_code == 409
+
+    assert maintenance.main(["sync-secrets"]) == 0
+    assert maintenance.main(["sync-secrets", "--host", "cpu1", "--apply"]) == 0
+    capsys.readouterr()
+    target = Target("service", "vllm", "cpu1")
+    runtime.operations.reserve(target)
+    with runtime.operations.run(target):
+        assert maintenance.main(["sync-secrets", "--apply"]) == 1
+        assert json.loads(capsys.readouterr().out)["hosts"][0]["status"] == "busy"
+    with host_commands.acquire_host_lock("cpu1"):
+        assert client.post(url).status_code == 409
     assert seen == [False, True]
 
 
@@ -382,7 +412,7 @@ def test_inventory_errors_are_reported_as_errors(monkeypatch: pytest.MonkeyPatch
     def broken_inventory(*_args: object) -> list[ContainerInfo]:
         raise ValueError("invalid inventory")
 
-    monkeypatch.setattr(inventory, "list_containers", broken_inventory)
+    monkeypatch.setattr(containers, "list_containers", broken_inventory)
     api = TestClient(create_app(runtime=runtime), base_url="http://localhost")
     response = api.get("/api/hosts/cpu1")
     assert response.status_code == 500 and "invalid inventory" in response.json()["error"]
@@ -397,7 +427,7 @@ def test_toolpack_probe_errors_abort_before_fill(monkeypatch: pytest.MonkeyPatch
         )
     )
     monkeypatch.setattr(maintenance, "PodmanClient", lambda **_: client)
-    monkeypatch.setattr(maintenance, "_pull_toolpack", lambda *_: None)
+    monkeypatch.setattr(containers, "pull_image", lambda *_a, **_kw: None)
     monkeypatch.setattr(maintenance, "_image_digest", lambda *_: "fixture-digest")
     monkeypatch.setattr(
         maintenance, "_fill_toolpack", lambda *_a, **_kw: pytest.fail("unexpected fill")

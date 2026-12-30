@@ -2,30 +2,33 @@
 
 from __future__ import annotations
 
+import argparse
+import json
 import shlex
+import sys
 from collections import defaultdict
-from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import PurePosixPath
-from typing import Literal, cast
+from typing import Literal
 
 from podman import PodmanClient
-from podman.domain.containers import Container
-from podman.errors import NotFound, PodmanError
+from podman.errors import NotFound
 
-from control import host_commands
-from control.host import HostConnection
-from control.shared import inventory
-from control.shared.config import (
+from control import containers, deploy_keys
+from control import host as host_commands
+from control.config.credentials import load_tokens, load_workspace_key, redact
+from control.config.options import container_secret_names
+from control.config.schema import (
     WORKSPACE_KEY_SECRET,
     Config,
     GitProvider,
     ProviderSource,
     Target,
-    container_secret_names,
+    load_config,
 )
-from control.web import containers, deploy_keys
-from control.web.credentials import load_workspace_key
+from control.errors import ResourceConflict, describe_error
+from control.host import HostConnection, acquire_host_lock
 
 _DIGEST_MARKER = ".codespace-toolpack-digest"
 _CLIENT_TIMEOUT = 30 * 60.0
@@ -45,7 +48,7 @@ def sync_secrets(config: Config, connection: HostConnection, *, apply: bool) -> 
         for project_id, project in config.projects.items()
         if host in project.hosts
     ):
-        values[WORKSPACE_KEY_SECRET] = load_workspace_key().encode()
+        values[WORKSPACE_KEY_SECRET] = load_workspace_key()
     if not values:
         return []
     client = connection.client
@@ -70,12 +73,13 @@ def sync_toolpack(config: Config, connection: HostConnection, *, apply: bool, fo
     if image is None:
         raise ValueError("project_defaults.toolpack_image must be configured")
     volume = config.project_defaults.toolpack_volume
+    base_client = connection.client
     # Pull and fill can take considerably longer than an inventory request.
+    if apply:
+        containers.pull_image(base_client, image, timeout=_CLIENT_TIMEOUT)
     with closing(
-        PodmanClient(base_url=connection.client.api.base_url.geturl(), timeout=_CLIENT_TIMEOUT)
+        PodmanClient(base_url=base_client.api.base_url.geturl(), timeout=_CLIENT_TIMEOUT)
     ) as client:
-        if apply:
-            _pull_toolpack(client, image)
         action = _plan_toolpack(client, image, volume, force=force)
         if apply and action != "skip":
             _fill_toolpack(
@@ -88,16 +92,6 @@ def sync_toolpack(config: Config, connection: HostConnection, *, apply: bool, fo
         return [{"volume": volume, "action": action}]
 
 
-def _pull_toolpack(client: PodmanClient, image: str) -> None:
-    events = cast(
-        "Iterator[dict[str, str]]",
-        client.images.pull(image, stream=True, decode=True, policy="always"),
-    )
-    for event in events:
-        if error := event.get("error"):
-            raise PodmanError(f"failed to pull {image}: {error}")
-
-
 def _image_digest(client: PodmanClient, image: str) -> str:
     digest = client.images.get(image).attrs.get("Digest")
     if not isinstance(digest, str) or not digest:
@@ -108,19 +102,16 @@ def _image_digest(client: PodmanClient, image: str) -> str:
 def _run_toolpack_helper(
     client: PodmanClient, image: str, volume: str, script: str, *, read_only: bool
 ) -> tuple[int, str]:
-    helper = client.containers.run(
+    helper = client.containers.create(
         image,
-        name=None,
         entrypoint=["sh"],
         command=["-c", script],
-        detach=True,
         user="0",
         security_opt=["disable"],
         volumes={volume: {"bind": "/dst", "mode": "ro" if read_only else "rw"}},
     )
-    if not isinstance(helper, Container):
-        raise RuntimeError("expected a detached Toolpack container")
     try:
+        helper.start()
         exit_code = int(helper.wait())
         return exit_code, containers.container_logs(helper).strip()
     finally:
@@ -216,7 +207,7 @@ def prune_deploy_keys(
     if not repositories:
         return []
     active = {
-        i.target.id for i in inventory.list_containers(connection.client, host, kind="workspace")
+        i.target.id for i in containers.list_containers(connection.client, host, kind="workspace")
     }
     rows = []
     for (provider, repo), managed in sorted(repositories.items()):
@@ -229,3 +220,56 @@ def prune_deploy_keys(
         if apply and unused:
             deploy_keys.delete_keys(provider, tokens[provider], repo, unused)
     return rows
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Run a maintenance command against Control Hosts")
+    parser.add_argument(
+        "action", choices=["sync-secrets", "sync-toolpack", "prune-workspaces", "prune-deploy-keys"]
+    )
+    parser.add_argument("--host", help="operate on one Host (default: all configured Hosts)")
+    parser.add_argument("--apply", action="store_true", help="apply changes (default: preview)")
+    parser.add_argument("--force", action="store_true", help="refill the Toolpack volume")
+    args = parser.parse_args(argv)
+    if args.force and args.action != "sync-toolpack":
+        parser.error("--force requires sync-toolpack")
+
+    try:
+        config = load_config()
+        tokens = (
+            load_tokens(config.required_providers()) if args.action == "prune-deploy-keys" else {}
+        )
+    except (OSError, RuntimeError, ValueError) as exc:
+        print(describe_error(exc), file=sys.stderr)
+        return 1
+    if args.host is not None and args.host not in config.hosts:
+        parser.error(f"unknown Host {args.host!r}")
+    hosts = [args.host] if args.host is not None else sorted(config.hosts)
+    secrets = (*tokens.values(), *config.secrets.values())
+
+    def on_host(host: str) -> dict[str, object]:
+        try:
+            with acquire_host_lock(host), closing(HostConnection(host)) as connection:
+                match args.action:
+                    case "sync-secrets":
+                        rows = sync_secrets(config, connection, apply=args.apply)
+                    case "sync-toolpack":
+                        rows = sync_toolpack(config, connection, apply=args.apply, force=args.force)
+                    case "prune-workspaces":
+                        rows = prune_workspaces(config, connection, apply=args.apply)
+                    case _:
+                        rows = prune_deploy_keys(config, connection, tokens, apply=args.apply)
+                return {"host": host, "status": "ok", "items": rows}
+        except ResourceConflict as exc:
+            return {"host": host, "status": "busy", "error": str(exc)}
+        except Exception as exc:
+            return {"host": host, "status": "error", "error": redact(describe_error(exc), secrets)}
+
+    with ThreadPoolExecutor() as executor:
+        results = list(executor.map(on_host, hosts))
+    print(json.dumps({"hosts": results}, indent=2))
+    return int(any(row["status"] != "ok" for row in results))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

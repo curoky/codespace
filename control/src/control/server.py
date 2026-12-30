@@ -1,9 +1,8 @@
-"""Local HTTP server, API routes, and Dashboard JSON projection."""
+"""HTTP API and static Dashboard delivery."""
 
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator, Callable
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from hashlib import sha256
@@ -11,79 +10,29 @@ from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import quote
 
-from fastapi import APIRouter, BackgroundTasks, FastAPI, Query, Request
+from fastapi import APIRouter, BackgroundTasks, FastAPI, Query, Request, Response
 from fastapi import Path as ApiPath
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict
-from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import Scope
 
-from control.host import TransportError
-from control.shared import inventory, ssh_files
-from control.shared.config import (
+from control import containers, deploy, ssh_files
+from control.config.schema import (
+    WEB_PORT,
     WORKSPACE_SSH_PORT,
     Config,
     HostId,
-    ResourceConflict,
     ResourceId,
-    ResourceNotFound,
     Target,
-    describe_error,
     load_config,
 )
-from control.web import lifecycle, maintenance
-from control.web.runtime import Operation, Progress, Runtime
+from control.errors import ResourceConflict, ResourceNotFound, TransportError, describe_error
+from control.operations import Operation, Progress, Runtime
 
-
-class ApplyOptions(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
-    apply: bool = False
-
-
-class ToolpackOptions(ApplyOptions):
-    force: bool = False
-
-
-DEFAULT_APPLY = ApplyOptions()
-DEFAULT_TOOLPACK = ToolpackOptions()
-
-STATIC_DIR = Path(__file__).parent / "static"
-
-IdPath = Annotated[ResourceId, ApiPath()]
-HostPath = Annotated[HostId, ApiPath()]
-
-
-class _NoCacheStaticFiles(StaticFiles):
-    async def get_response(self, path: str, scope: Scope) -> Response:
-        response = await super().get_response(path, scope)
-        response.headers["Cache-Control"] = "no-cache"
-        return response
-
-
-def _error(request: Request, exc: Exception) -> JSONResponse:
-    match exc:
-        case ResourceNotFound():
-            status, detail = 404, str(exc)
-        case TransportError():
-            status, detail = 503, str(exc)
-        case ResourceConflict():
-            status, detail = 409, str(exc)
-        case StarletteHTTPException():
-            status, detail = exc.status_code, str(exc.detail)
-        case RequestValidationError():
-            status = 422
-            detail = "; ".join(
-                f"{'.'.join(str(part) for part in item['loc'])}: {item['msg']}"
-                for item in exc.errors()
-            )
-        case _:
-            status, detail = 500, describe_error(exc)
-    return JSONResponse(
-        status_code=status, content={"error": request.app.state.runtime.operations.redact(detail)}
-    )
+LISTEN_ADDRESS = "0.0.0.0"  # noqa: S104 - the container runtime forwards access from the Mac
+WEB_DIR = Path(__file__).with_name("web")
 
 
 def dashboard_layout(config: Config) -> dict[str, object]:
@@ -133,7 +82,7 @@ def host_status(runtime: Runtime, host: str) -> dict[str, object]:
         raise ResourceNotFound(f"unknown host: {host}")
     operations = runtime.operations.for_host(host)
     try:
-        items = inventory.list_containers(connection.client, host)
+        items = containers.list_containers(connection.client, host)
     except TransportError as exc:
         return {
             "host": host,
@@ -181,10 +130,15 @@ def host_status(runtime: Runtime, host: str) -> dict[str, object]:
     }
 
 
-def _create_router(runtime: Runtime) -> APIRouter:
+IdPath = Annotated[ResourceId, ApiPath()]
+HostPath = Annotated[HostId, ApiPath()]
+
+
+def create_router(runtime: Runtime) -> APIRouter:
     api = APIRouter(prefix="/api")
     config = runtime.config
     operations = runtime.operations
+    layout = dashboard_layout(config)
 
     def enqueue(
         target: Target, background: BackgroundTasks, action: Callable[[Progress], None]
@@ -205,13 +159,12 @@ def _create_router(runtime: Runtime) -> APIRouter:
 
     def read_logs(target: Target, response: Response) -> dict[str, str]:
         response.headers["Cache-Control"] = "no-store"
-        config.require_target(target.kind, target.name, target.host)
-        return {"logs": operations.redact(lifecycle.read_logs(runtime.hosts[target.host], target))}
+        return {"logs": operations.redact(deploy.read_logs(runtime.hosts[target.host], target))}
 
     @api.get("/dashboard")
     def dashboard(response: Response) -> dict[str, object]:
         response.headers["Cache-Control"] = "no-store"
-        return dashboard_layout(config)
+        return layout
 
     @api.get("/hosts/{host}")
     def get_host(host: HostPath, response: Response) -> dict[str, object]:
@@ -229,8 +182,8 @@ def _create_router(runtime: Runtime) -> APIRouter:
         return enqueue(
             target,
             background,
-            lambda stage: lifecycle.deploy_workspace(
-                config, runtime.hosts[host], runtime.tokens, project, host, mode=mode, stage=stage
+            lambda stage: deploy.deploy_workspace(
+                config, runtime.hosts[host], runtime.tokens, target, mode=mode, stage=stage
             ),
         )
 
@@ -245,33 +198,24 @@ def _create_router(runtime: Runtime) -> APIRouter:
         return _deploy_workspace(project, host, mode="rebuild", background=background)
 
     @api.delete("/workspaces/{project}/{host}")
-    async def delete_workspace(
+    def delete_workspace(
         project: IdPath,
         host: HostPath,
         purge: Annotated[bool, Query()] = False,
     ) -> dict[str, bool]:
         target = config.require_target("workspace", project, host)
 
-        def execute() -> tuple[bool, bool]:
-            return run_now(
-                target,
-                lambda stage: lifecycle.remove_workspace(
-                    config,
-                    runtime.hosts[host],
-                    runtime.tokens,
-                    project,
-                    host,
-                    purge=purge,
-                    stage=stage,
-                ),
-            )
-
-        deleted, data_removed = await run_in_threadpool(execute)
+        deleted, data_removed = run_now(
+            target,
+            lambda stage: deploy.remove_target(
+                config, runtime.hosts[host], runtime.tokens, target, purge=purge, stage=stage
+            ),
+        )
         return {"deleted": deleted, "data_removed": data_removed}
 
     @api.get("/workspaces/{project}/{host}/logs")
     def workspace_logs(project: IdPath, host: HostPath, response: Response) -> dict[str, str]:
-        return read_logs(Target("workspace", project, host), response)
+        return read_logs(config.require_target("workspace", project, host), response)
 
     @api.post("/workspaces/{project}/{host}/pair-t3")
     def pair_t3(request: Request, project: IdPath, host: HostPath) -> JSONResponse:
@@ -282,9 +226,7 @@ def _create_router(runtime: Runtime) -> APIRouter:
         target = config.require_target("workspace", project, host)
         pairing = run_now(
             target,
-            lambda stage: lifecycle.pair_t3(
-                config, runtime.hosts[host], project, host, stage=stage
-            ),
+            lambda stage: deploy.pair_t3(config, runtime.hosts[host], target, stage=stage),
         )
         return JSONResponse(
             {
@@ -306,97 +248,72 @@ def _create_router(runtime: Runtime) -> APIRouter:
         return enqueue(
             target,
             background,
-            lambda stage: lifecycle.apply_service(
-                config, runtime.hosts[host], service, host, stage=stage
-            ),
+            lambda stage: deploy.apply_service(config, runtime.hosts[host], target, stage=stage),
         )
 
     @api.delete("/services/{service}/{host}")
-    async def remove_service(
+    def remove_service(
         service: IdPath,
         host: HostPath,
         purge: Annotated[bool, Query()] = False,
     ) -> dict[str, bool]:
         target = config.require_target("service", service, host)
 
-        def execute() -> tuple[bool, bool]:
-            return run_now(
-                target,
-                lambda stage: lifecycle.remove_service(
-                    config, runtime.hosts[host], service, host, purge=purge, stage=stage
-                ),
-            )
-
-        removed, data_removed = await run_in_threadpool(execute)
+        removed, data_removed = run_now(
+            target,
+            lambda stage: deploy.remove_target(
+                config, runtime.hosts[host], runtime.tokens, target, purge=purge, stage=stage
+            ),
+        )
         return {"removed": removed, "data_removed": data_removed}
 
     @api.get("/services/{service}/{host}/logs")
     def service_logs(service: IdPath, host: HostPath, response: Response) -> dict[str, str]:
-        return read_logs(Target("service", service, host), response)
+        return read_logs(config.require_target("service", service, host), response)
 
     @api.delete("/services/{service}/{host}/operation")
     def dismiss_service_operation(service: IdPath, host: HostPath) -> dict[str, bool]:
         target = config.require_target("service", service, host)
         return {"dismissed": operations.dismiss_failed(target)}
 
-    def maintain(action: Callable[[str], maintenance.Rows]) -> dict[str, object]:
-        def on_host(host: str) -> dict[str, object]:
-            try:
-                with operations.maintenance(host):
-                    return {"host": host, "status": "ok", "items": action(host)}
-            except ResourceConflict as exc:
-                return {"host": host, "status": "busy", "error": str(exc)}
-            except Exception as exc:
-                return {
-                    "host": host,
-                    "status": "error",
-                    "error": operations.redact(describe_error(exc)),
-                }
-
-        with ThreadPoolExecutor() as executor:
-            results = list(executor.map(on_host, sorted(config.hosts)))
-        if results and all(row["status"] == "busy" for row in results):
-            raise ResourceConflict("configured hosts are busy")
-        return {"hosts": results}
-
-    @api.post("/maintenance/secrets/sync")
-    def secrets_sync(options: ApplyOptions = DEFAULT_APPLY) -> dict[str, object]:
-        return maintain(
-            lambda host: maintenance.sync_secrets(config, runtime.hosts[host], apply=options.apply)
-        )
-
-    @api.post("/maintenance/toolpack/sync")
-    def toolpack_sync(options: ToolpackOptions = DEFAULT_TOOLPACK) -> dict[str, object]:
-        return maintain(
-            lambda host: maintenance.sync_toolpack(
-                config, runtime.hosts[host], apply=options.apply, force=options.force
-            )
-        )
-
-    @api.post("/maintenance/prune/workspaces")
-    def prune_workspaces(options: ApplyOptions = DEFAULT_APPLY) -> dict[str, object]:
-        return maintain(
-            lambda host: maintenance.prune_workspaces(
-                config, runtime.hosts[host], apply=options.apply
-            )
-        )
-
-    @api.post("/maintenance/prune/deploy-keys")
-    def prune_keys(options: ApplyOptions = DEFAULT_APPLY) -> dict[str, object]:
-        return maintain(
-            lambda host: maintenance.prune_deploy_keys(
-                config, runtime.hosts[host], runtime.tokens, apply=options.apply
-            )
-        )
-
     return api
+
+
+class _NoCacheStaticFiles(StaticFiles):
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+def _error(request: Request, exc: Exception) -> JSONResponse:
+    match exc:
+        case ResourceNotFound():
+            status, detail = 404, str(exc)
+        case TransportError():
+            status, detail = 503, str(exc)
+        case ResourceConflict():
+            status, detail = 409, str(exc)
+        case StarletteHTTPException():
+            status, detail = exc.status_code, str(exc.detail)
+        case RequestValidationError():
+            status = 422
+            detail = "; ".join(
+                f"{'.'.join(str(part) for part in item['loc'])}: {item['msg']}"
+                for item in exc.errors()
+            )
+        case _:
+            status, detail = 500, describe_error(exc)
+    return JSONResponse(
+        status_code=status, content={"error": request.app.state.runtime.operations.redact(detail)}
+    )
 
 
 def create_app(*, runtime: Runtime | None = None) -> FastAPI:
     runtime = runtime if runtime is not None else Runtime(load_config())
-    dashboard_html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    dashboard_html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
     for asset in ("app.css", "app.js"):
-        version = sha256((STATIC_DIR / asset).read_bytes()).hexdigest()[:16]
+        version = sha256((WEB_DIR / asset).read_bytes()).hexdigest()[:16]
         url = f"/static/{asset}"
         dashboard_html = dashboard_html.replace(f'"{url}"', f'"{url}?v={version}"')
 
@@ -430,7 +347,7 @@ def create_app(*, runtime: Runtime | None = None) -> FastAPI:
             return _error(request, exc)
 
     app.state.runtime = runtime
-    app.mount("/static", _NoCacheStaticFiles(directory=STATIC_DIR), name="static")
+    app.mount("/static", _NoCacheStaticFiles(directory=WEB_DIR), name="static")
     for error_type in (
         StarletteHTTPException,
         ResourceNotFound,
@@ -439,14 +356,12 @@ def create_app(*, runtime: Runtime | None = None) -> FastAPI:
     ):
         app.add_exception_handler(error_type, _error)
     app.add_api_route("/", index, methods=["GET"])
-    app.include_router(_create_router(runtime))
+    app.include_router(create_router(runtime))
     return app
 
 
 def main() -> None:
     import uvicorn
-
-    from control.shared.config import LISTEN_ADDRESS, WEB_PORT
 
     uvicorn.run(create_app(), host=LISTEN_ADDRESS, port=WEB_PORT, workers=1, proxy_headers=False)
 

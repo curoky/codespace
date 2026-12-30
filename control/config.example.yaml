@@ -7,82 +7,84 @@
 # Declare ports under each Project or Service deployment host. `published` is the
 # fixed Host port. Add `local` to forward a TCP port to Mac. The Host bind address
 # defaults to 127.0.0.1.
+# Container options use podman-py keys. Declare bind, tmpfs and named-volume
+# mounts under `mounts`, using type, source and target on each entry.
+# Later layers replace mounts with the same target or bind/volume source.
+# Use `${RESOURCE_DATA}` for bind sources in the deployment's own data directory.
 hosts:
   cpu1:
     container:
       devices: [/dev/fuse, /dev/net/tun]
-      volumes:
-        - /etc/krb5.conf:/etc/krb5.conf:ro
+      mounts:
+        - {type: bind, source: /etc/krb5.conf, target: /etc/krb5.conf, read_only: true}
   cpu2:
     container:
       devices: [/dev/fuse, /dev/net/tun]
-      volumes:
-        - /etc/krb5.conf:/etc/krb5.conf:ro
+      mounts:
+        - {type: bind, source: /etc/krb5.conf, target: /etc/krb5.conf, read_only: true}
 
   h100:
     forward_environment: [MY_HOST_IP, MY_HOST_IPV6]
     container:
       devices: [nvidia.com/gpu=all, /dev/fuse, /dev/net/tun]
-      volumes:
-        - /etc/krb5.conf:/etc/krb5.conf:ro
-        - /opt/tmp:/opt/tmp
-        - /opt/[[mask]]/cores:/opt/[[mask]]/cores
-        - /tmp/metric.sock:/tmp/metric.sock
-        - /usr/local/[[mask]]:/usr/local/[[mask]]:ro
+      mounts:
+        - {type: bind, source: /etc/krb5.conf, target: /etc/krb5.conf, read_only: true}
+        - {type: bind, source: /opt/tmp, target: /opt/tmp}
+        - {type: bind, source: '/opt/[[mask]]/cores', target: '/opt/[[mask]]/cores'}
+        - {type: bind, source: /tmp/metric.sock, target: /tmp/metric.sock}
+        - {type: bind, source: '/usr/local/[[mask]]', target: '/usr/local/[[mask]]', read_only: true}
 
   a10:
     forward_environment: [MY_HOST_IP, MY_HOST_IPV6]
     container:
       devices: [nvidia.com/gpu=all, /dev/fuse, /dev/net/tun]
-      volumes:
-        - /etc/krb5.conf:/etc/krb5.conf:ro
-        - /opt/tmp:/opt/tmp
-        - /opt/[[mask]]/cores:/opt/[[mask]]/cores
-        - /tmp/metric.sock:/tmp/metric.sock
-        - /usr/local/[[mask]]:/usr/local/[[mask]]:ro
+      mounts:
+        - {type: bind, source: /etc/krb5.conf, target: /etc/krb5.conf, read_only: true}
+        - {type: bind, source: /opt/tmp, target: /opt/tmp}
+        - {type: bind, source: '/opt/[[mask]]/cores', target: '/opt/[[mask]]/cores'}
+        - {type: bind, source: /tmp/metric.sock, target: /tmp/metric.sock}
+        - {type: bind, source: '/usr/local/[[mask]]', target: '/usr/local/[[mask]]', read_only: true}
 
 project_defaults:
   toolpack_volume: codespace-toolpack
   toolpack_image: ghcr.io/curoky/codespace:workspace-toolpack
-  # Options under `container` follow Compose service syntax and pass through to Podman.
   container:
     image: ghcr.io/curoky/codespace:workspace-debian13
     pull_policy: always
     network_mode: bridge
     privileged: true
-    restart: unless-stopped
+    restart_policy: {Name: unless-stopped}
     secrets:
       # Workspace storage encryption and csecret-backed startup jobs use this mount.
-      # Control's secret sync operation reads its value from tools/csecret/secrets.json.
-      - {source: codespace_workspace_key, uid: '5230', gid: '5230', mode: 0400}
+      # Control syncs the same key it reads from /run/secrets/codespace_workspace_key.
+      - {source: codespace_workspace_key, uid: 5230, gid: 5230, mode: 0400}
     cap_add: [NET_RAW, SYS_ADMIN]
     security_opt: [label=disable, seccomp=unconfined, apparmor=unconfined]
     pids_limit: -1
     ulimits:
-      memlock: {soft: -1, hard: -1}
+      - {Name: memlock, Soft: -1, Hard: -1}
     mounts:
       # s6 启动时依赖空的 /run，避免上次关机留下的状态影响重启。
       - {type: tmpfs, source: tmpfs, target: /run, mode: '0755'}
-    volumes:
       # Apply a Control Toolpack sync before launching a Workspace that uses this mount.
-      - codespace-toolpack:/opt/toolpack:ro
+      - {type: volume, source: codespace-toolpack, target: /opt/toolpack, read_only: true}
       # Mounting /workspace.enc automatically enables gocryptfs inside the container.
-      - ${RESOURCE_DATA}/workspace:/workspace.enc
-      - ${RESOURCE_DATA}/podman:/opt/podman/data
-      - ${RESOURCE_DATA}/cache/.t3:/home/x/.t3
-      - ${RESOURCE_DATA}/cache/.codex-profile-llmbox/sessions:/home/x/.codex-profile-llmbox/sessions
-      - ${RESOURCE_DATA}/cache/.codex-profile-llmbox/archived_sessions:/home/x/.codex-profile-llmbox/archived_sessions
-      - ${RESOURCE_DATA}/cache/.codex-profile-llmbox/sqlite:/home/x/.codex-profile-llmbox/sqlite
-      # - ${RESOURCE_DATA}/cache/.local/share/traex:/home/x/.local/share/traex
-      - ${RESOURCE_DATA}/cache/.vscode-server/cli:/home/x/.vscode-server/cli
-      - ${RESOURCE_DATA}/cache/.vscode-server/extensions:/home/x/.vscode-server/extensions
-      # - ${RESOURCE_DATA}/cache/.vscode-server/data:/home/x/.vscode-server/data
-      - ${RESOURCE_DATA}/cache/.trae/bin:/home/x/.trae/bin
-      - ${RESOURCE_DATA}/cache/.trae-cn/bin:/home/x/.trae-cn/bin
-      - ${RESOURCE_DATA}/cache/.trae-server/bin:/home/x/.trae-server/bin
-      - ${RESOURCE_DATA}/cache/.trae-server/extensions:/home/x/.trae-server/extensions
-      - ${RESOURCE_DATA}/cache/.trae-cn-server/bin:/home/x/.trae-cn-server/bin
-      - ${RESOURCE_DATA}/cache/.trae-cn-server/extensions:/home/x/.trae-cn-server/extensions
+      - {type: bind, source: '${RESOURCE_DATA}/workspace', target: /workspace.enc}
+      - {type: bind, source: '${RESOURCE_DATA}/podman', target: /opt/podman/data}
+      - {type: bind, source: '${RESOURCE_DATA}/cache/.t3', target: /home/x/.t3}
+      - {type: bind, source: '${RESOURCE_DATA}/cache/.codex-profile-llmbox/sessions', target: /home/x/.codex-profile-llmbox/sessions}
+      - {type: bind, source: '${RESOURCE_DATA}/cache/.codex-profile-llmbox/archived_sessions', target: /home/x/.codex-profile-llmbox/archived_sessions}
+      - {type: bind, source: '${RESOURCE_DATA}/cache/.codex-profile-llmbox/sqlite', target: /home/x/.codex-profile-llmbox/sqlite}
+      # - {type: bind, source: '${RESOURCE_DATA}/cache/.local/share/traex', target: /home/x/.local/share/traex}
+      - {type: bind, source: '${RESOURCE_DATA}/cache/.vscode-server/cli', target: /home/x/.vscode-server/cli}
+      - {type: bind, source: '${RESOURCE_DATA}/cache/.vscode-server/extensions', target: /home/x/.vscode-server/extensions}
+      # - {type: bind, source: '${RESOURCE_DATA}/cache/.vscode-server/data', target: /home/x/.vscode-server/data}
+      - {type: bind, source: '${RESOURCE_DATA}/cache/.trae/bin', target: /home/x/.trae/bin}
+      - {type: bind, source: '${RESOURCE_DATA}/cache/.trae-cn/bin', target: /home/x/.trae-cn/bin}
+      - {type: bind, source: '${RESOURCE_DATA}/cache/.trae-server/bin', target: /home/x/.trae-server/bin}
+      - {type: bind, source: '${RESOURCE_DATA}/cache/.trae-server/extensions', target: /home/x/.trae-server/extensions}
+      - {type: bind, source: '${RESOURCE_DATA}/cache/.trae-cn-server/bin', target: /home/x/.trae-cn-server/bin}
+      - {type: bind, source: '${RESOURCE_DATA}/cache/.trae-cn-server/extensions', target: /home/x/.trae-cn-server/extensions}
 
 projects:
   codespace:
@@ -108,9 +110,9 @@ projects:
           - {target: 8007, published: 41022, local: 41022}
           - {target: 8008, published: 41023, local: 41023}
     container:
-      volumes:
+      mounts:
         # Replacing the /workspace.enc mount with /workspace disables encryption.
-        - ${RESOURCE_DATA}/workspace:/workspace
+        - {type: bind, source: '${RESOURCE_DATA}/workspace', target: /workspace}
 
   learn-ml:
     source: [{type: github, repository: curoky/learn-ml}]
@@ -148,8 +150,8 @@ projects:
           - {target: 8007, published: 41062, local: 41062}
           - {target: 8008, published: 41063, local: 41063}
     container:
-      volumes:
-        - ${RESOURCE_DATA}/workspace:/workspace
+      mounts:
+        - {type: bind, source: '${RESOURCE_DATA}/workspace', target: /workspace}
 
   automation:
     source: [{type: github, repository: curoky/automation}]
@@ -190,8 +192,8 @@ projects:
     open_path: /workspace
     container:
       image: registry.example.com/base/dev-image:latest
-      volumes:
-        - ${RESOURCE_DATA}/workspace:/workspace
+      mounts:
+        - {type: bind, source: '${RESOURCE_DATA}/workspace', target: /workspace}
 
   gitlab-repo:
     source: [{type: gitlab, repository: example-group/example-project}]
@@ -219,9 +221,9 @@ services:
       image: ghcr.io/curoky/codespace:service-image-maintenance
       pull_policy: always
       network_mode: bridge
-      volumes:
-        - /run/podman/podman.sock:/run/podman/podman.sock
-      restart: unless-stopped
+      mounts:
+        - {type: bind, source: /run/podman/podman.sock, target: /run/podman/podman.sock}
+      restart_policy: {Name: unless-stopped}
 
   credential-share:
     # Add target 8081 to a placement only when it supplies the external LLM gateway.
@@ -241,7 +243,7 @@ services:
       pull_policy: always
       # WebDAV is unauthenticated; attach only trusted containers to this network.
       network_mode: bridge
-      restart: unless-stopped
+      restart_policy: {Name: unless-stopped}
 
   transcription-scheduler:
     hosts:
@@ -252,9 +254,9 @@ services:
       image: ghcr.io/curoky/codespace:service-transcription-scheduler
       pull_policy: always
       network_mode: bridge
-      volumes:
-        - ${RESOURCE_DATA}/requests:/data/asr
-      restart: unless-stopped
+      mounts:
+        - {type: bind, source: '${RESOURCE_DATA}/requests', target: /data/asr}
+      restart_policy: {Name: unless-stopped}
 
   transcription-models:
     hosts:
@@ -272,11 +274,11 @@ services:
         ASR_MODELS: firered-llm,firered-punc,firered-vad,moss-audio,moss-td,nemotron-diarization,paraformer,pyannote-community-1,qwen3-aligner,qwen3-asr-1.7b,sensevoice,vibevoice,whisper-large-v3
         ASR_PLACEMENT: '{"firered-llm":[0,1],"moss-audio":[2],"moss-td":[3],"nemotron-diarization":[1],"paraformer":[6],"pyannote-community-1":[1],"qwen3-aligner":[7],"qwen3-asr-1.7b":[4],"sensevoice":[5],"vibevoice":[5],"whisper-large-v3":[7]}'
       secrets:
-        - {source: huggingface_token, uid: '5230', gid: '5230', mode: 0400}
-      volumes:
-        - ${RESOURCE_DATA}/models:/model-data
-        - ${RESOURCE_DATA}/cache:/home/x/.cache
-      restart: unless-stopped
+        - {source: huggingface_token, uid: 5230, gid: 5230, mode: 0400}
+      mounts:
+        - {type: bind, source: '${RESOURCE_DATA}/models', target: /model-data}
+        - {type: bind, source: '${RESOURCE_DATA}/cache', target: /home/x/.cache}
+      restart_policy: {Name: unless-stopped}
 
   vllm:
     hosts:
@@ -288,14 +290,14 @@ services:
       image: ghcr.io/curoky/codespace:service-vllm
       pull_policy: always
       network_mode: bridge
-      ipc: host
+      ipc_mode: host
       pids_limit: -1
       devices: [nvidia.com/gpu=all]
-      volumes:
-        - ${RESOURCE_DATA}:/home/x/.cache/huggingface
+      mounts:
+        - {type: bind, source: '${RESOURCE_DATA}', target: /home/x/.cache/huggingface}
       secrets:
-        - {source: huggingface_token, uid: '5230', gid: '5230', mode: 0400}
-      restart: unless-stopped
+        - {source: huggingface_token, uid: 5230, gid: 5230, mode: 0400}
+      restart_policy: {Name: unless-stopped}
 
   sglang:
     hosts:
@@ -307,14 +309,14 @@ services:
       image: ghcr.io/curoky/codespace:service-sglang
       pull_policy: always
       network_mode: bridge
-      ipc: host
+      ipc_mode: host
       pids_limit: -1
       devices: [nvidia.com/gpu=all]
-      volumes:
-        - ${RESOURCE_DATA}:/home/x/.cache/huggingface
+      mounts:
+        - {type: bind, source: '${RESOURCE_DATA}', target: /home/x/.cache/huggingface}
       secrets:
-        - {source: huggingface_token, uid: '5230', gid: '5230', mode: 0400}
-      restart: unless-stopped
+        - {source: huggingface_token, uid: 5230, gid: 5230, mode: 0400}
+      restart_policy: {Name: unless-stopped}
 
   chatbox:
     hosts:
@@ -326,7 +328,7 @@ services:
       image: ghcr.io/curoky/codespace:service-chatbox
       pull_policy: always
       network_mode: bridge
-      restart: unless-stopped
+      restart_policy: {Name: unless-stopped}
 
 secrets:
   huggingface_token: masked

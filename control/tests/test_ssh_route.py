@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from control.shared import ssh_files
-from control.shared.config import Config, Target
+from control import ssh_files
+from control.config.schema import Config, Target
 
 _VALID_BLOB = base64.b64encode(
     b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + b"\x42" * 32
@@ -27,14 +27,14 @@ def test_ed25519_validation() -> None:
 def test_configured_alias_and_instance_pin_have_independent_lifetimes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    directory = tmp_path / "routes"
+    path = tmp_path / "routes/config"
     monkeypatch.setattr(ssh_files, "SSH_KNOWN_HOSTS_DIR", tmp_path / "pins")
     target = Target("workspace", "demo", "cpu1")
     cid = "a" * 64
     assert not ssh_files.enrolled(target, cid)
     cfg = Config.model_validate(
         {
-            "hosts": {"cpu1": {}},
+            "hosts": {"cpu1": {}, "cpu2": {}},
             "project_defaults": {"container": {"image": "test"}},
             "projects": {
                 "demo": {
@@ -44,15 +44,26 @@ def test_configured_alias_and_instance_pin_have_independent_lifetimes(
                                 {"target": 22, "published": 40001, "local": 40001},
                                 {"target": 8040, "published": 40002, "local": 40002},
                             ]
-                        }
+                        },
+                        "cpu2": {
+                            "ports": [
+                                {"target": 22, "published": 40003, "local": 40003},
+                                {"target": 8040, "published": 40004, "local": 40004},
+                            ]
+                        },
                     }
                 }
             },
         }
     )
-    ssh_files.publish_routes(cfg, directory)
-    path = directory / target.ssh_alias
-    assert "HostName 127.0.0.1" in path.read_text() and "Port 40001" in path.read_text()
+    ssh_files.publish_routes(cfg, path)
+    assert path.read_text() == (
+        "Host space-demo-cpu1\n  HostName 127.0.0.1\n"
+        "  HostKeyAlias space-demo-cpu1\n  Port 40001\n\n"
+        "Host space-demo-cpu2\n  HostName 127.0.0.1\n"
+        "  HostKeyAlias space-demo-cpu2\n  Port 40003\n"
+    )
+    assert list(path.parent.iterdir()) == [path]
     assert path.stat().st_mode & 0o777 == 0o600
     assert not ssh_files.enrolled(target, cid)
     ssh_files.write_host_key(target, cid, _VALID_KEY)
@@ -60,7 +71,7 @@ def test_configured_alias_and_instance_pin_have_independent_lifetimes(
     assert not ssh_files.enrolled(target, "b" * 64)
     ssh_files.publish_routes(
         Config.model_validate({"hosts": {}, "project_defaults": {"container": {"image": "test"}}}),
-        directory,
+        path,
     )
-    assert not path.exists()
+    assert path.read_text() == ""
     assert ssh_files.enrolled(target, cid)

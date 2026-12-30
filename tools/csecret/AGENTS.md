@@ -8,7 +8,7 @@
 ## Key Contracts
 
 - KV 运行时只有 `get KEY`。条目为字符串，使用小写 snake_case 和项目或工具前缀。
-- Workspace（含 WSL）只从 `/run/secrets/codespace_workspace_key` 读口令。macOS 从脚本
+- Control 和 Workspace（含 WSL）从 `/run/secrets/codespace_workspace_key` 读口令。macOS 从脚本
   真实路径旁的 `secrets.json` 读取 `codespace_workspace_key`，该 JSON 保留在 checkout。
   口令是非空单行字符串，Linux 口令文件可带一个末尾 LF。
 - `task decrypt` 和 `task encrypt` 处理完整 JSON，包含 `codespace_workspace_key`。
@@ -20,8 +20,8 @@
 - `encrypt-file FILE` 在原文件旁生成 `FILE.gpg`，不删除明文。
   `decrypt-file FILE.gpg [OUTPUT|-]` 默认写回同目录，也可指定目的文件或 stdout。
   只有完整认证后才发布明文；文件输出以 `0600` 原子替换目标。
-- 调用方可以显式用 `--passphrase-stdin` 提供原样的单行口令。Control 启动入口用它解密配置
-  和凭据到 tmpfs。Control 配置使用同一个 Workspace key，持有该 key 的 Workspace 可解密配置密文。
+- 调用方可以显式用 `--passphrase-stdin` 提供原样的单行口令。Control 启动时用挂载的
+  Workspace key 解密配置和凭据到 tmpfs。持有该 key 的 Workspace 可解密 Control 配置密文。
 - 文件密文归消费者目录；凭据发布、执行和续期归消费者。macOS 直接执行 checkout 中的 `csecret.sh`。
 - Workspace 内部调用直接执行 `/opt/csecret/csecret.sh`；交互式 Shell 通过
   [app.sh](../../remote/workspace/rootfs/etc/profile.d/app.sh) 加入 `/opt/csecret`，使用 `csecret.sh`。

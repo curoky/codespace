@@ -1,24 +1,32 @@
-"""Perform container lifecycle operations over the forwarded Podman API."""
+"""Container operations and inventory over the forwarded Podman API."""
 
 from __future__ import annotations
 
 import posixpath
 from collections.abc import Iterator, Mapping
+from contextlib import closing
+from dataclasses import dataclass, field
 from typing import Any, cast
 
 from podman import PodmanClient
 from podman.domain.containers import Container
-from podman.errors import NotFound, PodmanError
+from podman.errors import ImageNotFound, NotFound, PodmanError
 
-from control.shared.config import (
-    LABEL_IMAGE,
+from control.config.options import (
     ContainerOptions,
     PullPolicy,
-    ResourceNotFound,
-    Target,
-    container_network_names,
     container_secret_names,
 )
+from control.config.ports import PublishedPort
+from control.config.schema import (
+    LABEL_IMAGE,
+    LABEL_KIND,
+    LABEL_NAME,
+    RESOURCE_ID_RE,
+    ResourceKind,
+    Target,
+)
+from control.errors import ResourceNotFound
 
 _PULL_TIMEOUT = 15 * 60.0
 _LOG_TAIL = 2000
@@ -46,14 +54,14 @@ def require_container(client: PodmanClient, target: Target) -> Container:
 
 
 def require_dependencies(client: PodmanClient, options: Mapping[str, Any]) -> None:
-    for name in container_network_names(options):
+    for name in options.get("networks", {}):
         if not client.networks.exists(name):
             raise RuntimeError(f"Podman network {name!r} must be created on the Host")
     for secret in container_secret_names(options):
         if not client.secrets.exists(secret):
             raise RuntimeError(
                 f"Podman secret {secret!r} is not registered on the host; "
-                "apply POST /api/maintenance/secrets/sync first"
+                "run task control:maintenance -- sync-secrets --apply first"
             )
 
 
@@ -63,13 +71,15 @@ def pull_image(
     policy: PullPolicy = "always",
     *,
     platform: str | None = None,
+    timeout: float = _PULL_TIMEOUT,
 ) -> None:
-    pull_client = PodmanClient(
-        base_url=client.api.base_url.geturl(),
-        version=client.api.version,
-        timeout=_PULL_TIMEOUT,
-    )
-    try:
+    with closing(
+        PodmanClient(
+            base_url=client.api.base_url.geturl(),
+            version=client.api.version,
+            timeout=timeout,
+        )
+    ) as pull_client:
         events = cast(
             "Iterator[dict[str, str]]",
             pull_client.images.pull(
@@ -79,8 +89,6 @@ def pull_image(
         for event in events:
             if error := event.get("error"):
                 raise PodmanError(f"failed to pull {image}: {error}")
-    finally:
-        pull_client.close()  # type: ignore[no-untyped-call]
 
 
 def create_container(
@@ -98,9 +106,9 @@ def create_container(
     }
     if hostname is not None and "hostname" not in run_options:
         run_options["hostname"] = hostname
-    created = client.containers.run(image, detach=True, **run_options)
-    if not isinstance(created, Container):
-        raise TypeError(f"expected Container, got {type(created)}")
+    created = client.containers.create(image, **run_options)
+    created.start()
+    created.reload()
     if created.status != "running":
         state = created.attrs["State"]
         raise RuntimeError(
@@ -161,22 +169,101 @@ def remove_data_directory(
         or normalized_target == normalized_root
     ):
         raise RuntimeError(f"refusing to remove {target_path!r} outside root {data_root!r}")
-    helper = client.containers.run(
-        image,
-        name=None,
-        entrypoint=["/bin/rm"],
-        command=["-rf", "--", normalized_target],
-        detach=True,
-        user="0",
-        security_opt=["disable"],
-        mounts=[{"type": "bind", "source": normalized_root, "target": normalized_root}],
-    )
-    if not isinstance(helper, Container):
-        raise RuntimeError("expected a detached directory-removal container")
+    options: ContainerOptions = {
+        "entrypoint": ["/bin/rm"],
+        "command": ["-rf", "--", normalized_target],
+        "user": "0",
+        "security_opt": ["disable"],
+        "mounts": [{"type": "bind", "source": normalized_root, "target": normalized_root}],
+    }
     try:
+        helper = client.containers.create(image, **options)
+    except ImageNotFound:
+        pull_image(client, image, "missing", timeout=60.0)
+        helper = client.containers.create(image, **options)
+    try:
+        helper.start()
         exit_code = helper.wait()
         if exit_code != 0:
             detail = container_logs(helper).strip()
             raise RuntimeError(f"failed to remove {target_path!r} ({exit_code}): {detail}")
     finally:
         helper.remove(force=True)
+
+
+@dataclass(frozen=True, slots=True)
+class ContainerInfo:
+    """Normalized runtime state for one managed Workspace or Service container."""
+
+    kind: ResourceKind
+    name: str
+    host: str
+    container_id: str
+    image: str
+    status: str
+    published_ports: list[PublishedPort] = field(default_factory=list)
+
+    @property
+    def target(self) -> Target:
+        return Target(self.kind, self.name, self.host)
+
+
+def list_containers(
+    client: PodmanClient,
+    host: str,
+    *,
+    kind: ResourceKind | None = None,
+) -> list[ContainerInfo]:
+    label_filter = f"{LABEL_KIND}={kind}" if kind is not None else LABEL_KIND
+    found = client.containers.list(all=True, filters={"label": label_filter})
+    items = []
+    for item in found:
+        labels = item.labels
+        item_kind = labels.get(LABEL_KIND)
+        item_name = labels.get(LABEL_NAME)
+        if (
+            item_kind not in {"workspace", "service"}
+            or not isinstance(item_name, str)
+            or not RESOURCE_ID_RE.fullmatch(item_name)
+        ):
+            raise ValueError(f"invalid Codespace labels on {item.name!r}")
+        target = Target(cast("ResourceKind", item_kind), item_name, host)
+        if item.name != target.container_name:
+            raise ValueError(f"{item.name!r} has Codespace labels for {target.container_name!r}")
+        items.append(
+            ContainerInfo(
+                target.kind,
+                target.name,
+                host,
+                cast("str", item.id),
+                labels[LABEL_IMAGE],
+                item.attrs["State"],
+                _listed_ports(item),
+            )
+        )
+    return sorted(items, key=lambda info: (info.kind, info.name))
+
+
+def _listed_ports(container: Container) -> list[PublishedPort]:
+    return [
+        PublishedPort(
+            binding["container_port"] + offset,
+            binding["host_port"] + offset,
+            binding.get("host_ip") or "",
+            binding["protocol"],
+        )
+        for binding in container.attrs.get("Ports") or []
+        if binding.get("host_port")
+        for offset in range(binding.get("range", 1))
+    ]
+
+
+def inspected_ports(container: Container) -> list[PublishedPort]:
+    ports = []
+    for destination, bindings in (container.attrs["NetworkSettings"]["Ports"] or {}).items():
+        target, protocol = destination.split("/")
+        for binding in bindings or []:
+            ports.append(
+                PublishedPort(int(target), int(binding["HostPort"]), binding["HostIp"], protocol)
+            )
+    return ports

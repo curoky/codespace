@@ -4,16 +4,17 @@ from __future__ import annotations
 
 import base64
 import json
+from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from podman.errors import PodmanError
 
-from control import host_commands
-from control.host import TransportError
-from control.shared import ssh_files
-from control.shared.config import Config, ResourceConflict, Target
-from control.web import containers, deploy_keys, lifecycle
+from control import containers, deploy, deploy_keys, ssh_files
+from control import host as host_commands
+from control.config.schema import Config, Target
+from control.errors import ResourceConflict, TransportError
 
 _HOST_BLOB = base64.b64encode(
     b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + b"\x11" * 32
@@ -30,7 +31,13 @@ def _config() -> Config:
             "project_defaults": {
                 "container": {
                     "image": "ghcr.io/curoky/codespace:workspace-debian13",
-                    "volumes": ["${RESOURCE_DATA}/workspace:/workspace.enc"],
+                    "mounts": [
+                        {
+                            "type": "bind",
+                            "source": "${RESOURCE_DATA}/workspace",
+                            "target": "/workspace.enc",
+                        }
+                    ],
                 },
             },
             "projects": {
@@ -61,6 +68,36 @@ def _config() -> Config:
             },
         }
     )
+
+
+def test_pull_uses_policy_and_reports_errors_from_the_event_stream(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    closed = []
+    client = SimpleNamespace(
+        api=SimpleNamespace(base_url=SimpleNamespace(geturl=lambda: "fixture"), version="5.0.0")
+    )
+
+    def pull(image: str, **options: object) -> Iterator[dict[str, str]]:
+        assert image == "localhost/fixture"
+        assert options == {
+            "stream": True,
+            "decode": True,
+            "policy": "never",
+            "platform": "linux/arm64",
+        }
+        return iter([{"status": "looking up image"}, {"error": "image unavailable"}])
+
+    def create_client(**options: object) -> SimpleNamespace:
+        assert options == {"base_url": "fixture", "version": "5.0.0", "timeout": 30.0}
+        return SimpleNamespace(images=SimpleNamespace(pull=pull), close=lambda: closed.append(True))
+
+    monkeypatch.setattr(containers, "PodmanClient", create_client)
+    with pytest.raises(PodmanError, match="image unavailable"):
+        containers.pull_image(
+            client, "localhost/fixture", "never", platform="linux/arm64", timeout=30.0
+        )
+    assert closed == [True]
 
 
 @pytest.mark.parametrize("failed_command", [None, "checkout", "prepare"])
@@ -136,12 +173,11 @@ def test_deploy_and_remove_workspace_uses_cohesive_container_cli(
 
     if failed_command is not None:
         with pytest.raises(RuntimeError, match="command failed"):
-            lifecycle.deploy_workspace(
+            deploy.deploy_workspace(
                 config,
                 connection,  # type: ignore[arg-type]
                 {"github": "gh-tok"},
-                "demo",
-                "cpu1",
+                Target("workspace", "demo", "cpu1"),
                 mode="create",
             )
         assert [cmd[1] for cmd in exec_calls] == (
@@ -151,12 +187,11 @@ def test_deploy_and_remove_workspace_uses_cohesive_container_cli(
         )
         return
 
-    lifecycle.deploy_workspace(
+    deploy.deploy_workspace(
         config,
         connection,  # type: ignore[arg-type]
         {"github": "gh-tok"},
-        "demo",
-        "cpu1",
+        Target("workspace", "demo", "cpu1"),
         mode="create",
     )
 
@@ -186,12 +221,11 @@ def test_deploy_and_remove_workspace_uses_cohesive_container_cli(
 
     monkeypatch.setattr(containers, "find_container", lambda _c, _t: fake_container)
     monkeypatch.setattr(host_commands, "list_data_dirs", lambda _r, root: [f"{root}/demo"])
-    lifecycle.remove_workspace(
+    deploy.remove_target(
         config,
         connection,  # type: ignore[arg-type]
         {"github": "gh-tok"},
-        "demo",
-        "cpu1",
+        Target("workspace", "demo", "cpu1"),
         purge=True,
     )
     assert revoked == [("github", "gh-tok", "curoky/demo", "workspace:demo@cpu1")]
@@ -226,12 +260,16 @@ def test_retry_delete_after_provider_failure(
     monkeypatch.setattr(deploy_keys, "revoke_key", revoke)
     monkeypatch.setattr(host_commands, "list_data_dirs", lambda *_: [])
     with pytest.raises(RuntimeError, match="failed to revoke"):
-        lifecycle.remove_workspace(
-            config, connection, {"github": "fixture"}, "demo", "cpu1", purge=True
+        deploy.remove_target(
+            config,
+            connection,
+            {"github": "fixture"},
+            Target("workspace", "demo", "cpu1"),
+            purge=True,
         )
     assert not remaining
-    assert lifecycle.remove_workspace(
-        config, connection, {"github": "fixture"}, "demo", "cpu1", purge=True
+    assert deploy.remove_target(
+        config, connection, {"github": "fixture"}, Target("workspace", "demo", "cpu1"), purge=True
     ) == (False, False)
     assert revoked == ["workspace:demo@cpu1", "workspace:demo@cpu1"]
 
@@ -258,12 +296,13 @@ def test_pair_t3_requires_same_ready_instance_and_port(
         lambda _c, _name, cmd, **_kw: (0, json.dumps({"credential": "pair-xyz"}), ""),
     )
 
-    pairing = lifecycle.pair_t3(config, connection, "demo", "cpu1")  # type: ignore[arg-type]
+    target = Target("workspace", "demo", "cpu1")
+    pairing = deploy.pair_t3(config, connection, target)  # type: ignore[arg-type]
     assert pairing.port == 50010
     assert pairing.credential.get_secret_value() == "pair-xyz"
     connection.forwarding = False
     with pytest.raises(TransportError, match="TCP forwarding connection"):
-        lifecycle.pair_t3(config, connection, "demo", "cpu1")
+        deploy.pair_t3(config, connection, target)
     connection.forwarding = True
     running.attrs["NetworkSettings"]["Ports"]["8040/tcp"][0]["HostPort"] = "38041"
     monkeypatch.setattr(
@@ -272,12 +311,12 @@ def test_pair_t3_requires_same_ready_instance_and_port(
         lambda *_a, **_kw: pytest.fail("issued code for the wrong port"),
     )
     with pytest.raises(ResourceConflict, match="configured T3 endpoint"):
-        lifecycle.pair_t3(config, connection, "demo", "cpu1")
+        deploy.pair_t3(config, connection, target)
 
     stopped = SimpleNamespace(id="1" * 64, attrs={"State": {"Status": "exited"}})
     monkeypatch.setattr(containers, "require_container", lambda _c, _t: stopped)
     with pytest.raises(ResourceConflict, match="not running"):
-        lifecycle.pair_t3(config, connection, "demo", "cpu1")  # type: ignore[arg-type]
+        deploy.pair_t3(config, connection, target)  # type: ignore[arg-type]
 
 
 def test_pairing_discards_credential_when_alias_moves(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -306,7 +345,7 @@ def test_pairing_discards_credential_when_alias_moves(monkeypatch: pytest.Monkey
 
     monkeypatch.setattr(containers, "exec_container", issue)
     with pytest.raises(ResourceConflict, match="changed during pairing"):
-        lifecycle.pair_t3(config, connection, "demo", "cpu1")  # type: ignore[arg-type]
+        deploy.pair_t3(config, connection, Target("workspace", "demo", "cpu1"))  # type: ignore[arg-type]
 
 
 def test_invalid_registration_fails_before_stopping_workspace(
@@ -318,6 +357,4 @@ def test_invalid_registration_fails_before_stopping_workspace(
     instance = SimpleNamespace(id="a" * 64, stop=lambda **_: pytest.fail("unexpected stop"))
     monkeypatch.setattr(containers, "find_container", lambda *_: instance)
     with pytest.raises(ValueError, match="invalid Workspace SSH registration"):
-        lifecycle.remove_workspace(
-            _config(), SimpleNamespace(client=object()), {}, "demo", "cpu1", purge=False
-        )
+        deploy.remove_target(_config(), SimpleNamespace(client=object()), {}, target, purge=False)

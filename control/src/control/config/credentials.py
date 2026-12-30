@@ -1,13 +1,21 @@
-"""Load credentials from the decrypted runtime JSON store."""
+"""Read the runtime Workspace key and decrypted provider credentials."""
 
 from __future__ import annotations
 
 import json
 from collections.abc import Iterable
+from pathlib import Path
 
-from control.shared.config import RUNTIME_DIR, WORKSPACE_KEY_SECRET, GitProvider
+from control.config.schema import RUNTIME_DIR, WORKSPACE_KEY_SECRET, GitProvider
 
 SECRETS_PATH = RUNTIME_DIR / "secrets.json"
+WORKSPACE_KEY_PATH = Path("/run/secrets") / WORKSPACE_KEY_SECRET
+
+
+def redact(value: str, secrets: Iterable[str]) -> str:
+    for secret in sorted({secret for secret in secrets if secret}, key=len, reverse=True):
+        value = value.replace(secret, "[redacted]")
+    return value
 
 
 def load_store() -> dict[str, object]:
@@ -22,13 +30,14 @@ def load_store() -> dict[str, object]:
         ) from None
 
 
-def load_workspace_key() -> str:
-    """Read the key used to provision the Workspace Podman secret."""
-    key = load_store().get(WORKSPACE_KEY_SECRET)
-    if not isinstance(key, str) or not key.strip() or any(c in key for c in "\0\r\n"):
-        raise RuntimeError(
-            f"cannot load Workspace key from secrets.json key {WORKSPACE_KEY_SECRET!r}"
-        )
+def load_workspace_key() -> bytes:
+    """Read the same mounted key that csecret uses to decrypt Control's files."""
+    try:
+        key = WORKSPACE_KEY_PATH.read_bytes().removesuffix(b"\n")
+    except OSError:
+        raise RuntimeError(f"cannot read Workspace key from {WORKSPACE_KEY_PATH}") from None
+    if not key.strip() or any(c in key for c in b"\0\r\n"):
+        raise RuntimeError(f"invalid Workspace key in {WORKSPACE_KEY_PATH}")
     return key
 
 

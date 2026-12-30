@@ -1,0 +1,2 @@
+#!/bin/sh
+exec s6-envdir -f /run/s6/container_environment /opt/control/.venv/bin/python -m control.tunnel

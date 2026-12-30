@@ -11,6 +11,13 @@ control/**
 !control/src/**
 !control/rootfs/
 !control/rootfs/**
+!remote/
+!remote/runtime/
+!remote/runtime/s6/
+!remote/runtime/s6/install-s6.sh
+!remote/runtime/s6/shared/
+!remote/runtime/s6/shared/skel/
+!remote/runtime/s6/shared/skel/**
 !tools/
 tools/**
 !tools/csecret/

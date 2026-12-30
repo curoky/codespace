@@ -7,54 +7,39 @@ from types import SimpleNamespace
 
 import pytest
 
-from control import tunnels
-from control.host import HostConnection, TransportError
-from control.shared.ssh_sockets import HostSockets
+from control import tunnel
+from control.errors import TransportError
+from control.host import HostConnection, HostSockets
 
 
-@pytest.mark.parametrize("bind_fails", [False, True])
-def test_master_publishes_control_socket_after_binding(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bind_fails: bool
+@pytest.mark.parametrize("status", [0, 255])
+def test_master_starts_with_all_fixed_forwards(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: int
 ) -> None:
     control = HostSockets("fixture", tmp_path).forwarding
-    bindings = ("0.0.0.0:41000:127.0.0.1:41000",)
-    master_socket = socket.socket(socket.AF_UNIX)
-    registered = False
+    bindings = ("0.0.0.0:41000:127.0.0.1:41000", "0.0.0.0:41001:127.0.0.1:41001")
 
     class Master:
         returncode = None
 
         async def wait(self) -> int:
-            if self.returncode is None:
-                assert registered and control.is_socket()
-                self.returncode = 1
+            assert control.is_socket() == (status == 0)
+            self.returncode = status
             return self.returncode
 
-        def terminate(self) -> None:
-            self.returncode = -15
-            master_socket.close()
-
     async def launch(*command: str, **_kwargs: object) -> Master:
-        master_socket.bind(command[command.index("-S") + 1])
+        assert command[command.index("-S") + 1] == str(control)
+        assert "-oExitOnForwardFailure=yes" in command
+        assert "-oClearAllForwardings=no" in command
+        assert command[-5:] == ("-L", bindings[0], "-L", bindings[1], "fixture")
+        if status == 0:
+            with socket.socket(socket.AF_UNIX) as master_socket:
+                master_socket.bind(str(control))
         return Master()
 
-    async def register(host: str, staging: Path, forwards: tuple[str, ...]) -> None:
-        nonlocal registered
-        assert host == "fixture" and staging.is_socket() and forwards == bindings
-        assert not control.exists()
-        registered = True
-        if bind_fails:
-            raise tunnels.TunnelError("local address is in use")
-
-    monkeypatch.setattr(tunnels.asyncio, "create_subprocess_exec", launch)
-    monkeypatch.setattr(tunnels, "_register", register)
-    message = "local address is in use" if bind_fails else "SSH exited"
-    try:
-        with pytest.raises(tunnels.TunnelError, match=message):
-            asyncio.run(tunnels._connect("fixture", control, bindings))
-    finally:
-        master_socket.close()
-    assert not control.exists()
+    monkeypatch.setattr(tunnel.asyncio, "create_subprocess_exec", launch)
+    assert asyncio.run(tunnel._connect("fixture", control, bindings)) == status
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_web_consumes_and_leaves_native_sockets(

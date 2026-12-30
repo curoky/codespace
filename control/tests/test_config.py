@@ -8,8 +8,9 @@ from pathlib import Path
 import pytest
 from podman.domain.containers_create import CreateMixin
 
-from control.shared.config import Config, Target, load_config, resolve_container_run
-from control.web import credentials
+from control.config import credentials
+from control.config.options import resolve_container_run
+from control.config.schema import Config, Target, load_config
 
 _EXAMPLE_CONFIG = Path(__file__).resolve().parents[1] / "config.example.yaml"
 
@@ -20,7 +21,14 @@ def _base_config() -> dict[str, object]:
             "cpu1": {
                 "container": {
                     "devices": ["/dev/fuse"],
-                    "volumes": ["/etc/krb5.conf:/etc/krb5.conf:ro"],
+                    "mounts": [
+                        {
+                            "type": "bind",
+                            "source": "/etc/krb5.conf",
+                            "target": "/etc/krb5.conf",
+                            "read_only": True,
+                        }
+                    ],
                 }
             },
             "h100": {"container": {"devices": ["nvidia.com/gpu=all"]}},
@@ -29,9 +37,17 @@ def _base_config() -> dict[str, object]:
             "toolpack_image": "ghcr.io/curoky/codespace:workspace-toolpack",
             "container": {
                 "image": "ghcr.io/curoky/codespace:workspace-debian13",
-                "volumes": [
-                    "${RESOURCE_DATA}/workspace:/workspace.enc",
-                    "${RESOURCE_DATA}/cache:/home/x/.cache",
+                "mounts": [
+                    {
+                        "type": "bind",
+                        "source": "${RESOURCE_DATA}/workspace",
+                        "target": "/workspace.enc",
+                    },
+                    {
+                        "type": "bind",
+                        "source": "${RESOURCE_DATA}/cache",
+                        "target": "/home/x/.cache",
+                    },
                 ],
                 "environment": {"BASE": "1", "SHARED": "default"},
             },
@@ -48,7 +64,13 @@ def _base_config() -> dict[str, object]:
                 },
                 "source": [{"type": "github", "repository": "curoky/codespace"}],
                 "container": {
-                    "volumes": ["${RESOURCE_DATA}/workspace:/workspace"],
+                    "mounts": [
+                        {
+                            "type": "bind",
+                            "source": "${RESOURCE_DATA}/workspace",
+                            "target": "/workspace",
+                        }
+                    ],
                     "environment": {"SHARED": "override"},
                 },
             },
@@ -115,7 +137,7 @@ def test_example_config_is_valid() -> None:
             assert payload["image"] == image
 
 
-def test_volume_and_env_layering_replaces_workspace_mount() -> None:
+def test_mount_and_env_layering_replaces_workspace_mount() -> None:
     config = Config.model_validate(_base_config())
     plain = config.resolved_container(Target("workspace", "plain", "cpu1"))
     _image, _policy, opts, data_dirs = resolve_container_run(plain, "/data/workspaces/plain")
@@ -131,7 +153,7 @@ def test_volume_and_env_layering_replaces_workspace_mount() -> None:
     assert any(m["target"] == "/workspace.enc" for m in enc_opts["mounts"])
 
 
-def test_compose_syntax_and_arbitrary_options_pass_through() -> None:
+def test_native_container_options_pass_through() -> None:
     raw = _base_config()
     project = raw["projects"]["plain"]  # type: ignore[index]
     project["hosts"]["cpu1"]["ports"] = [
@@ -141,14 +163,17 @@ def test_compose_syntax_and_arbitrary_options_pass_through() -> None:
     ]
     project["container"].update(
         {
-            "restart": "on-failure:3",
-            "ipc": "host",
-            "ulimits": {"memlock": {"soft": -1, "hard": -1}, "nofile": 65535},
-            "secrets": [
-                {"source": "codespace_workspace_key", "uid": "5230", "gid": "5230", "mode": 0o400}
+            "restart_policy": {"Name": "on-failure", "MaximumRetryCount": 3},
+            "ipc_mode": "host",
+            "ulimits": [
+                {"Name": "memlock", "Soft": -1, "Hard": -1},
+                {"Name": "nofile", "Soft": 65535, "Hard": 65535},
             ],
-            "networks": ["mesh"],
-            "extra_hosts": ["api.internal:10.0.0.5"],
+            "secrets": [
+                {"source": "codespace_workspace_key", "uid": 5230, "gid": 5230, "mode": 0o400}
+            ],
+            "networks": {"mesh": {}},
+            "extra_hosts": {"api.internal": "10.0.0.5"},
             "mem_limit": "16g",
             "stop_timeout": 20,
             "dns": ["1.1.1.1"],
@@ -178,6 +203,25 @@ def test_compose_syntax_and_arbitrary_options_pass_through() -> None:
         {"container_port": 8040, "protocol": "tcp", "host_ip": "127.0.0.1", "host_port": 48040},
         {"container_port": 9000, "protocol": "udp", "host_ip": "127.0.0.1", "host_port": 9000},
     ]
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("volumes", ["/host:/container"]),
+        ("mounts", ["/host:/container"]),
+        ("mounts", [{"type": "bind", "source": "${RESOURCE_DATA}/../shared", "target": "/data"}]),
+        ("environment", ["KEY=value"]),
+        ("restart", "unless-stopped"),
+        ("networks", ["mesh"]),
+        ("secrets", ["example"]),
+    ],
+)
+def test_container_config_rejects_other_syntax(key: str, value: object) -> None:
+    raw = _base_config()
+    raw["project_defaults"]["container"][key] = value  # type: ignore[index]
+    with pytest.raises(ValueError, match=r"project_defaults\.container"):
+        Config.model_validate(raw)
 
 
 def test_config_rejects_invalid_endpoints_and_networks() -> None:
@@ -236,11 +280,29 @@ def test_credentials_loads_only_requested_providers(
     )
     monkeypatch.setattr(credentials, "SECRETS_PATH", store)
 
-    assert credentials.load_workspace_key() == "ws-key"
     assert credentials.load_tokens([]) == {}
     assert credentials.load_tokens(["github"]) == {"github": "gh-token"}
     with pytest.raises(RuntimeError, match="gitlab token"):
         credentials.load_tokens(["gitlab"])
+
+
+def test_workspace_key_is_read_from_the_mounted_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key_file = tmp_path / "workspace-key"
+    monkeypatch.setattr(credentials, "WORKSPACE_KEY_PATH", key_file)
+    store = tmp_path / "secrets.json"
+    store.write_text('{"codespace_workspace_key":"different-fixture"}')
+    monkeypatch.setattr(credentials, "SECRETS_PATH", store)
+
+    with pytest.raises(RuntimeError, match="cannot read Workspace key"):
+        credentials.load_workspace_key()
+    key_file.write_bytes(b"fixture-key-with-spaces \n")
+    assert credentials.load_workspace_key() == b"fixture-key-with-spaces "
+    for contents in (b"", b" \n", b"fixture\r\n", b"fixture\n\n", b"fixture\x00key"):
+        key_file.write_bytes(contents)
+        with pytest.raises(RuntimeError, match="invalid Workspace key"):
+            credentials.load_workspace_key()
 
 
 def test_fixed_endpoints_are_stable_across_config_additions() -> None:
