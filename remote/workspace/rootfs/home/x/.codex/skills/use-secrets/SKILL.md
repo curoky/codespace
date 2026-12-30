@@ -29,8 +29,8 @@ description: 使用 csecret 读取个人凭据；用户明确要求维护时更�
   更新 provider token 后部署包含新密文的 Control 镜像。向 Host 分发 Workspace key 使用
   Mac 上的 `task control:maintenance -- sync-secrets`，
   默认仅预览，执行时加 `--apply`。编辑控制面配置时，按 checkout 中
-  `control/config.example.yaml` 的命令用同一个 Workspace key 解密
-  `control/config.yaml.gpg`，不入 Git。
+  `control/deployment.example.yaml` 的命令用同一个 Workspace key 解密
+  `control/deployment.yaml.gpg`，不入 Git。
 - SSH 客户端登录密钥轮换：在仓库外生成 Ed25519 密钥，将加密后的私钥保存到
   `home/x/.ssh/workspace_login_key_ed25519.gpg`，将登录公钥写入 `etc/ssh/authorized_keys/x`。
   清理临时明文，协调 Workspace 重建与 macOS 登录私钥更新。Workspace host key 随容器重建轮换，

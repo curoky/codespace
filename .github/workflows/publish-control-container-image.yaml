@@ -8,7 +8,7 @@ on:
       - 'control/Dockerfile'
       - 'control/Dockerfile.dockerignore'
       - 'control/.python-version'
-      - 'control/config.yaml.gpg'
+      - 'control/deployment.yaml.gpg'
       - 'control/rootfs/**'
       - 'control/src/**'
       - 'control/pyproject.toml'

@@ -7,13 +7,15 @@ Service 和访问它们的 SSH 转发。整个 Control 容器一起替换。镜�
 
 ## Key Contracts
 
-- 每个 `(project/service, host)` 至多一个实例。[部署配置](config.example.yaml) 及其
+- 每个 `(project/service, host)` 至多一个实例。[部署配置](deployment.example.yaml) 及其
   [schema](src/control/config/schema.py) 定义 placement 和固定端口。`container` 使用 podman-py 字段名，
   各层 `mounts` 拼接，目标路径不得重复。Workspace 的 `encrypt` 继承项目默认值，由容器选择
   `/workspace` 的视图。
+- Control 容器名为 `codespace-control`。远端容器和 Mac SSH 别名由 `Target` 生成，命名见
+  [Resource identity](DESIGN.md#resource-identity)。部署、清单和运维共用这一身份规则。
 - 独立隧道进程为每台 Host 维护管理和数据两条 OpenSSH master。Server 通过管理 master 和 Podman
   原生 socket 操作 Host，并用数据 master 判断固定 TCP 入口的状态。部署、删除和配对按 Host
-  互斥，获取实例后按完整容器 ID 操作。
+  互斥。实例操作使用完整容器 ID。
 - Server 从受信 Host 的 `workspace ready` 登记实例及其公钥。配置决定 Workspace SSH 别名。Mac 严格校验登记公钥，登记文件按别名、公钥和完整容器 ID 读取。Dashboard 按实例 ID 和实际发布端口显示 SSH 入口。T3 配对要求本机同源请求，返回的凭据禁止缓存。
 - 日常删除保留远端数据。运维命令与 Server 共用每台 Host 的操作锁，默认 dry-run，prune 只清理可确认归属且已闲置的资源。受管容器中只有
   Image Maintenance 可挂载远端 Host 的 Podman socket。Workspace 内的操作通过

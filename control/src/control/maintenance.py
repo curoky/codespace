@@ -80,14 +80,21 @@ def sync_toolpack(config: Config, connection: HostConnection, *, apply: bool, fo
     with closing(
         PodmanClient(base_url=base_client.api.base_url.geturl(), timeout=_CLIENT_TIMEOUT)
     ) as client:
-        action = _plan_toolpack(client, image, volume, force=force)
+        digest = None
+        if not client.volumes.exists(volume):
+            action = "create"
+        elif force:
+            action = "fill"
+        else:
+            digest = _image_digest(client, image)
+            action = "skip" if _toolpack_is_current(client, image, volume, digest) else "fill"
         if apply and action != "skip":
             _fill_toolpack(
                 client,
                 image,
                 volume,
                 create=action == "create",
-                digest=_image_digest(client, image),
+                digest=digest or _image_digest(client, image),
             )
         return [{"volume": volume, "action": action}]
 
@@ -118,12 +125,7 @@ def _run_toolpack_helper(
         helper.remove(force=True)
 
 
-def _plan_toolpack(client: PodmanClient, image: str, volume: str, *, force: bool) -> str:
-    if not client.volumes.exists(volume):
-        return "create"
-    if force:
-        return "fill"
-    digest = _image_digest(client, image)
+def _toolpack_is_current(client: PodmanClient, image: str, volume: str, digest: str) -> bool:
     marker = f"/dst/{_DIGEST_MARKER}"
     code, detail = _run_toolpack_helper(
         client,
@@ -134,7 +136,7 @@ def _plan_toolpack(client: PodmanClient, image: str, volume: str, *, force: bool
     )
     if code not in (0, 1):
         raise RuntimeError(f"Toolpack marker check failed ({code}): {detail}")
-    return "skip" if code == 0 else "fill"
+    return code == 0
 
 
 def _fill_toolpack(
@@ -154,24 +156,26 @@ def _fill_toolpack(
 
 def prune_workspaces(config: Config, connection: HostConnection, *, apply: bool) -> Rows:
     host = connection.name
-    root = host_commands.resolve_data_paths(connection).workspaces
+    data = host_commands.resolve_data_paths(connection)
+    root = data.resource_root("workspace")
     paths = host_commands.list_data_dirs(connection, root)
     if not paths:
         return []
     client = connection.client
-    managed = {
-        PurePosixPath(root, name)
-        for name, project in config.projects.items()
-        if host in project.hosts
+    workspaces = {
+        target.container_name: PurePosixPath(data.for_target(target))
+        for target in config.placements
+        if target.kind == "workspace" and target.host == host
     }
+    managed = set(workspaces.values())
     references: set[PurePosixPath] = set()
     for item in client.containers.list(all=True):
         try:
             item.reload()
         except NotFound:
             continue
-        if item.name.startswith("space-"):
-            references.add(PurePosixPath(root, item.name.removeprefix("space-")))
+        if path := workspaces.get(item.name):
+            references.add(path)
         for mount in item.attrs["Mounts"] or ():
             if mount["Type"] == "bind":
                 references.add(PurePosixPath(mount["Source"]))

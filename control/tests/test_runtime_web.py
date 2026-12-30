@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import json
-import re
 from dataclasses import replace
-from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -109,9 +107,7 @@ def test_web_dashboard_endpoints_and_t3_same_origin(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(server, "dashboard_layout", counted_layout)
     items = [
         ContainerInfo(
-            "workspace",
-            "demo",
-            "cpu1",
+            Target("workspace", "demo", "cpu1"),
             "w-1",
             "img:ws",
             "running",
@@ -120,7 +116,7 @@ def test_web_dashboard_endpoints_and_t3_same_origin(monkeypatch: pytest.MonkeyPa
                 PublishedPort(8007, 41002, "127.0.0.1", "tcp"),
             ],
         ),
-        ContainerInfo("service", "vllm", "cpu1", "s-1", "img:svc", "running"),
+        ContainerInfo(Target("service", "vllm", "cpu1"), "s-1", "img:svc", "running"),
     ]
     monkeypatch.setattr(containers, "list_containers", lambda _c, _h, **_kw: items)
     monkeypatch.setattr(
@@ -139,12 +135,11 @@ def test_web_dashboard_endpoints_and_t3_same_origin(monkeypatch: pytest.MonkeyPa
     home = client.get("/")
     assert home.status_code == 200
     assert home.headers["cache-control"] == "no-cache"
-    assets = re.findall(r'"(/static/app\.(?:js|css))\?v=([0-9a-f]{16})"', home.text)
-    assert {path for path, _ in assets} == {"/static/app.css", "/static/app.js"}
-    for path, version in assets:
-        asset = client.get(f"{path}?v={version}")
+    for path in ("/static/app.css", "/static/app.js"):
+        assert f'"{path}"' in home.text
+        asset = client.get(path)
         assert asset.status_code == 200
-        assert sha256(asset.content).hexdigest()[:16] == version
+        assert asset.headers["cache-control"] == "no-cache"
 
     res = client.get("/api/dashboard")
     assert res.status_code == 200
@@ -154,14 +149,14 @@ def test_web_dashboard_endpoints_and_t3_same_origin(monkeypatch: pytest.MonkeyPa
     assert layout_calls == [config]
     assert data["projects"][0]["sources"] == ["github:curoky/demo"]
     assert data["hosts"] == ["cpu1"]
-    assert data["projects"][0]["hosts"][0]["ssh_command"] == "ssh space-demo-cpu1"
+    assert data["projects"][0]["hosts"][0]["ssh_command"] == "ssh codespace-workspace-demo.cpu1"
     live = client.get("/api/hosts/cpu1").json()
     assert live["status"] == "online"
     ws, service = live["containers"]
     entries = {item["target"]: item for item in ws["endpoints"]}
-    assert entries[8040]["local_port"] == 50010
+    assert entries[8040]["local"] == 50010
     assert not entries[8040]["ready"]  # Existing instance still publishes its old Host port.
-    assert entries[8007]["local_port"] == 41002
+    assert entries[8007]["local"] == 41002
     assert entries[8007]["ready"]
     assert {item["target"] for item in service["endpoints"]} == {8080, 8008}
 
@@ -174,6 +169,7 @@ def test_web_dashboard_endpoints_and_t3_same_origin(monkeypatch: pytest.MonkeyPa
     # Cross-origin T3 pairing is rejected.
     bad = client.post("/api/workspaces/demo/cpu1/pair-t3", headers={"origin": "http://evil"})
     assert bad.status_code == 403
+    assert client.post("/api/workspaces/demo/cpu1/pair-t3").status_code == 403
 
     good = client.post(
         "/api/workspaces/demo/cpu1/pair-t3",
@@ -190,7 +186,7 @@ def test_dashboard_finishes_loading_and_reports_a_successful_delete(
     runtime = Runtime(_config(), tokens={})
     runtime.hosts["cpu1"] = SimpleNamespace(client=object(), forwarding=True)
     api = TestClient(create_app(runtime=runtime), base_url="http://localhost")
-    service = ContainerInfo("service", "vllm", "cpu1", "a" * 64, "img", "running")
+    service = ContainerInfo(Target("service", "vllm", "cpu1"), "a" * 64, "img", "running")
     instances = [service]
     monkeypatch.setattr(containers, "list_containers", lambda *_: instances.copy())
 
@@ -287,7 +283,9 @@ def test_maintenance_secrets_and_prune(tmp_path: Path, monkeypatch: pytest.Monke
         reload=lambda: None,
         attrs={"Mounts": [{"Type": "bind", "Source": f"{root}/shared/subdir"}]},
     )
-    stopped = SimpleNamespace(name="space-demo", reload=lambda: None, attrs={"Mounts": []})
+    stopped = SimpleNamespace(
+        name="codespace-workspace-demo", reload=lambda: None, attrs={"Mounts": []}
+    )
     fake_client = SimpleNamespace(
         secrets=_Secrets(),
         api=SimpleNamespace(post=replace_secret),
@@ -311,7 +309,9 @@ def test_maintenance_secrets_and_prune(tmp_path: Path, monkeypatch: pytest.Monke
     monkeypatch.setattr(
         containers,
         "list_containers",
-        lambda _c, _h, **_kw: [ContainerInfo("workspace", "demo", "cpu1", "w-1", "img", "running")],
+        lambda _c, _h, **_kw: [
+            ContainerInfo(Target("workspace", "demo", "cpu1"), "w-1", "img", "running")
+        ],
     )
     monkeypatch.setattr(
         containers,

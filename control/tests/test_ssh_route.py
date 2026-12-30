@@ -58,10 +58,10 @@ def test_configured_alias_and_instance_pin_have_independent_lifetimes(
     )
     ssh_files.publish_routes(cfg, path)
     assert path.read_text() == (
-        "Host space-demo-cpu1\n  HostName 127.0.0.1\n"
-        "  HostKeyAlias space-demo-cpu1\n  Port 40001\n\n"
-        "Host space-demo-cpu2\n  HostName 127.0.0.1\n"
-        "  HostKeyAlias space-demo-cpu2\n  Port 40003\n"
+        "Host codespace-workspace-demo.cpu1\n  HostName 127.0.0.1\n"
+        "  HostKeyAlias codespace-workspace-demo.cpu1\n  Port 40001\n\n"
+        "Host codespace-workspace-demo.cpu2\n  HostName 127.0.0.1\n"
+        "  HostKeyAlias codespace-workspace-demo.cpu2\n  Port 40003\n"
     )
     assert list(path.parent.iterdir()) == [path]
     assert path.stat().st_mode & 0o777 == 0o600

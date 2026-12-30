@@ -13,14 +13,24 @@ Control 与 Workspace 通过同一份 [s6 安装脚本](../remote/runtime/s6/ins
 启动时 s6-rc 拉起默认 bundle。Server 和隧道都依赖 [解密 oneshot](rootfs/etc/s6/s6-rc.d/init/decrypt/)。
 Podman 将口令以 `0400` 挂载到 `/run/secrets/codespace_workspace_key`，文件归 Control 运行用户所有。
 解密 oneshot 调用 csecret，直接读取该文件。
-明文位于 tmpfs 的 `/tmp/codespace/`，目录权限为 `0700`，文件为 `0600`。
+解密后的 `deployment.yaml` 和 `secrets.json` 位于 tmpfs 的 `/run/control/`，
+目录权限为 `0700`，文件为 `0600`。
 
 [启动器](start-container.sh) 在 Mac 的 rootful Podman Machine 中使用已安装的镜像直接替换容器。
 Podman 报告镜像和挂载错误，解密失败时容器退出，Server 和隧道进程在读取配置和凭据时报告错误。
 启动失败时，旧容器可能已被移除。
 Podman 根据 Machine 所见 SSH 目录的 UID/GID 运行用户 `x`，Control 共享 Linux VM 的网络。
 Dashboard 和 SSH 固定入口在 VM 中监听，Mac 本机访问依赖容器运行时同号转发到 localhost。
-容器根文件系统只读，`/run` 和 `/tmp` 使用 tmpfs，分别存放 s6 运行状态和 SSH socket 等运行文件。
+容器根文件系统只读。`/run` 使用 tmpfs，存放 s6 状态、解密文件、SSH socket 和运维锁。
+`/tmp` 使用独立的 tmpfs 供临时文件使用。
+
+## Resource identity
+
+Mac 上的 Control 容器名为 `codespace-control`。每台远端 Host 上，Workspace 容器名为
+`codespace-workspace-<project>`，Service 容器名为 `codespace-service-<service>`。Workspace
+默认使用容器名作为 hostname，Mac SSH 别名及默认 T3 环境标签使用
+`codespace-workspace-<project>.<host>`。Git deploy key 标题使用部署位置 ID
+`workspace:<project>@<host>`，与容器重建前后的完整容器 ID 独立。
 
 ## Mounts and file access
 
@@ -29,8 +39,8 @@ Control 只写回 Mac 上的 `~/.ssh/codespace/known_hosts.d/` 和 `~/.ssh/codes
 原子替换统一的别名文件 `config`。Mac 的 [SSH 配置](../macos/home/.ssh/config) 通过 Include 读取别名并校验公钥。
 Mac 客户端从 `~/.ssh/codespace-client/` 读取登录私钥和 Git 信任文件。
 
-启动器只读挂载 SSH 主配置、至少一份 `~/.ssh/config.d/*.conf`、Host 信任文件、Devbox2 的跳板配置
-及 Kerberos profile。缺少这些输入时启动器会报错。按 Mac 与跳板实际使用的 `IdentityFile` 在脚本中
+启动器只读挂载 SSH 主配置、`~/.ssh/config.d/*.conf` 中已有的片段、Host 信任文件、Devbox2 的跳板配置
+及 Kerberos profile。按 Mac 与跳板实际使用的 `IdentityFile` 在脚本中
 补充对应的只读挂载。挂载源和符号链接的目标都需要对 Machine 可见。
 
 [Home 装配](../macos/maintenance/home-links.sh) 将 Apple Heimdal 和 MIT Kerberos 的默认 FILE cache
@@ -44,13 +54,13 @@ Mac 客户端从 `~/.ssh/codespace-client/` 读取登录私钥和 Git 信任文�
 Control 使用的 SSH Include 只声明连接和认证设置。`LocalForward`、`RemoteForward` 和
 `DynamicForward` 不适用于这些 Host，固定转发统一在 Control 配置声明。
 连接断开时按同一配置重连，s6 分别监督 Server 和隧道进程。
-Server 和运维 CLI 直接使用 `/tmp/codespace/` 下的原生管理 socket。
+Server 和运维 CLI 直接使用 `/run/control/` 下的原生管理 socket。
 
 | Socket | 用途 |
 | --- | --- |
-| `<host>.mgmt.sock` | 管理 SSH master 的控制入口，供 Server 和运维 CLI 执行远端命令。 |
+| `<host>.manage.sock` | 管理 SSH master 的控制入口，供 Server 和运维 CLI 执行远端命令。 |
 | `<host>.podman.sock` | 管理连接转发的 Unix socket，目标为远端 `/run/podman/podman.sock`。 |
-| `<host>.fwd.sock` | 数据 SSH master 的控制入口。Server 通过 OpenSSH 检查它，Mac 客户端连接已发布的 TCP 端口。 |
+| `<host>.forward.sock` | 数据 SSH master 的控制入口。Server 通过 OpenSSH 检查它，Mac 客户端连接已发布的 TCP 端口。 |
 
 ## Fixed endpoints
 
@@ -60,7 +70,7 @@ TCP 记录写明 `local` 时转发到该 Mac 端口，省略时仅在 Host 上�
 都要将容器的 SSH 22 和 T3 8040 转发到 Mac。配置校验 Mac 端口全局唯一，Host 发布端口
 按 Host、协议和监听地址检查冲突。
 
-例如 Mac 的 50010 可经 Control 中的 OpenSSH 到达 cpu1 的 127.0.0.1:31040，再由 Podman
+例如 Mac 的 50010 可经 Control 中的 OpenSSH 到达 cpu1 的 50010，再由 Podman
 转到容器的 8040。每台 Host 的数据 master 一次性注册全部 TCP
 转发。远端容器停止时监听仍存在，重建后只要 Podman 发布
 相同地址，后续连接就会到达新实例。请为该部署位置专用这些 Host 端口。
@@ -101,9 +111,7 @@ task control:rebuild
 ```
 
 配置和凭据密文更新后，等新镜像发布再执行该任务。Machine 中已有镜像和 secret 时，可直接运行
-`control/start-container.sh`。需要在替换前预检时，运行 `control/start-container.sh validate`。
-预检使用隔离网络中的临时容器，仅执行解密并检查配置和所需 Git provider 凭据。
-首次单独运行启动器或预检前，可手动注册 secret。
+`control/start-container.sh`。首次单独运行启动器前，可手动注册 secret。
 
 ```bash
 tools/csecret/csecret.sh get codespace_workspace_key |
@@ -113,7 +121,7 @@ tools/csecret/csecret.sh get codespace_workspace_key |
 可在仓库根本地构建镜像。
 
 ```bash
-podman build -f control/Dockerfile --ignorefile control/Dockerfile.dockerignore -t localhost/control-runtime:dev .
+podman build -f control/Dockerfile --ignorefile control/Dockerfile.dockerignore -t localhost/codespace-control:dev .
 ```
 
 使用 Kerberos 的 Mac 先执行 `macos/maintenance/home-links.sh` 装配配置，再用
@@ -121,5 +129,5 @@ podman build -f control/Dockerfile --ignorefile control/Dockerfile.dockerignore 
 
 
 在容器运行时为 Mac 配好 localhost 转发后，从 Mac 访问 `http://127.0.0.1:8003/`。用一台运行的
-Workspace 验证 `ssh space-…` 和 Dashboard 的 T3 配对。替换 Control 容器后检查固定端口、
+Workspace 验证 `ssh codespace-workspace-<project>.<host>` 和 Dashboard 的 T3 配对。替换 Control 容器后检查固定端口、
 SSH 别名是否恢复，并重新配对一次。

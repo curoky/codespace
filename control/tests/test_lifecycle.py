@@ -105,6 +105,64 @@ def test_pull_uses_policy_and_reports_errors_from_the_event_stream(
     assert closed == [True]
 
 
+def test_workspace_exec_addresses_the_selected_container_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    container_id = "a" * 64
+    command = ["/opt/codespace/bin/workspace", "ready"]
+    ready = b"ready\n"
+    frame = b"\x01\0\0\0" + len(ready).to_bytes(4, "big") + ready
+    requests = []
+
+    def response(payload: dict[str, str | int], *, content: bytes = b"") -> SimpleNamespace:
+        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: payload, content=content)
+
+    def post(path: str, *, data: str) -> SimpleNamespace:
+        requests.append((path, json.loads(data)))
+        if path == f"/containers/{container_id}/exec":
+            return response({"Id": "exec-1"})
+        return response({}, content=frame)
+
+    api = SimpleNamespace(
+        base_url=SimpleNamespace(geturl=lambda: "fixture"),
+        version="5.0.0",
+        post=post,
+        get=lambda path: response({"ExitCode": 0}) if path == "/exec/exec-1/json" else None,
+    )
+    client = SimpleNamespace(api=api, close=lambda: None)
+    monkeypatch.setattr(containers, "PodmanClient", lambda **_: client)
+
+    assert containers.exec_container(client, container_id, command) == (0, "ready\n", "")
+    assert requests == [
+        (
+            f"/containers/{container_id}/exec",
+            {"AttachStdout": True, "AttachStderr": True, "Cmd": command, "User": "x"},
+        ),
+        ("/exec/exec-1/start", {"Detach": False, "Tty": False}),
+    ]
+
+
+def test_replacing_a_service_checks_dependencies_before_stopping_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = _config()
+    target = config.require_target("service", "cache", "cpu1")
+    existing = SimpleNamespace(stop=lambda **_: pytest.fail("retired service before preflight"))
+    client = SimpleNamespace()
+    connection = SimpleNamespace(client=client)
+    monkeypatch.setattr(containers, "find_container", lambda *_: existing)
+    monkeypatch.setattr(
+        host_commands, "resolve_data_paths", lambda _: host_commands.HostDataPaths("/data")
+    )
+
+    def missing_dependency(*_: object) -> None:
+        raise RuntimeError("network unavailable")
+
+    monkeypatch.setattr(containers, "require_dependencies", missing_dependency)
+    with pytest.raises(RuntimeError, match="network unavailable"):
+        deploy.apply_service(config, connection, target)
+
+
 @pytest.mark.parametrize("failed_command", [None, "checkout", "prepare"])
 def test_deploy_and_remove_workspace_uses_cohesive_container_cli(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failed_command: str | None
@@ -118,7 +176,7 @@ def test_deploy_and_remove_workspace_uses_cohesive_container_cli(
         "resolve_data_paths",
         lambda _: host_commands.HostDataPaths("/home/ops/codespace"),
     )
-    created_calls: list[tuple[Target, str, dict[str, object], str | None]] = []
+    created_calls: list[tuple[Target, str, dict[str, object]]] = []
     exec_calls: list[list[str]] = []
     registered: list[tuple[str, str, str, str, str]] = []
     revoked: list[tuple[str, str, str, str]] = []
@@ -130,14 +188,16 @@ def test_deploy_and_remove_workspace_uses_cohesive_container_cli(
     monkeypatch.setattr(
         host_commands, "read_host_environment", lambda _r, _n: {"CORP_IP": "10.0.0.1"}
     )
-    monkeypatch.setattr(containers, "require_dependencies", lambda _c, _s: None)
+    monkeypatch.setattr(
+        containers, "require_dependencies", lambda *_: pytest.fail("preflight on first creation")
+    )
     monkeypatch.setattr(containers, "pull_image", lambda _c, _i, _pol, **_kw: None)
     monkeypatch.setattr(host_commands, "prepare_directories", lambda _r, _d: None)
     monkeypatch.setattr(
         containers,
         "create_container",
-        lambda _c, target, image, options, *, hostname=None: (
-            created_calls.append((target, image, options, hostname)) or fake_container
+        lambda _c, target, image, options: (
+            created_calls.append((target, image, options)) or fake_container
         ),
     )
     monkeypatch.setattr(
@@ -201,9 +261,13 @@ def test_deploy_and_remove_workspace_uses_cohesive_container_cli(
     )
 
     assert len(created_calls) == 1
-    _target, _image, options, hostname = created_calls[0]
-    assert hostname == "space-demo-cpu1"
-    assert options["environment"] == {"CORP_IP": "10.0.0.1", "CODESPACE_WORKSPACE_ENCRYPT": "true"}
+    _target, _image, options = created_calls[0]
+    assert options["hostname"] == "codespace-workspace-demo"
+    assert options["environment"] == {
+        "CORP_IP": "10.0.0.1",
+        "CODESPACE_WORKSPACE_ENCRYPT": "true",
+        "T3CODE_ENVIRONMENT_LABEL": "codespace-workspace-demo.cpu1",
+    }
     assert exec_calls == [
         [
             "/opt/codespace/bin/workspace",
@@ -222,7 +286,7 @@ def test_deploy_and_remove_workspace_uses_cohesive_container_cli(
     assert registered == [
         ("github", "gh-tok", "curoky/demo", "workspace:demo@cpu1", f"ssh-ed25519 {_DEPLOY_BLOB}")
     ]
-    assert (tmp_path / "known_hosts.d/space-demo-cpu1").is_file()
+    assert (tmp_path / "known_hosts.d/codespace-workspace-demo.cpu1").is_file()
 
     monkeypatch.setattr(containers, "find_container", lambda _c, _t: fake_container)
     monkeypatch.setattr(host_commands, "list_data_dirs", lambda _r, root: [f"{root}/demo"])
@@ -235,7 +299,7 @@ def test_deploy_and_remove_workspace_uses_cohesive_container_cli(
     )
     assert revoked == [("github", "gh-tok", "curoky/demo", "workspace:demo@cpu1")]
     assert purged == [("/home/ops/codespace/workspaces", "/home/ops/codespace/workspaces/demo")]
-    assert not (tmp_path / "known_hosts.d/space-demo-cpu1").exists()
+    assert not (tmp_path / "known_hosts.d/codespace-workspace-demo.cpu1").exists()
 
 
 def test_retry_delete_after_provider_failure(

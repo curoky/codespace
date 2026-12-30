@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import posixpath
 from collections.abc import Iterator, Mapping
 from contextlib import closing
@@ -9,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any, cast
 
 from podman import PodmanClient
+from podman.api.output_utils import demux_output
 from podman.domain.containers import Container
 from podman.errors import ImageNotFound, NotFound, PodmanError
 
@@ -96,50 +98,60 @@ def create_container(
     target: Target,
     image: str,
     options: ContainerOptions,
-    *,
-    hostname: str | None = None,
 ) -> Container:
     run_options: ContainerOptions = {
         **options,
         "name": target.container_name,
         "labels": {**target.labels, LABEL_IMAGE: image},
     }
-    if hostname is not None and "hostname" not in run_options:
-        run_options["hostname"] = hostname
     created = client.containers.create(image, **run_options)
     created.start()
-    created.reload()
-    if created.status != "running":
-        state = created.attrs["State"]
-        raise RuntimeError(
-            f"container {created.name} failed to start: {created.status} (exit {state['ExitCode']})"
-        )
+    if target.kind == "service":
+        created.reload()
+        if created.status != "running":
+            state = created.attrs["State"]
+            raise RuntimeError(
+                f"container {created.name} failed to start: "
+                f"{created.status} (exit {state['ExitCode']})"
+            )
     return created
 
 
 def exec_container(
     client: PodmanClient,
-    container_name: str,
+    container_id: str,
     command: list[str],
     *,
-    user: str = "x",
     timeout: float = 60.0,
 ) -> tuple[int, str, str]:
-    """Execute one command inside a running container and return ``(exit_code, stdout, stderr)``."""
-    exec_client = PodmanClient(
-        base_url=client.api.base_url.geturl(),
-        version=client.api.version,
-        timeout=timeout,
-    )
-    try:
-        running = exec_client.containers.get(container_name)
-        exit_code, output = running.exec_run(command, user=user, demux=True)
-    finally:
-        exec_client.close()  # type: ignore[no-untyped-call]
-    stdout_raw, stderr_raw = cast("tuple[bytes | None, bytes | None]", output)
-    stdout = (stdout_raw or b"").decode("utf-8", "replace")
-    stderr = (stderr_raw or b"").decode("utf-8", "replace")
-    return int(exit_code if exit_code is not None else 1), stdout, stderr
+    """Run a Workspace command as x against the selected container ID."""
+    # podman-py's Container.exec_run addresses the container by name.
+    with closing(
+        PodmanClient(
+            base_url=client.api.base_url.geturl(),
+            version=client.api.version,
+            timeout=timeout,
+        )
+    ) as exec_client:
+        api = exec_client.api
+        session = api.post(
+            f"/containers/{container_id}/exec",
+            data=json.dumps(
+                {"AttachStdout": True, "AttachStderr": True, "Cmd": command, "User": "x"}
+            ),
+        )
+        session.raise_for_status()
+        exec_id = session.json()["Id"]
+        output = api.post(f"/exec/{exec_id}/start", data='{"Detach": false, "Tty": false}')
+        output.raise_for_status()
+        status = api.get(f"/exec/{exec_id}/json")
+        status.raise_for_status()
+        stdout, stderr = demux_output(output.content)
+        return (
+            status.json()["ExitCode"],
+            (stdout or b"").decode("utf-8", "replace"),
+            (stderr or b"").decode("utf-8", "replace"),
+        )
 
 
 def container_logs(container: Container) -> str:
@@ -195,17 +207,11 @@ def remove_data_directory(
 class ContainerInfo:
     """Normalized runtime state for one managed Workspace or Service container."""
 
-    kind: ResourceKind
-    name: str
-    host: str
+    target: Target
     container_id: str
     image: str
     status: str
     published_ports: list[PublishedPort] = field(default_factory=list)
-
-    @property
-    def target(self) -> Target:
-        return Target(self.kind, self.name, self.host)
 
 
 def list_containers(
@@ -232,16 +238,14 @@ def list_containers(
             raise ValueError(f"{item.name!r} has Codespace labels for {target.container_name!r}")
         items.append(
             ContainerInfo(
-                target.kind,
-                target.name,
-                host,
+                target,
                 cast("str", item.id),
                 labels[LABEL_IMAGE],
                 item.attrs["State"],
                 _listed_ports(item),
             )
         )
-    return sorted(items, key=lambda info: (info.kind, info.name))
+    return sorted(items, key=lambda info: (info.target.kind, info.target.name))
 
 
 def _listed_ports(container: Container) -> list[PublishedPort]:

@@ -17,10 +17,7 @@ projectsEl.addEventListener("click", (event) => handleAction(event, "workspace")
 servicesEl.addEventListener("click", (event) => handleAction(event, "service"));
 
 async function api(path, options = {}) {
-  const response = await fetch(path, {
-    ...options,
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
-  });
+  const response = await fetch(path, options);
   const body = await response.json();
   if (!response.ok) throw new Error(body.error || `HTTP ${response.status}`);
   return body;
@@ -51,7 +48,7 @@ async function refreshHost(host) {
     if (requests.get(host) !== request) return;
     live.set(host, result);
     render();
-    if (result.status !== "loading" && !result.operations.some(op => op.status !== "failed")) {
+    if (!result.operations.some(op => op.status !== "failed")) {
       requests.delete(host);
       return;
     }
@@ -227,15 +224,15 @@ function appendEndpoints(container, endpoints, dataset, kind) {
     } else if (isT3) {
       const pairBtn = btn(caption, "pair-t3", dataset);
       const via = `${entry.host_ip || "*"}:${entry.published} → `;
-      pairBtn.title = `Pair T3 Code on 127.0.0.1:${entry.local_port} → ${via}:${entry.target}`;
+      pairBtn.title = `Pair T3 Code on 127.0.0.1:${entry.local} → ${via}:${entry.target}`;
       container.append(pairBtn);
     } else {
-      const href = `http://127.0.0.1:${entry.local_port}/`;
+      const href = `http://127.0.0.1:${entry.local}/`;
       const a = link(caption, href);
       a.target = "_blank";
       a.rel = "noopener noreferrer";
       const via = `${entry.host_ip || "*"}:${entry.published} → `;
-      a.title = `127.0.0.1:${entry.local_port} → ${via}:${entry.target}`;
+      a.title = `127.0.0.1:${entry.local} → ${via}:${entry.target}`;
       container.append(a);
     }
   }

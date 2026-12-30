@@ -12,15 +12,16 @@ RUN bash -o pipefail -c 'curl -fsSL https://raw.githubusercontent.com/curoky/sta
 
 COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /usr/local/bin/uv
 WORKDIR /opt/control
-COPY control/ ./
+COPY control/.python-version control/pyproject.toml control/uv.lock ./
+COPY control/src/ ./src/
+COPY --chmod=0444 control/deployment.yaml.gpg ./deployment.yaml.gpg
 COPY control/rootfs/ /
 COPY remote/runtime/s6/shared/skel/ /etc/s6/skel/
 RUN --mount=type=bind,source=remote/runtime/s6/install-s6.sh,target=/tmp/install-s6.sh \
     find /etc/s6 -type d -exec chmod 0755 {} + \
     && bash /tmp/install-s6.sh /etc/s6/s6-rc.d/init /etc/s6/s6-rc.d/services /etc/s6/s6-rc.d/bundles
 ENV UV_PYTHON_INSTALL_DIR=/opt/control/python
-RUN uv sync --managed-python --locked --no-dev --no-editable --no-cache \
-    && chmod 0444 config.yaml.gpg
+RUN uv sync --managed-python --locked --no-dev --no-editable --no-cache
 
 COPY --chmod=0755 tools/csecret/csecret.sh /opt/csecret/csecret.sh
 COPY --chmod=0444 tools/csecret/secrets.json.gpg /opt/csecret/secrets.json.gpg

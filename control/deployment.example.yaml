@@ -1,8 +1,8 @@
-# The Control image ships config.yaml.gpg. Keep editable plaintext local.
+# The Control image ships deployment.yaml.gpg. Keep editable plaintext local.
 # Re-encrypt after editing and use the published image to deploy changes.
 # On macOS, csecret uses codespace_workspace_key from tools/csecret/secrets.json.
-# From control/: ../tools/csecret/csecret.sh decrypt-file config.yaml.gpg
-# After editing, update the ciphertext: ../tools/csecret/csecret.sh encrypt-file config.yaml
+# From control/: ../tools/csecret/csecret.sh decrypt-file deployment.yaml.gpg
+# After editing, update the ciphertext: ../tools/csecret/csecret.sh encrypt-file deployment.yaml
 # Use the default Podman bridge network with DNS enabled for container-name resolution.
 # Declare ports under each Project or Service deployment host. `published` is the
 # fixed Host port. Add `local` to forward a TCP port to Mac. The Host bind address
@@ -69,8 +69,6 @@ project_defaults:
       - {type: tmpfs, source: tmpfs, target: /run, mode: '0755'}
       # Apply a Control Toolpack sync before launching a Workspace that uses this mount.
       - {type: volume, source: codespace-toolpack, target: /opt/toolpack, read_only: true}
-      # Before rebuilding an existing Workspace, move its old workspace directory
-      # to workspace.plain or workspace.enc according to its storage mode.
       - {type: bind, source: '${RESOURCE_DATA}/workspace.plain', target: /workspace.plain}
       - {type: bind, source: '${RESOURCE_DATA}/workspace.enc', target: /workspace.enc}
       - {type: bind, source: '${RESOURCE_DATA}/podman', target: /opt/podman/data}

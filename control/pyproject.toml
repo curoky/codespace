@@ -1,7 +1,7 @@
 [project]
-name = "codespace"
+name = "codespace-control"
 version = "0.1.0"
-description = "Personal development platform and local control plane"
+description = "Codespace control plane"
 requires-python = ">=3.15"
 dependencies = [
     "fastapi>=0.115.0",

@@ -26,7 +26,7 @@ Models 目录整体复制后安装依赖环境；权重不入镜像。确认实�
 逐场景部署的模型集合与 placement 以
 `remote/applications/transcription/deployment/<scenario>/models.env` 为准，Scheduler 使用同目录
 `scheduler.yaml`。按 [部署合同](../../../remote/applications/transcription/AGENTS.md#deployment)
-一次只部署一个场景。[控制面示例](../../../control/config.example.yaml) 展示完整模型集合，
+一次只部署一个场景。[控制面示例](../../../control/deployment.example.yaml) 展示完整模型集合，
 不能直接当作单场景部署输入。
 Hugging Face secret 来自 `/run/secrets/huggingface_token`，不打印 token。
 

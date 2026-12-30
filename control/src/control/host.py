@@ -9,7 +9,7 @@ from fcntl import LOCK_EX, LOCK_NB, flock
 from pathlib import Path
 from typing import TYPE_CHECKING, TextIO
 
-from control.config.schema import RUNTIME_DIR, Target
+from control.config.schema import RUNTIME_DIR, ResourceKind, Target
 from control.errors import ResourceConflict, TransportError
 
 if TYPE_CHECKING:
@@ -36,11 +36,11 @@ class HostSockets:
 
     @property
     def management(self) -> Path:
-        return self.directory / f"{self.host}.mgmt.sock"
+        return self.directory / f"{self.host}.manage.sock"
 
     @property
     def forwarding(self) -> Path:
-        return self.directory / f"{self.host}.fwd.sock"
+        return self.directory / f"{self.host}.forward.sock"
 
     @property
     def podman(self) -> Path:
@@ -56,12 +56,12 @@ class HostConnection:
         self._client = PodmanClient(base_url=f"unix://{self._sockets.podman}", timeout=60)
 
     @property
-    def control_path(self) -> Path:
+    def management_socket(self) -> Path:
         return self._sockets.management
 
     @property
     def client(self) -> PodmanClient:
-        if not (self.control_path.is_socket() and self._sockets.podman.is_socket()):
+        if not self._sockets.podman.is_socket():
             raise TransportError(f"management connection to {self.name!r} is unavailable")
         return self._client
 
@@ -81,11 +81,6 @@ class HostConnection:
         self._client.close()  # type: ignore[no-untyped-call]
 
 
-HOST_DATA_DIR_NAME = "codespace"
-WORKSPACES_DATA_DIR_NAME = "workspaces"
-SERVICES_DATA_DIR_NAME = "services"
-
-
 def run_host(
     connection: HostConnection,
     remote_command: str,
@@ -103,7 +98,7 @@ def run_host(
         "ProxyCommand=false",
         "-oBatchMode=yes",
         "-S",
-        str(connection.control_path),
+        str(connection.management_socket),
         connection.name,
         remote_command,
     ]
@@ -135,28 +130,15 @@ def run_host(
 class HostDataPaths:
     root: str
 
-    @property
-    def workspaces(self) -> str:
-        return f"{self.root}/{WORKSPACES_DATA_DIR_NAME}"
-
-    @property
-    def services(self) -> str:
-        return f"{self.root}/{SERVICES_DATA_DIR_NAME}"
-
-    def workspace(self, project: str) -> str:
-        return f"{self.workspaces}/{project}"
-
-    def service(self, service: str) -> str:
-        return f"{self.services}/{service}"
+    def resource_root(self, kind: ResourceKind) -> str:
+        return f"{self.root}/{kind}s"
 
     def for_target(self, target: Target) -> str:
-        if target.kind == "workspace":
-            return self.workspace(target.name)
-        return self.service(target.name)
+        return f"{self.resource_root(target.kind)}/{target.name}"
 
 
 def resolve_data_paths(connection: HostConnection) -> HostDataPaths:
-    command = f'printf %s "$HOME/{HOST_DATA_DIR_NAME}"'
+    command = 'printf %s "$HOME/codespace"'
     result = run_host(connection, command, timeout=15.0, action="resolve codespace data root")
     root = result.stdout.strip()
     if not root.startswith("/"):
@@ -165,11 +147,6 @@ def resolve_data_paths(connection: HostConnection) -> HostDataPaths:
 
 
 def prepare_directories(connection: HostConnection, targets: list[str]) -> None:
-    if not targets:
-        return
-    for path in targets:
-        if not path.startswith("/"):
-            raise RuntimeError(f"refusing to prepare non-absolute path: {path!r}")
     run_host(
         connection,
         "mkdir -p -- " + " ".join(shlex.quote(path) for path in targets),
@@ -180,8 +157,6 @@ def prepare_directories(connection: HostConnection, targets: list[str]) -> None:
 
 def list_data_dirs(connection: HostConnection, root: str) -> list[str]:
     """List direct children of a managed data root, including on a fresh Host."""
-    if not root.startswith("/"):
-        raise RuntimeError(f"refusing to list non-absolute workspace root: {root!r}")
     quoted = shlex.quote(root)
     result = run_host(
         connection,
@@ -189,16 +164,10 @@ def list_data_dirs(connection: HostConnection, root: str) -> list[str]:
         timeout=30.0,
         action=f"list directories below {root!r}",
     )
-    prefix = root.rstrip("/") + "/"
-    paths = [path for path in result.stdout.split("\0") if path]
-    if any(not path.startswith(prefix) for path in paths):
-        raise RuntimeError(f"host {connection.name!r} returned a directory outside {root!r}")
-    return sorted(paths)
+    return sorted(filter(None, result.stdout.split("\0")))
 
 
 def read_host_environment(connection: HostConnection, names: list[str]) -> dict[str, str]:
-    if not names:
-        return {}
     result = run_host(connection, "env -0", timeout=15.0, action="read exported environment")
     requested = set(names)
     environment: dict[str, str] = {}
@@ -206,14 +175,10 @@ def read_host_environment(connection: HostConnection, names: list[str]) -> dict[
         name, separator, value = entry.partition("=")
         if not separator or name not in requested:
             continue
-        if name in environment:
-            raise RuntimeError(
-                f"host {connection.name!r} exported environment variable {name!r} more than once"
-            )
         environment[name] = value
     missing = sorted(requested - environment.keys())
     if missing:
         raise RuntimeError(
             f"host {connection.name!r} does not export configured environment variables: {missing}"
         )
-    return {name: environment[name] for name in names}
+    return environment

@@ -2,8 +2,8 @@
 set -eu
 umask 077
 
-mkdir -p /tmp/codespace
+mkdir -p /run/control
 /opt/csecret/csecret.sh decrypt-file \
-  /opt/control/config.yaml.gpg /tmp/codespace/config.yaml
+  /opt/control/deployment.yaml.gpg /run/control/deployment.yaml
 /opt/csecret/csecret.sh decrypt-file \
-  /opt/csecret/secrets.json.gpg /tmp/codespace/secrets.json
+  /opt/csecret/secrets.json.gpg /run/control/secrets.json

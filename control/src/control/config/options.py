@@ -49,7 +49,7 @@ def _validate_mount(mount: MountOptions) -> MountOptions:
                 raise ValueError(
                     f"bind source must be absolute or start with {RESOURCE_DATA_PLACEHOLDER}"
                 )
-    return mount
+    return {**mount, "target": "/" + str(target).lstrip("/")}
 
 
 class SecretOptions(TypedDict):
@@ -126,4 +126,4 @@ def resolve_container_run(
         options["mounts"] = mounts
     if volumes:
         options["volumes"] = volumes
-    return image, pull_policy, options, list(dict.fromkeys(data_dirs))
+    return image, pull_policy, options, data_dirs

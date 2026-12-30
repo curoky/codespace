@@ -9,7 +9,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from control.config.schema import RUNTIME_DIR, Config, load_config
+from control.config.schema import Config, load_config
 from control.host import HostSockets
 
 
@@ -75,7 +75,6 @@ async def _maintain(
 
 
 async def _serve(config: Config) -> None:
-    RUNTIME_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -84,7 +83,7 @@ async def _serve(config: Config) -> None:
     async with asyncio.TaskGroup() as group:
         tasks = []
         for host in config.hosts:
-            sockets = HostSockets(host, RUNTIME_DIR)
+            sockets = HostSockets(host)
             tasks.append(
                 group.create_task(
                     _maintain(

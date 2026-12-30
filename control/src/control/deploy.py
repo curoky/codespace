@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal, cast
 
@@ -24,8 +24,7 @@ from control.config.schema import (
 )
 from control.errors import ResourceConflict, ResourceNotFound, TransportError
 from control.host import HostConnection
-
-type Progress = Callable[[str], None]
+from control.operations import Progress
 
 _WORKSPACE_CLI = "/opt/codespace/bin/workspace"
 _READY_TIMEOUT = 90.0
@@ -44,16 +43,19 @@ def _noop(_message: str) -> None:
     return
 
 
-def _prepare(
+def _deploy_container(
     connection: HostConnection,
+    target: Target,
     container: ContainerOptions,
-    data_path: str,
+    existing: Container | None,
     stage: Progress,
-) -> tuple[str, ContainerOptions]:
+) -> Container:
     client = connection.client
+    data_path = host_commands.resolve_data_paths(connection).for_target(target)
     image, pull_policy, run_options, data_dirs = resolve_container_run(container, data_path)
-    stage("checking networks and secrets")
-    containers.require_dependencies(client, run_options)
+    if existing is not None:
+        stage("checking networks and secrets")
+        containers.require_dependencies(client, run_options)
     stage(f"pulling image {image}")
     containers.pull_image(
         client,
@@ -64,7 +66,10 @@ def _prepare(
     stage("preparing data root")
     dirs = list(dict.fromkeys([data_path, *data_dirs]))
     host_commands.prepare_directories(connection, dirs)
-    return image, run_options
+    stage("replacing container" if existing is not None else "creating container")
+    if existing is not None:
+        _retire(target, existing)
+    return containers.create_container(client, target, image, run_options)
 
 
 def _provider_credentials(
@@ -72,13 +77,11 @@ def _provider_credentials(
     project: str,
     tokens: Mapping[GitProvider, str],
 ) -> list[tuple[ProviderSource, str]]:
-    credentials: list[tuple[ProviderSource, str]] = []
-    for source in config.projects[project].source:
-        if isinstance(source, ProviderSource):
-            if source.type not in tokens:
-                raise RuntimeError(f"missing {source.type} token for project {project!r}")
-            credentials.append((source, tokens[source.type]))
-    return credentials
+    return [
+        (source, tokens[source.type])
+        for source in config.projects[project].source
+        if isinstance(source, ProviderSource)
+    ]
 
 
 def deploy_workspace(
@@ -91,6 +94,7 @@ def deploy_workspace(
     stage: Progress = _noop,
 ) -> None:
     """Create or rebuild one Workspace container and initialize it via the container CLI."""
+    project = config.projects[target.name]
     credentials = _provider_credentials(config, target.name, tokens)
     client = connection.client
 
@@ -101,25 +105,17 @@ def deploy_workspace(
     if mode == "rebuild" and existing is None:
         raise ResourceConflict(f"workspace {target.id!r} does not exist; create it instead")
 
-    forwarded: dict[str, str] = {}
+    container = config.resolved_container(target)
     if names := config.hosts[target.host].forward_environment:
         stage("reading host environment")
         forwarded = host_commands.read_host_environment(connection, names)
-
-    container = config.resolved_container(target)
-    if forwarded:
         container["environment"] = {**forwarded, **container.get("environment", {})}
+    environment = container["environment"]
+    environment.setdefault("T3CODE_ENVIRONMENT_LABEL", target.ssh_alias)
+    container.setdefault("hostname", target.container_name)
     if mode == "rebuild":
         container["pull_policy"] = "always"
-    data_path = host_commands.resolve_data_paths(connection).workspace(target.name)
-    image, run_options = _prepare(connection, container, data_path, stage)
-
-    stage("replacing container" if mode == "rebuild" else "creating container")
-    if existing is not None:
-        _retire(target, existing)
-    created = containers.create_container(
-        client, target, image, run_options, hostname=target.ssh_alias
-    )
+    created = _deploy_container(connection, target, container, existing, stage)
     cid = cast("str", created.id)
     stage("waiting for workspace")
     keys = _workspace_ready(client, target, cid)
@@ -136,7 +132,7 @@ def deploy_workspace(
                 provider_source.type, token, provider_source.repository, target.id, deploy_pub
             )
 
-    for source in config.projects[target.name].source:
+    for source in project.source:
         stage(f"checking out {source.checkout_name}")
         exit_code, _stdout, stderr = containers.exec_container(
             client,
@@ -159,7 +155,7 @@ def deploy_workspace(
     exit_code, _stdout, stderr = containers.exec_container(
         client,
         cid,
-        [_WORKSPACE_CLI, "prepare", config.open_path(target.name)],
+        [_WORKSPACE_CLI, "prepare", project.resolved_open_path()],
     )
     if exit_code != 0:
         detail = stderr.strip() or f"exit code {exit_code}"
@@ -201,7 +197,7 @@ def _retire(target: Target, instance: Container) -> None:
 
 def _purge_data(config: Config, connection: HostConnection, target: Target) -> bool:
     data = host_commands.resolve_data_paths(connection)
-    root = data.workspaces if target.kind == "workspace" else data.services
+    root = data.resource_root(target.kind)
     path = data.for_target(target)
     if path not in host_commands.list_data_dirs(connection, root):
         return False
@@ -298,13 +294,7 @@ def apply_service(
     client = connection.client
     stage("checking container")
     existing = containers.find_container(client, target)
-    data_path = host_commands.resolve_data_paths(connection).service(target.name)
-    image, run_options = _prepare(connection, config.resolved_container(target), data_path, stage)
-
-    stage("replacing container" if existing is not None else "creating container")
-    if existing is not None:
-        _retire(target, existing)
-    containers.create_container(client, target, image, run_options)
+    _deploy_container(connection, target, config.resolved_container(target), existing, stage)
 
 
 def read_logs(connection: HostConnection, target: Target) -> str:

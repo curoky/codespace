@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
-# Recreate or validate Control from the installed image on the Mac's rootful Podman Machine.
+# Recreate Control from the installed image on the Mac's rootful Podman Machine.
 set -euo pipefail
+
+if (($#)); then
+  printf 'usage: %s\n' "$0" >&2
+  exit 2
+fi
 
 install -d -m 0700 "$HOME/.ssh/codespace/"{workspaces,known_hosts.d} "$HOME/.local/state/krb5"
 owner=$(podman machine ssh podman-machine-default "stat -Lc '%u:%g' -- $(printf '%q' "$HOME/.ssh")")
@@ -10,22 +15,14 @@ if [[ ! "$owner" =~ ^[1-9][0-9]*:[0-9]+$ ]]; then
 fi
 
 include_mounts=()
-shopt -s failglob
+shopt -s nullglob
 for file in "$HOME"/.ssh/config.d/*.conf; do
   include_mounts+=(--mount "type=bind,src=$file,dst=/home/x/.ssh/config.d/${file##*/},ro")
 done
 
-if [[ ${1-} == validate ]]; then
-  run_mode=(--rm --network=none)
-  set -- validate
-else
-  run_mode=(-d --replace --name codespace-control --network=host --restart=unless-stopped)
-  set --
-fi
-
 # Add a read-only bind for any IdentityFile used to log into a remote Host.
 exec podman --connection podman-machine-default-root run \
-  "${run_mode[@]}" --pull=never \
+  -d --replace --name codespace-control --network=host --restart=unless-stopped --pull=never \
   --read-only --tmpfs "/tmp:rw,nosuid,nodev,mode=1777" --tmpfs "/run:rw,nosuid,nodev,exec,mode=1777" \
   --tmpfs "/run/secrets:rw,nosuid,nodev,noexec,mode=0755" \
   --user "$owner" --passwd-entry "x:x:${owner%:*}:${owner#*:}:Control:/home/x:/bin/sh" \
@@ -38,4 +35,4 @@ exec podman --connection podman-machine-default-root run \
   "${include_mounts[@]}" \
   --mount "type=bind,src=$HOME/.ssh/codespace/workspaces,dst=/home/x/.ssh/codespace/workspaces,rw" \
   --mount "type=bind,src=$HOME/.ssh/codespace/known_hosts.d,dst=/home/x/.ssh/codespace/known_hosts.d,rw" \
-  ghcr.io/curoky/codespace:control "$@"
+  ghcr.io/curoky/codespace:control

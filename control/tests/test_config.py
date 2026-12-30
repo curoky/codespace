@@ -12,7 +12,7 @@ from control.config import credentials
 from control.config.options import resolve_container_run
 from control.config.schema import Config, Target, load_config
 
-_EXAMPLE_CONFIG = Path(__file__).resolve().parents[1] / "config.example.yaml"
+_EXAMPLE_CONFIG = Path(__file__).resolve().parents[1] / "deployment.example.yaml"
 
 
 def _base_config() -> dict[str, object]:
@@ -204,7 +204,9 @@ def test_native_container_options_pass_through() -> None:
     image, _policy, opts, _dirs = resolve_container_run(
         config.resolved_container(Target("workspace", "plain", "cpu1")), "/data/ws"
     )
-    payload = CreateMixin._render_payload({**opts, "image": image, "name": "space-plain"})
+    payload = CreateMixin._render_payload(
+        {**opts, "image": image, "name": "codespace-workspace-plain"}
+    )
     assert payload["resource_limits"]["memory"]["limit"] == 16 * 1024**3
     assert payload["stop_timeout"] == 20
     assert payload["dns_server"] == ["1.1.1.1"]
@@ -269,7 +271,7 @@ def test_config_rejects_invalid_endpoints_and_networks() -> None:
     with pytest.raises(ValueError, match="published ports"):
         Config.model_validate(raw)
 
-    # Workspace key cannot live in config.yaml secrets
+    # Workspace key cannot live in deployment.yaml secrets
     raw = _base_config()
     raw["secrets"] = {"codespace_workspace_key": "nope"}
     with pytest.raises(ValueError, match=r"secrets\.json"):
@@ -406,7 +408,7 @@ def test_configuration_error_reports_the_field_without_private_values(tmp_path: 
     raw = _base_config()
     raw["projects"]["plain"]["hosts"] = ["cpu1"]
     raw["secrets"] = {"private": "fixture-sensitive-value"}
-    path = tmp_path / "config.yaml"
+    path = tmp_path / "deployment.yaml"
     path.write_text(json.dumps(raw))
     with pytest.raises(ValueError, match=r"projects.plain.hosts") as error:
         load_config(path)

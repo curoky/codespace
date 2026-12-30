@@ -107,12 +107,12 @@ tasks:
   typecheck:
     desc: 运行 ty 与 Go vet
     deps:
-      - task: typecheck:codespace
+      - task: typecheck:control
       - task: typecheck:doctor
       - task: typecheck:asr
       - task: typecheck:go
 
-  typecheck:codespace:
+  typecheck:control:
     internal: true
     dir: control
     cmds:
@@ -149,14 +149,14 @@ tasks:
   test:python:
     internal: true
     deps:
-      - task: test:python:codespace
+      - task: test:python:control
       - task: test:python:doctor
       - task: test:python:workspace-cli
       - task: test:python:pull-updates
       - task: test:python:pull-guards
       - task: test:python:asr
 
-  test:python:codespace:
+  test:python:control:
     internal: true
     cmds:
       - uv run --project control pytest control/tests

@@ -18,7 +18,7 @@ setup() {
   csecret="$csecret_dir/csecret.sh"
   workspace_csecret="$csecret_dir/csecret-workspace.sh"
   workspace_key="$BATS_TEST_TMPDIR/workspace-key"
-  config_source="$repo/control/config.yaml"
+  config_source="$repo/control/deployment.yaml"
   config="$config_source.gpg"
   plaintext="$csecret_dir/secrets.json"
   ciphertext="$plaintext.gpg"

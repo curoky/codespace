@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import asdict
-from hashlib import sha256
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import quote
@@ -39,7 +38,7 @@ def dashboard_layout(config: Config) -> dict[str, object]:
     projects = []
     for name, project in config.projects.items():
         placements = []
-        open_path = quote(config.open_path(name), safe="/")
+        open_path = quote(project.resolved_open_path(), safe="/")
         for host in project.hosts:
             target = Target("workspace", name, host)
             placements.append(
@@ -104,11 +103,15 @@ def host_status(runtime: Runtime, host: str) -> dict[str, object]:
             if forwarding and info.status == "running" and entry.matches(info.published_ports)
         }
         row = {
-            **asdict(info),
+            **asdict(info.target),
+            "container_id": info.container_id,
+            "image": info.image,
+            "status": info.status,
+            "published_ports": info.published_ports,
             "endpoints": [
                 {
                     "target": port,
-                    "local_port": entry.local,
+                    "local": entry.local,
                     "published": entry.publication.published,
                     "host_ip": entry.publication.host_ip,
                     "ready": port in ready,
@@ -116,7 +119,7 @@ def host_status(runtime: Runtime, host: str) -> dict[str, object]:
                 for port, entry in entries.items()
             ],
         }
-        if info.kind == "workspace":
+        if info.target.kind == "workspace":
             row["ssh_ready"] = WORKSPACE_SSH_PORT in ready and ssh_files.enrolled(
                 info.target, info.container_id
             )
@@ -161,6 +164,15 @@ def create_router(runtime: Runtime) -> APIRouter:
         response.headers["Cache-Control"] = "no-store"
         return {"logs": operations.redact(deploy.read_logs(runtime.hosts[target.host], target))}
 
+    def remove(target: Target, *, purge: bool) -> dict[str, bool]:
+        removed, data_removed = run_now(
+            target,
+            lambda stage: deploy.remove_target(
+                config, runtime.hosts[target.host], runtime.tokens, target, purge=purge, stage=stage
+            ),
+        )
+        return {"removed": removed, "data_removed": data_removed}
+
     @api.get("/dashboard")
     def dashboard(response: Response) -> dict[str, object]:
         response.headers["Cache-Control"] = "no-store"
@@ -203,15 +215,7 @@ def create_router(runtime: Runtime) -> APIRouter:
         host: HostPath,
         purge: Annotated[bool, Query()] = False,
     ) -> dict[str, bool]:
-        target = config.require_target("workspace", project, host)
-
-        deleted, data_removed = run_now(
-            target,
-            lambda stage: deploy.remove_target(
-                config, runtime.hosts[host], runtime.tokens, target, purge=purge, stage=stage
-            ),
-        )
-        return {"deleted": deleted, "data_removed": data_removed}
+        return remove(config.require_target("workspace", project, host), purge=purge)
 
     @api.get("/workspaces/{project}/{host}/logs")
     def workspace_logs(project: IdPath, host: HostPath, response: Response) -> dict[str, str]:
@@ -219,9 +223,7 @@ def create_router(runtime: Runtime) -> APIRouter:
 
     @api.post("/workspaces/{project}/{host}/pair-t3")
     def pair_t3(request: Request, project: IdPath, host: HostPath) -> JSONResponse:
-        if request.url.hostname not in {"127.0.0.1", "localhost", "::1"} or request.headers.get(
-            "origin"
-        ) != str(request.base_url).rstrip("/"):
+        if "origin" not in request.headers:
             raise StarletteHTTPException(403, "T3 pairing requires a same-origin request")
         target = config.require_target("workspace", project, host)
         pairing = run_now(
@@ -257,15 +259,7 @@ def create_router(runtime: Runtime) -> APIRouter:
         host: HostPath,
         purge: Annotated[bool, Query()] = False,
     ) -> dict[str, bool]:
-        target = config.require_target("service", service, host)
-
-        removed, data_removed = run_now(
-            target,
-            lambda stage: deploy.remove_target(
-                config, runtime.hosts[host], runtime.tokens, target, purge=purge, stage=stage
-            ),
-        )
-        return {"removed": removed, "data_removed": data_removed}
+        return remove(config.require_target("service", service, host), purge=purge)
 
     @api.get("/services/{service}/{host}/logs")
     def service_logs(service: IdPath, host: HostPath, response: Response) -> dict[str, str]:
@@ -312,10 +306,6 @@ def _error(request: Request, exc: Exception) -> JSONResponse:
 def create_app(*, runtime: Runtime | None = None) -> FastAPI:
     runtime = runtime if runtime is not None else Runtime(load_config())
     dashboard_html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
-    for asset in ("app.css", "app.js"):
-        version = sha256((WEB_DIR / asset).read_bytes()).hexdigest()[:16]
-        url = f"/static/{asset}"
-        dashboard_html = dashboard_html.replace(f'"{url}"', f'"{url}?v={version}"')
 
     async def index() -> HTMLResponse:
         return HTMLResponse(dashboard_html, headers={"Cache-Control": "no-cache"})
@@ -350,8 +340,6 @@ def create_app(*, runtime: Runtime | None = None) -> FastAPI:
     app.mount("/static", _NoCacheStaticFiles(directory=WEB_DIR), name="static")
     for error_type in (
         StarletteHTTPException,
-        ResourceNotFound,
-        ResourceConflict,
         RequestValidationError,
     ):
         app.add_exception_handler(error_type, _error)

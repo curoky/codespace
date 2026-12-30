@@ -19,7 +19,8 @@ node_modules/
 # Private configuration and editing copies (including backups and atomic writes)
 /*config.yaml*
 /control/*config.yaml*
-!/control/config.yaml.gpg
+/control/*deployment.yaml*
+!/control/deployment.yaml.gpg
 /tools/csecret/*secret.json*
 /tools/csecret/*secrets.json*
 /tools/csecret/*startup.sh*

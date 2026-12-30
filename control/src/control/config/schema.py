@@ -8,7 +8,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path, PurePosixPath
-from typing import Annotated, Literal, Self
+from typing import Annotated, Literal, Self, cast
 
 import yaml
 from pydantic import (
@@ -16,6 +16,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    PrivateAttr,
     StrictBool,
     model_validator,
 )
@@ -28,8 +29,8 @@ from control.config.options import (
 from control.config.ports import Placement, PortMapping
 from control.errors import ResourceNotFound
 
-RUNTIME_DIR = Path("/tmp/codespace")  # noqa: S108 - private directory on the container tmpfs
-CONFIG_PATH = RUNTIME_DIR / "config.yaml"
+RUNTIME_DIR = Path("/run/control")
+DEPLOYMENT_PATH = RUNTIME_DIR / "deployment.yaml"
 WEB_PORT = 8003
 T3_PORT = 8040
 
@@ -89,13 +90,11 @@ class Target:
 
     @property
     def container_name(self) -> str:
-        if self.kind == "workspace":
-            return f"space-{self.name}"
-        return f"codespace-service-{self.name}"
+        return f"codespace-{self.kind}-{self.name}"
 
     @property
     def ssh_alias(self) -> str:
-        return f"{self.container_name}-{self.host}"
+        return f"{self.container_name}.{self.host}"
 
     @property
     def labels(self) -> dict[str, str]:
@@ -204,32 +203,28 @@ class Config(FrozenModel):
     projects: dict[ResourceId, ProjectConfig] = Field(default_factory=dict)
     services: dict[ResourceId, ServiceConfig] = Field(default_factory=dict)
     secrets: dict[NonBlankString, NonBlankString] = Field(default_factory=dict, repr=False)
+    _containers: dict[Target, ContainerOptions] = PrivateAttr(default_factory=dict)
 
     @model_validator(mode="after")
     def _validate_contracts(self) -> Self:
         if WORKSPACE_KEY_SECRET in self.secrets:
             raise ValueError(f"store {WORKSPACE_KEY_SECRET!r} in tools/csecret/secrets.json")
-        if not isinstance(self.project_defaults.container.get("image"), str):
+        if "image" not in self.project_defaults.container:
             raise ValueError("project_defaults.container.image is required")
 
         mac_ports = {WEB_PORT}
         remote_ports: dict[tuple[str, int, str], list[PortMapping]] = defaultdict(list)
-        aliases: set[str] = set()
         for target, placement in self.placements.items():
             if target.host not in self.hosts:
                 raise ValueError(f"{target.id} references an unknown host")
             endpoints = placement.endpoints
-            if target.kind == "workspace":
-                if not {WORKSPACE_SSH_PORT, T3_PORT} <= endpoints.keys():
-                    raise ValueError(f"{target.id} must forward SSH and T3 to Mac")
-                if target.ssh_alias in aliases:
-                    raise ValueError(f"duplicate SSH alias {target.ssh_alias}")
-                aliases.add(target.ssh_alias)
+            if target.kind == "workspace" and not {WORKSPACE_SSH_PORT, T3_PORT} <= endpoints.keys():
+                raise ValueError(f"{target.id} must forward SSH and T3 to Mac")
             for entry in endpoints.values():
                 if entry.local in mac_ports:
                     raise ValueError(f"duplicate local port {entry.local} at {target.id}")
                 mac_ports.add(entry.local)
-            resolved = self.resolved_container(target)
+            resolved = self._resolve_container(target, placement)
             if "image" not in resolved:
                 raise ValueError(f"missing container.image for {target.id!r}")
             if placement.ports and resolved.get("network_mode") in {"host", "none"}:
@@ -242,6 +237,7 @@ class Config(FrozenModel):
                         f"on {target.host}"
                     )
                 remote_ports[key].append(port)
+            self._containers[target] = resolved
         return self
 
     @cached_property
@@ -268,6 +264,9 @@ class Config(FrozenModel):
         return Target(kind, name, host)
 
     def resolved_container(self, target: Target) -> ContainerOptions:
+        return copy.deepcopy(self._containers[target])
+
+    def _resolve_container(self, target: Target, placement: Placement) -> ContainerOptions:
         host_container = self.hosts[target.host].container
         project = self.projects[target.name] if target.kind == "workspace" else None
         if project is not None:
@@ -288,7 +287,7 @@ class Config(FrozenModel):
         targets: set[str] = set()
         volumes: set[str] = set()
         for mount in mounts:
-            mount_target = "/" + str(PurePosixPath(mount["target"])).lstrip("/")
+            mount_target = mount["target"]
             if mount_target in targets:
                 raise ValueError(f"{target.id} has duplicate mount target {mount_target!r}")
             targets.add(mount_target)
@@ -305,16 +304,12 @@ class Config(FrozenModel):
             environment["CODESPACE_WORKSPACE_ENCRYPT"] = "true" if encrypt else "false"
         if environment or "environment" in container:
             container["environment"] = environment
-        placement = self.placements[target]
         if placement.ports:
             container["ports"] = placement.podman_bindings()
-        return copy.deepcopy(container)
+        return container
 
     def container_image(self, target: Target) -> str:
-        image = self.resolved_container(target).get("image")
-        if not isinstance(image, str) or not image.strip():
-            raise ValueError(f"missing container.image for {target.id!r}")
-        return image
+        return cast("str", self._containers[target]["image"])
 
     def required_providers(self) -> set[GitProvider]:
         return {
@@ -324,18 +319,12 @@ class Config(FrozenModel):
             if isinstance(source, ProviderSource)
         }
 
-    def open_path(self, project: str) -> str:
-        return self.projects[project].resolved_open_path()
-
     def workspace_helper_image(self, host: str) -> str:
         host_container = self.hosts[host].container or {}
-        image = host_container.get("image", self.project_defaults.container.get("image"))
-        if not isinstance(image, str) or not image.strip():
-            raise ValueError(f"missing default workspace image for host {host!r}")
-        return image
+        return host_container.get("image", self.project_defaults.container["image"])
 
 
-def load_config(path: Path = CONFIG_PATH) -> Config:
+def load_config(path: Path = DEPLOYMENT_PATH) -> Config:
     """Read and validate the decrypted runtime YAML configuration."""
     try:
         raw = yaml.safe_load(path.read_bytes())
