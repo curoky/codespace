@@ -1,5 +1,5 @@
-# The Control image ships deployment.yaml.gpg. Keep editable plaintext local.
-# Re-encrypt after editing and use the published image to deploy changes.
+# Control mounts the local plaintext control/deployment.yaml read-only at startup.
+# Keep plaintext local and restart Control after editing.
 # On macOS, csecret uses codespace_workspace_key from tools/csecret/secrets.json.
 # From control/: ../tools/csecret/csecret.sh decrypt-file deployment.yaml.gpg
 # After editing, update the ciphertext: ../tools/csecret/csecret.sh encrypt-file deployment.yaml
@@ -57,7 +57,7 @@ project_defaults:
     restart_policy: {Name: unless-stopped}
     secrets:
       # Workspace storage encryption and csecret-backed startup jobs use this mount.
-      # Control syncs the same key it reads from /run/secrets/codespace_workspace_key.
+      # Control syncs the Workspace key from its mounted secrets.json.
       - {source: codespace_workspace_key, uid: 5230, gid: 5230, mode: 0400}
     cap_add: [NET_RAW, SYS_ADMIN]
     security_opt: [label=disable, seccomp=unconfined, apparmor=unconfined]

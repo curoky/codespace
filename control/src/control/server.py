@@ -58,11 +58,11 @@ def host_status(runtime: Runtime, host: str) -> dict[str, object]:
         raise ResourceNotFound(f"unknown host: {host}")
     config = runtime.config
     operations = {op.id: op for op in runtime.operations.for_host(host)}
+    names = {target.container_name for target in config.placements if target.host == host}
     try:
         inventory = {
             info.target: info
-            for info in containers.list_containers(connection.client, host)
-            if info.target in config.placements
+            for info in containers.list_containers(connection.client, host, names=names)
         }
     except TransportError as exc:
         inventory = {}

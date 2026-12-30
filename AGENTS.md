@@ -2,17 +2,11 @@
 
 ## Core Intent
 
-Codespace 以 macOS 为日常工作和本地开发的入口，以 Linux 容器为主要开发环境。
-开发者从 macOS 访问控制面，通过 OpenSSH 管理 Linux Host 上的 rootful Podman。
-Control 在 Mac 的 Podman Machine 中运行，部署与验收见 [Control Plane](control/AGENTS.md#main-flows)。
-Windows 可将 Workspace 镜像导出的 rootfs 导入为本地 WSL distribution，不经控制面编排。
+Codespace 从 macOS 管理 Linux 开发环境。[Control](control/AGENTS.md#main-flows) 在 Lima VM 中运行，
+通过 OpenSSH 管理远端 rootful Podman。Windows 可把 Workspace rootfs 导入本地 WSL。
 
-Linux 容器分三类：主力开发容器用于交互式开发，协同支撑容器提供共享能力与 Host 维护，
-独立应用容器封装较重的应用及其依赖。`Project` 是开发环境蓝图，`Workspace` 是它在
-Host 上的实例；协同支撑与独立应用均由 `Service` 管理。
-
-Workspace 的 Home 配置是开发基线，随镜像发布，macOS 从本机 checkout 复用。容器可以
-重建，需保留的工作区和应用数据通过 Host 挂载存放在容器之外。
+`Project` 定义开发环境，`Workspace` 是它在 Host 上的实例。`Service` 管理共享支撑与独立应用。
+Workspace Home 随镜像发布，macOS 从 checkout 复用。持久数据通过 Host 挂载存放在容器之外。
 
 ## Key Contracts
 

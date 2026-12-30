@@ -190,7 +190,7 @@ def test_dashboard_finishes_loading_and_reports_a_successful_delete(
     api = TestClient(create_app(runtime=runtime), base_url="http://localhost")
     service = ContainerInfo(Target("service", "vllm", "cpu1"), "a" * 64, "img", "running")
     instances = [service]
-    monkeypatch.setattr(containers, "list_containers", lambda *_: instances.copy())
+    monkeypatch.setattr(containers, "list_containers", lambda *_a, **_kw: instances.copy())
 
     def stop(*, ignore: bool = False) -> None:
         if instances[0].status == "exited" and not ignore:
@@ -314,9 +314,9 @@ def test_maintenance_secrets_and_prune(tmp_path: Path, monkeypatch: pytest.Monke
         "resolve_data_paths",
         lambda _: host_commands.HostDataPaths("/home/ops/codespace"),
     )
-    key_file = tmp_path / "workspace-key"
-    key_file.write_bytes(b"ws-secret\n")
-    monkeypatch.setattr(credentials, "WORKSPACE_KEY_PATH", key_file)
+    store = tmp_path / "secrets.json"
+    store.write_text(json.dumps({"codespace_workspace_key": "ws-secret"}))
+    monkeypatch.setattr(credentials, "SECRETS_PATH", store)
     monkeypatch.setattr(
         host_commands,
         "list_data_dirs",
@@ -469,11 +469,26 @@ def test_maintenance_cli_and_server_share_host_lock(
     assert seen == [False, True]
 
 
+def test_dashboard_ignores_containers_outside_its_placements() -> None:
+    runtime = Runtime(_config(), tokens={})
+    backup = SimpleNamespace(
+        name="before-deadbeef-codespace-service-secret", labels={"codespace.kind": "service"}
+    )
+    podman = SimpleNamespace(containers=SimpleNamespace(list=lambda **_: [backup]))
+    runtime.hosts["cpu1"] = SimpleNamespace(client=podman, forwarding=True)
+    api = TestClient(create_app(runtime=runtime), base_url="http://localhost")
+
+    response = api.get("/api/hosts/cpu1")
+    assert response.status_code == 200
+    assert response.json()["status"] == "online"
+    assert response.json()["container_count"] == 0
+
+
 def test_inventory_errors_are_reported_as_errors(monkeypatch: pytest.MonkeyPatch) -> None:
     runtime = Runtime(_config(), tokens={})
     runtime.hosts["cpu1"] = SimpleNamespace(client=object())
 
-    def broken_inventory(*_args: object) -> list[ContainerInfo]:
+    def broken_inventory(*_args: object, **_kwargs: object) -> list[ContainerInfo]:
         raise ValueError("invalid inventory")
 
     monkeypatch.setattr(containers, "list_containers", broken_inventory)

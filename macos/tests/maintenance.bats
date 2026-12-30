@@ -61,24 +61,18 @@ setup() {
   [ ! -e "$HOME/.atuin/data" ]
 }
 
-@test "Kerberos profile uses a private cache directory before the first ticket is issued" {
-  local profile="$HOME/Library/Preferences/edu.mit.Kerberos" cache="$HOME/.local/state/krb5"
+@test "Kerberos profile shares the fixed FILE cache path with Control" {
+  local profile="$HOME/Library/Preferences/edu.mit.Kerberos"
   mkdir -p "$HOME/Library/Preferences"
   printf 'old profile\n' >"$BATS_TEST_TMPDIR/old-profile"
   ln -s "$BATS_TEST_TMPDIR/old-profile" "$profile"
 
   run "$MACOS_DIR/maintenance/home-links.sh"
   [ "$status" -eq 0 ]
-  [ ! -L "$profile" ]
+  [ "$profile" -ef "$MACOS_DIR/home/Library/Preferences/edu.mit.Kerberos" ]
   [ "$(<"$BATS_TEST_TMPDIR/old-profile")" = 'old profile' ]
-  grep -Fx "default_cc_name = FILE:$cache/krb5_ccache" "$profile"
-  grep -Fx "default_ccache_name = FILE:$cache/krb5_ccache" "$profile"
-  [ -d "$cache" ]
-  [ ! -e "$cache/krb5_ccache" ]
-  printf 'fixture ticket\n' >"$cache/krb5_ccache"
-  run "$MACOS_DIR/maintenance/home-links.sh"
-  [ "$status" -eq 0 ]
-  [ "$(<"$cache/krb5_ccache")" = 'fixture ticket' ]
+  grep -Fx 'default_cc_name = FILE:/tmp/krb5_ccache' "$profile"
+  grep -Fx 'default_ccache_name = FILE:/tmp/krb5_ccache' "$profile"
 }
 
 @test "Atuin login reads credentials from the fixed checkout without a Home launcher" {
@@ -125,22 +119,6 @@ setup() {
   for skill in git-commit-message project-setup refactor rewrite-git-history write-agents-md; do
     [ "$profile/skills/$skill/SKILL.md" -ef "$WORKSPACE_HOME/.codex/skills/$skill/SKILL.md" ]
   done
-}
-
-@test "Control startup reports a running rootless Machine without switching it" {
-  # shellcheck disable=SC2329 # Invoked by the maintenance script.
-  podman() {
-    case "$1 $2" in
-      "machine list") printf '[{"Name":"podman-machine-default","Default":true}]\n' ;;
-      "machine inspect") printf 'false running\n' ;;
-      *) printf '%s\n' "$*" >>"$BATS_TEST_TMPDIR/unexpected" && return 35 ;;
-    esac
-  }
-  export -f podman
-  run "$MACOS_DIR/maintenance/start-podman.sh"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"false running"* ]]
-  [ ! -e "$BATS_TEST_TMPDIR/unexpected" ]
 }
 
 @test "Kerberos profile installation reports an unexpected directory and preserves its contents" {

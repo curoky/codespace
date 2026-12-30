@@ -10,7 +10,7 @@ from pathlib import Path
 
 from control.config.schema import WORKSPACE_SSH_PORT, Config, Target
 
-SSH_KNOWN_HOSTS_DIR = Path.home() / ".ssh/codespace/known_hosts.d"
+SSH_KNOWN_HOSTS_DIR = Path.home() / ".ssh/codespace/workspaces/known_hosts.d"
 
 _ED25519_KEY_RE = re.compile(r"^ssh-ed25519 ([A-Za-z0-9+/]{68})(?: [^\r\n]*)?\r?\n?$")
 _ED25519_PREFIX = b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20"
@@ -59,13 +59,12 @@ def write_host_key(target: Target, container_id: str, public_key: str) -> None:
 
 
 def write_private_file(path: Path, content: str) -> None:
+    # The Mac launcher sets permissions on the roots of the shared SSH directories.
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    path.parent.chmod(0o700)
     fd, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent, text=True)
     temporary = Path(temporary_name)
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as file:
-            os.fchmod(file.fileno(), 0o600)
             file.write(content)
             file.flush()
             os.fsync(file.fileno())

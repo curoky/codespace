@@ -32,7 +32,8 @@ from control.config.ports import Placement, PortMapping
 from control.errors import ResourceNotFound
 
 RUNTIME_DIR = Path("/run/control")
-DEPLOYMENT_PATH = RUNTIME_DIR / "deployment.yaml"
+CONFIG_DIR = Path("/etc/control")
+DEPLOYMENT_PATH = CONFIG_DIR / "deployment.yaml"
 WEB_PORT = 8003
 T3_PORT = 8040
 
@@ -337,7 +338,7 @@ class Config(FrozenModel):
 
 
 def load_config(path: Path = DEPLOYMENT_PATH) -> Config:
-    """Read and validate the decrypted runtime YAML configuration."""
+    """Read and validate the mounted deployment YAML."""
     try:
         raw = yaml.safe_load(path.read_bytes())
     except yaml.MarkedYAMLError as exc:

@@ -20,7 +20,7 @@ def test_master_starts_with_all_fixed_forwards(
     bindings = ("0.0.0.0:41000:127.0.0.1:41000", "0.0.0.0:41001:127.0.0.1:41001")
 
     class Master:
-        returncode = None
+        returncode = None if status == 0 else status
 
         async def wait(self) -> int:
             assert control.is_socket() == (status == 0)
@@ -39,7 +39,7 @@ def test_master_starts_with_all_fixed_forwards(
         return Master()
 
     monkeypatch.setattr(tunnel.asyncio, "create_subprocess_exec", launch)
-    assert asyncio.run(tunnel._connect("fixture", control, bindings)) == status
+    assert asyncio.run(tunnel._connect("fixture", control, bindings, asyncio.Lock())) == status
     assert list(tmp_path.iterdir()) == []
 
 

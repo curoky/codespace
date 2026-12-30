@@ -301,22 +301,20 @@ def test_credentials_loads_only_requested_providers(
         credentials.load_tokens(["gitlab"])
 
 
-def test_workspace_key_is_read_from_the_mounted_file(
+def test_workspace_key_is_read_from_the_mounted_store(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    key_file = tmp_path / "workspace-key"
-    monkeypatch.setattr(credentials, "WORKSPACE_KEY_PATH", key_file)
     store = tmp_path / "secrets.json"
-    store.write_text('{"codespace_workspace_key":"different-fixture"}')
     monkeypatch.setattr(credentials, "SECRETS_PATH", store)
 
-    with pytest.raises(RuntimeError, match="cannot read Workspace key"):
+    store.write_text("{}")
+    with pytest.raises(RuntimeError, match="invalid codespace_workspace_key"):
         credentials.load_workspace_key()
-    key_file.write_bytes(b"fixture-key-with-spaces \n")
+    store.write_text(json.dumps({"codespace_workspace_key": "fixture-key-with-spaces "}))
     assert credentials.load_workspace_key() == b"fixture-key-with-spaces "
-    for contents in (b"", b" \n", b"fixture\r\n", b"fixture\n\n", b"fixture\x00key"):
-        key_file.write_bytes(contents)
-        with pytest.raises(RuntimeError, match="invalid Workspace key"):
+    for key in (None, 42, "", " ", "fixture\r", "fixture\n", "fixture\0key"):
+        store.write_text(json.dumps({"codespace_workspace_key": key}))
+        with pytest.raises(RuntimeError, match="invalid codespace_workspace_key"):
             credentials.load_workspace_key()
 
 

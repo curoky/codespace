@@ -1,15 +1,13 @@
-"""Read the runtime Workspace key and decrypted provider credentials."""
+"""Read the Workspace key and provider credentials from the mounted store."""
 
 from __future__ import annotations
 
 import json
 from collections.abc import Iterable
-from pathlib import Path
 
-from control.config.schema import RUNTIME_DIR, WORKSPACE_KEY_SECRET, GitProvider
+from control.config.schema import CONFIG_DIR, WORKSPACE_KEY_SECRET, GitProvider
 
-SECRETS_PATH = RUNTIME_DIR / "secrets.json"
-WORKSPACE_KEY_PATH = Path("/run/secrets") / WORKSPACE_KEY_SECRET
+SECRETS_PATH = CONFIG_DIR / "secrets.json"
 
 
 def redact(value: str, secrets: Iterable[str]) -> str:
@@ -31,14 +29,11 @@ def load_store() -> dict[str, object]:
 
 
 def load_workspace_key() -> bytes:
-    """Read the same mounted key that csecret uses to decrypt Control's files."""
-    try:
-        key = WORKSPACE_KEY_PATH.read_bytes().removesuffix(b"\n")
-    except OSError:
-        raise RuntimeError(f"cannot read Workspace key from {WORKSPACE_KEY_PATH}") from None
-    if not key.strip() or any(c in key for c in b"\0\r\n"):
-        raise RuntimeError(f"invalid Workspace key in {WORKSPACE_KEY_PATH}")
-    return key
+    """Read the Workspace key for Host secret synchronization."""
+    key = load_store().get(WORKSPACE_KEY_SECRET)
+    if not isinstance(key, str) or not key.strip() or any(c in key for c in "\0\r\n"):
+        raise RuntimeError(f"invalid {WORKSPACE_KEY_SECRET} in {SECRETS_PATH}")
+    return key.encode("utf-8")
 
 
 def load_tokens(providers: Iterable[GitProvider]) -> dict[GitProvider, str]:

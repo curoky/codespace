@@ -1,4 +1,0 @@
-[libdefaults]
-# Apple Heimdal and the standalone MIT tools read different keys in this file.
-default_cc_name = FILE:@CACHE_DIR@/krb5_ccache
-default_ccache_name = FILE:@CACHE_DIR@/krb5_ccache

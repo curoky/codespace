@@ -55,6 +55,22 @@ executable 已安装且用户 LaunchAgent 已启动。executable 缺失或源码
 Homebrew 的登录服务不会自动安装 Linux 内核，服务就绪后用同一个 CLI 执行
 `system kernel set --recommended`，再运行一个短生命周期的 Linux 容器验证内核。
 
+## 可选 Lima 配置
+
+默认维护按 Brewfile 安装或升级 `lima`，创建实例和启动 VM 由用户按需启用。
+明确要求配置 Control 的 Lima 实例时，在仓库根执行一次：
+
+```bash
+install -d -m 0700 "$HOME/.ssh/codespace/workspaces"
+limactl create --tty=false --name=codespace-control control/lima.yaml
+```
+
+[实例模板](../../../control/lima.yaml) 由 Lima 保存为
+`~/.lima/codespace-control/lima.yaml`。已有实例按需停止后通过
+`limactl edit codespace-control` 更新原生配置。需要运行 Control 时执行
+`task control:rebuild`，在 Mac 验证 Dashboard 和远端 SSH，具体见
+[Control Plane](../../../control/AGENTS.md#main-flows)。
+
 ## 认证与验证
 
 首次连接 Workspace、登录私钥缺失或轮换后，确认 csecret 可解密，再在 Home 装配后运行

@@ -50,7 +50,7 @@ copy_home_path() {
   printf 'copied %s\n' "$destination"
 }
 
-install -d -m 0700 "$HOME/.ssh" "$HOME/.ssh/codespace-client" "$HOME/.ssh/codespace" "$HOME/.ssh/codespace/workspaces" "$HOME/.ssh/codespace/known_hosts.d"
+install -d -m 0700 "$HOME/.ssh" "$HOME/.ssh/codespace-client" "$HOME/.ssh/codespace" "$HOME/.ssh/codespace/workspaces"
 link_home_path "$workspace_home" .ssh/known_hosts .ssh/codespace-client/known_hosts
 
 # Native writes mix defaults with credentials or machine state; copies isolate the source.
@@ -86,21 +86,12 @@ link_home_path "$workspace_home" ".config/bat/config"
 link_home_path "$workspace_home" ".config/nixpkgs/config.nix"
 link_home_path "$macos_home" ".config/nix/nix.conf"
 link_home_path "$macos_home" ".config/uv/uv.toml"
-# Both Kerberos clients need the absolute FILE cache path in the installed profile.
-cache_dir="$HOME/.local/state/krb5"
-preferences="$HOME/Library/Preferences"
-install -d -m 0700 "$cache_dir"
-mkdir -p "$preferences"
-if [[ -d "$preferences/edu.mit.Kerberos" ]]; then
-  printf 'expected a Kerberos profile file at %s/edu.mit.Kerberos\n' "$preferences" >&2
+kerberos_profile=Library/Preferences/edu.mit.Kerberos
+if [[ -d "$HOME/$kerberos_profile" ]]; then
+  printf 'expected a Kerberos profile file at %s\n' "$HOME/$kerberos_profile" >&2
   exit 1
 fi
-profile=$(<"$macos_home/Library/Preferences/edu.mit.Kerberos.in")
-temporary=$(mktemp "$preferences/.edu.mit.Kerberos.XXXXXXXX")
-trap 'rm -f -- "$temporary"' EXIT
-printf '%s\n' "${profile//@CACHE_DIR@/"$cache_dir"}" >"$temporary"
-mv -f -- "$temporary" "$preferences/edu.mit.Kerberos"
-trap - EXIT
+link_home_path "$macos_home" "$kerberos_profile"
 link_home_path "$workspace_home" ".config/starship.toml"
 link_home_path "$macos_home" ".config/tmux/tmux.conf"
 link_home_path "$workspace_home" ".vimrc"

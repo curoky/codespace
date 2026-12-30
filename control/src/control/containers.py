@@ -219,11 +219,14 @@ def list_containers(
     host: str,
     *,
     kind: ResourceKind | None = None,
+    names: set[str] | None = None,
 ) -> list[ContainerInfo]:
     label_filter = f"{LABEL_KIND}={kind}" if kind is not None else LABEL_KIND
     found = client.containers.list(all=True, filters={"label": label_filter})
     items = []
     for item in found:
+        if names is not None and item.name not in names:
+            continue
         labels = item.labels
         item_kind = labels.get(LABEL_KIND)
         item_name = labels.get(LABEL_NAME)

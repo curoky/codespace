@@ -1,0 +1,31 @@
+base:
+  - template:_images/debian-13
+
+vmType: vz
+mountType: virtiofs
+networks:
+  # User-mode egress uses the Mac's VPN routes.
+  - lima: user-v2
+
+containerd:
+  system: true
+  user: false
+
+user:
+  # Match the Control image's HOME and passwd entry.
+  home: /home/x
+
+mounts:
+  - location: ~/workspace/codespace
+  # The launcher binds big.ssh_config from here as devbox2.conf.
+  - location: ~/workspace/devbox2/macos/home/.ssh
+  # The launcher binds only the Mac's krb5.conf into Control.
+  - location: /private/etc
+  # Share the directory so the guest sees atomic replacements of the Kerberos cache.
+  - location: /private/tmp
+    mountPoint: /mnt/macos-tmp
+  - location: ~/.ssh/codespace/workspaces
+    mountPoint: /mnt/workspaces
+    writable: true
+
+# Lima's guest agent discovers listeners and forwards their ports to Mac loopback.

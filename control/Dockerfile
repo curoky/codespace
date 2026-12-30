@@ -1,7 +1,9 @@
 FROM docker.io/library/debian:13
 
-RUN apt-get update && apt-get install -y --no-install-recommends openssh-client ca-certificates curl util-linux gpg jq \
+RUN apt-get update && apt-get install -y --no-install-recommends openssh-client ca-certificates curl util-linux \
     && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 5230 x \
+    && useradd --uid 5230 --gid x --home-dir /home/x x \
     && install -d -m 0755 /home/x/.ssh
 
 # Use the same s6 binaries as the Workspace image.
@@ -14,7 +16,6 @@ COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /usr/local/bin/uv
 WORKDIR /opt/control
 COPY control/.python-version control/pyproject.toml control/uv.lock ./
 COPY control/src/ ./src/
-COPY --chmod=0444 control/deployment.yaml.gpg ./deployment.yaml.gpg
 COPY control/rootfs/ /
 COPY remote/runtime/s6/shared/skel/ /etc/s6/skel/
 RUN --mount=type=bind,source=remote/runtime/s6/install-s6.sh,target=/tmp/install-s6.sh \
@@ -23,10 +24,8 @@ RUN --mount=type=bind,source=remote/runtime/s6/install-s6.sh,target=/tmp/install
 ENV UV_PYTHON_INSTALL_DIR=/opt/control/python
 RUN uv sync --managed-python --locked --no-dev --no-editable --no-cache
 
-COPY --chmod=0755 tools/csecret/csecret.sh /opt/csecret/csecret.sh
-COPY --chmod=0444 tools/csecret/secrets.json.gpg /opt/csecret/secrets.json.gpg
 ENV HOME=/home/x PATH=/opt/control/.venv/bin:${PATH} PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
-ENV KRB5CCNAME=FILE:/var/lib/codespace/krb5-source/krb5_ccache
+ENV KRB5_CONFIG=/etc/krb5.conf KRB5CCNAME=FILE:/tmp/krb5_ccache
 EXPOSE 8003
-USER 5230:5230
+USER x
 ENTRYPOINT ["/etc/s6/init/bin/init"]

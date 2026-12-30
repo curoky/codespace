@@ -1,10 +1,9 @@
-# Only Control runtime sources and canonical ciphertexts enter the build context.
+# Only Control runtime sources and shared s6 files enter the build context.
 **
 !control/
 control/**
 !control/Dockerfile
 !control/.python-version
-!control/deployment.yaml.gpg
 !control/pyproject.toml
 !control/uv.lock
 !control/src/
@@ -18,12 +17,6 @@ control/**
 !remote/runtime/s6/shared/
 !remote/runtime/s6/shared/skel/
 !remote/runtime/s6/shared/skel/**
-!tools/
-tools/**
-!tools/csecret/
-tools/csecret/**
-!tools/csecret/csecret.sh
-!tools/csecret/secrets.json.gpg
 **/__pycache__
 **/*.py[cod]
 **/.DS_Store
