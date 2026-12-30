@@ -130,7 +130,6 @@ Workspace 的 `target` 为 `22/tcp` 时用于 SSH，为 `8040/tcp` 时用于 T3�
 | --- | --- |
 | `.ssh/config` | 只读，SSH 主配置。 |
 | `.ssh/config.d/*.conf` | 只读，逐个挂载现有片段。 |
-| `.ssh/known_hosts` | 只读，Host 信任。 |
 | `workspace/devbox2/macos/home/.ssh/big.ssh_config` | 只读，跳板配置。 |
 | `.ssh/codespace/workspaces/` | 可写，Server 原子替换别名文件 `config`。 |
 | `.ssh/codespace/known_hosts.d/` | 可写，Server 按别名登记 Workspace 公钥。 |
@@ -155,6 +154,10 @@ Workspace 的 `target` 为 `22/tcp` 时用于 SSH，为 `8040/tcp` 时用于 T3�
 每个配置的 Host 在 Control 的 `/run/control/` tmpfs 下有以下 socket。
 隧道进程在连接退出时清理对应 socket，并重新建立连接。
 Server 和运维 CLI 通过转发的 socket 访问远端 `/run/podman/podman.sock`。
+
+[容器 SSH 配置](rootfs/etc/ssh/codespace-control.conf) 为远端 Host 和 `ProxyJump` 使用
+`accept-new`。首次连接将公钥写入 `/run/control/known_hosts`，后续连接拒绝变化的公钥。
+该文件在容器重新启动时重新建立。
 
 | 路径 | 用途 |
 | --- | --- |

@@ -28,7 +28,6 @@ exec podman --connection podman-machine-default-root run \
   --user "$owner" --passwd-entry "x:x:${owner%:*}:${owner#*:}:Control:/home/x:/bin/sh" \
   --secret "codespace_workspace_key,type=mount,target=/run/secrets/codespace_workspace_key,uid=${owner%:*},gid=${owner#*:},mode=0400" \
   --mount "type=bind,src=$HOME/.ssh/config,dst=/home/x/.ssh/config,ro" \
-  --mount "type=bind,src=$HOME/.ssh/known_hosts,dst=/home/x/.ssh/known_hosts,ro" \
   --mount "type=bind,src=$HOME/workspace/devbox2/macos/home/.ssh/big.ssh_config,dst=/home/x/workspace/devbox2/macos/home/.ssh/big.ssh_config,ro" \
   --mount "type=bind,src=$HOME/Library/Preferences/edu.mit.Kerberos,dst=/etc/krb5.conf,ro" \
   --mount "type=bind,src=$HOME/.local/state/krb5,dst=/var/lib/codespace/krb5-source,ro" \
