@@ -64,6 +64,12 @@
         "instanceId": "antigravity",
         "model": "gemini-4-neon"
       }
+    },
+    "86b9b9b4-3222-49c1-bf1a-f17cfc9621aa": {
+      "defaultModelSelection": {
+        "instanceId": "antigravity",
+        "model": "gemini-4-neon"
+      }
     }
   },
   "projectSettingsFolded": true,

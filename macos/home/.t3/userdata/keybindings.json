@@ -49,10 +49,6 @@
     "command": "rightPanel.toggleMaximized"
   },
   {
-    "key": "mod+b",
-    "command": "sidebar.toggle"
-  },
-  {
     "key": "f6",
     "command": "workspace.focusNext"
   },
@@ -77,10 +73,6 @@
     "key": "mod+]",
     "command": "navigation.forward",
     "when": "!terminalFocus"
-  },
-  {
-    "key": "mod+alt+b",
-    "command": "rightPanel.toggle"
   },
   {
     "key": "mod+shift+b",
@@ -494,5 +486,13 @@
   {
     "key": "mod+2",
     "command": "terminal.toggle"
+  },
+  {
+    "key": "mod+1",
+    "command": "sidebar.toggle"
+  },
+  {
+    "key": "mod+3",
+    "command": "rightPanel.toggle"
   }
 ]
