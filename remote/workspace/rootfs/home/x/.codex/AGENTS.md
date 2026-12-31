@@ -2,6 +2,8 @@
 
 ## Container Environment
 
+- Codex Agent 执行容器命令时，默认给 `exec_command` 传入 `shell: "/usr/bin/bash"` 和
+  `login: false`，由 Bash 直接执行命令。需要验证其他 shell 的行为时，显式指定对应 shell。
 - 工具不可用时先加载 `/etc/profile.d/app.sh`，再检查实际路径与版本，不直接判定为未安装。
 - 默认工具链与环境变量以该 profile 为准；项目声明的版本优先，在加载后设置项目覆盖，不另写默认版本清单。
 
