@@ -25,6 +25,7 @@ link_data_dir .trae-cn/bin
 link_data_dir .trae-server/bin
 link_data_dir .trae-server/extensions
 link_data_dir .trae-server/data/User
+link_data_dir .trae-cn-server/ai-agent
 link_data_dir .trae-cn-server/bin
 link_data_dir .trae-cn-server/extensions
 link_data_dir .trae-cn-server/data/User

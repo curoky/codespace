@@ -98,6 +98,7 @@ s6
 │       ├── .trae/                            x:x          0755
 │       ├── .trae-cn/                         x:x          0755
 │       ├── .trae-cn-server/                  x:x          0755
+│       │   └── ai-agent → /data/.trae-cn-server/ai-agent
 │       ├── .trae-server/                     x:x          0755
 │       └── .vscode-server/                   x:x          0755
 ├── lib → usr/lib                             root:root    0777
