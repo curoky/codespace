@@ -1,0 +1,4 @@
+interface:
+  display_name: "GitHub Deploy Key"
+  short_description: "拉取 GitHub 仓库并在 .git 目录配置独立 SSH deploy key"
+  default_prompt: "Use $github-deploy-key to clone a GitHub repository or attach/rotate a per-repo .git/deploy-key."
