@@ -7,7 +7,7 @@
 # 和 Codex 状态，不继承 base config。HOME 不变，token helper 仍复用原凭据。
 set -euo pipefail
 
-# shellcheck source-path=SCRIPTDIR source=../../../../profile.d/app.sh
+# shellcheck source-path=SCRIPTDIR source=../../../profile.d/app.sh
 source /etc/profile.d/app.sh
 
 if ! paseo_bin="$(type -P paseo)"; then
