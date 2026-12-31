@@ -11,12 +11,14 @@ RUN --mount=type=bind,source=remote/runtime/s6/binman.yaml,target=/tmp/binman.ya
   && /usr/local/bin/bm --prefix /usr/local install --file /tmp/binman.yaml \
   && find /usr/local/store -type d -exec chmod 0755 {} +
 
-COPY remote/runtime/s6/shared/skel/ /etc/s6/skel/
+COPY remote/workspace/rootfs/etc/s6/skel/rc.shutdown \
+  remote/workspace/rootfs/etc/s6/skel/rc.shutdown.final \
+  remote/workspace/rootfs/etc/s6/skel/runlevel /etc/s6/skel/
 # Service owns its rc.init and startup graph.
 COPY remote/runtime/s6/rootfs/ /
-COPY remote/runtime/s6/shared/services/miniserve-logs/ /etc/s6/s6-rc.d/miniserve-logs/
-COPY remote/runtime/s6/shared/services/supercronic/ /etc/s6/s6-rc.d/supercronic/
-COPY remote/runtime/s6/install-s6.sh /etc/s6/install-s6.sh
+COPY remote/workspace/rootfs/etc/s6/s6-rc.d/services/miniserve-logs/ /etc/s6/s6-rc.d/miniserve-logs/
+COPY remote/workspace/rootfs/etc/s6/s6-rc.d/services/supercronic/ /etc/s6/s6-rc.d/supercronic/
+COPY remote/workspace/scripts/install-s6.sh /etc/s6/install-s6.sh
 
 # Leaf images own cron policy; the shared base starts with no jobs.
 RUN install -d /etc/supercronic \

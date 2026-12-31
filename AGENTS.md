@@ -45,7 +45,7 @@ Workspace Home 随镜像发布，macOS 从 checkout 复用。持久数据通过 
 | Windows | [开发环境](windows/AGENTS.md) | 管理 WSL rootfs 导出、本机导入和 keep-alive。 |
 | Control | [Control Plane](control/AGENTS.md) | 管理远端 Workspace/Service、维护操作、常驻端口转发与 Mac SSH 路由。 |
 | Remote / Workspace | [Workspace](remote/workspace/AGENTS.md) | 主力开发镜像、共享 Home 基线、工具链和按需挂载的 [Toolpack](remote/workspace/AGENTS.md#toolpack)。 |
-| Remote / Runtime | [s6](remote/runtime/s6/) | 为 Workspace 和 Service 提供共享的容器启动与进程监督。 |
+| Remote / Runtime | [s6](remote/runtime/s6/) | 构建 Service 的 s6 基础镜像，从 Workspace 复用共享启动文件。 |
 | Remote / Support | [Credential Share](remote/support/credential-share/) | 通过 WebDAV 向 Workspace 提供共享凭据目录。 |
 | Remote / Support | [Image Maintenance](remote/support/image-maintenance/) | 预拉取镜像并清理 Host Podman 中的悬空镜像。 |
 | Remote / Applications | [Chatbox](remote/applications/chatbox/) | 构建并托管 Chatbox 的 Web 界面。 |

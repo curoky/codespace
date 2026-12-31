@@ -12,8 +12,10 @@ on:
       - 'control/src/**'
       - 'control/pyproject.toml'
       - 'control/uv.lock'
-      - 'remote/runtime/s6/install-s6.sh'
-      - 'remote/runtime/s6/shared/skel/**'
+      - 'remote/workspace/scripts/install-s6.sh'
+      - 'remote/workspace/rootfs/etc/s6/skel/rc.shutdown'
+      - 'remote/workspace/rootfs/etc/s6/skel/rc.shutdown.final'
+      - 'remote/workspace/rootfs/etc/s6/skel/runlevel'
   schedule:
     - cron: '0 0 * * *' # 08:00 Asia/Shanghai
   workflow_dispatch:

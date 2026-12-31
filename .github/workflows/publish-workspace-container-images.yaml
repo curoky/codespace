@@ -10,8 +10,6 @@ on:
       - 'remote/workspace/config/**'
       - 'remote/workspace/rootfs/**'
       - 'remote/workspace/scripts/**'
-      - 'remote/runtime/s6/install-s6.sh'
-      - 'remote/runtime/s6/shared/**'
       - 'tools/codex-llmbox/**'
       - 'tools/csecret/**'
       - 'tools/java-tool/**'

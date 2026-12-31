@@ -17,8 +17,10 @@ WORKDIR /opt/control
 COPY control/.python-version control/pyproject.toml control/uv.lock ./
 COPY control/src/ ./src/
 COPY control/rootfs/ /
-COPY remote/runtime/s6/shared/skel/ /etc/s6/skel/
-RUN --mount=type=bind,source=remote/runtime/s6/install-s6.sh,target=/tmp/install-s6.sh \
+COPY remote/workspace/rootfs/etc/s6/skel/rc.shutdown \
+    remote/workspace/rootfs/etc/s6/skel/rc.shutdown.final \
+    remote/workspace/rootfs/etc/s6/skel/runlevel /etc/s6/skel/
+RUN --mount=type=bind,source=remote/workspace/scripts/install-s6.sh,target=/tmp/install-s6.sh \
     find /etc/s6 -type d -exec chmod 0755 {} + \
     && bash /tmp/install-s6.sh /etc/s6/s6-rc.d/init /etc/s6/s6-rc.d/services /etc/s6/s6-rc.d/bundles
 ENV UV_PYTHON_INSTALL_DIR=/opt/control/python

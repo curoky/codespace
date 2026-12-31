@@ -219,18 +219,13 @@ RUN export NIX_CONFIG='filter-syscalls = false' \
 # --------------------------------- Runtime ----------------------------------
 FROM ${BASE_IMAGE} AS workspace
 
-COPY --link remote/workspace/rootfs/etc/ /etc/
-COPY --link remote/runtime/s6/shared/skel/ /etc/s6/skel/
-COPY --link remote/runtime/s6/shared/services/ /etc/s6/s6-rc.d/services/
-COPY --link remote/workspace/rootfs/opt/ /opt/
-COPY --link remote/workspace/rootfs/usr/ /usr/
-COPY --link --chown=5230:5230 remote/workspace/rootfs/home/x/ /home/x/
+COPY --link remote/workspace/rootfs/ /
 COPY --link --from=stage_sb /usr/local /usr/local
 COPY --link tools/csecret/ /opt/csecret/
 
 # Configure only rootfs and standalone tools; later SDK layers stay lazy on cache hits.
 RUN --mount=type=bind,source=remote/workspace/scripts/configure-system.sh,target=/tmp/configure-system.sh \
-  --mount=type=bind,source=remote/runtime/s6/install-s6.sh,target=/tmp/install-s6.sh \
+  --mount=type=bind,source=remote/workspace/scripts/install-s6.sh,target=/tmp/install-s6.sh \
   bash /tmp/configure-system.sh \
   && bash /tmp/install-s6.sh \
     /etc/s6/s6-rc.d/init \

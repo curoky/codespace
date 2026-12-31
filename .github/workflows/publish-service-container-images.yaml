@@ -14,6 +14,12 @@ on:
       - 'remote/applications/transcription/protocol.py'
       - 'remote/applications/transcription/execution.py'
       - 'remote/runtime/s6/**'
+      - 'remote/workspace/scripts/install-s6.sh'
+      - 'remote/workspace/rootfs/etc/s6/skel/rc.shutdown'
+      - 'remote/workspace/rootfs/etc/s6/skel/rc.shutdown.final'
+      - 'remote/workspace/rootfs/etc/s6/skel/runlevel'
+      - 'remote/workspace/rootfs/etc/s6/s6-rc.d/services/miniserve-logs/**'
+      - 'remote/workspace/rootfs/etc/s6/s6-rc.d/services/supercronic/**'
       - '.dockerignore'
       - '!remote/support/**/AGENTS.md'
   schedule:

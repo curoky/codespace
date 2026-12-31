@@ -19,6 +19,7 @@ chmod 4755 \
 rm -f /usr/local/bin/su /usr/local/sbin/su
 
 install -d -o 5230 -g 5230 -m 0700 /opt/secret
+chown -hR -P 5230:5230 /home/x
 chmod 0700 /home/x/.ssh
 chmod 0440 /etc/sudoers
 install -d -o 0 -g 0 -m 0700 /var/log/sudo
