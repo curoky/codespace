@@ -12,6 +12,9 @@ description: 安装、升级、修复或检查本项目 macOS 工具、Home 配�
 
 ## 执行
 
+作为全局缺失工具约定的例外，用户要求安装或更新本项目的 macOS 环境时，可按本流程直接补装
+本次范围内已声明的缺失工具。
+
 1. 应用前在仓库根一次确认 `[[ "$PWD" -ef "$HOME/workspace/codespace" ]]` 与所需源可读。
 2. 默认按 actual state 选择目标操作及缺失依赖。声明先改后应用，不为配置修改执行全量
    维护；已声明 Homebrew 单项可定向 `brew install/upgrade`，完整收敛才运行会清理未声明
