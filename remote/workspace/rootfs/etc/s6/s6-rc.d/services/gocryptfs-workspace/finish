@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+exec >>/var/log/s6.gocryptfs-workspace.log 2>&1
+
+target=$(findmnt --noheadings --first-only --nocanonicalize --output TARGET \
+  --source gocryptfs-workspace --types fuse.gocryptfs) || exit 0
+case "$target" in
+  /workspace | /run/gocryptfs-workspace)
+    exec umount --no-mtab --no-canonicalize --lazy -- "$target"
+    ;;
+  *) exit 1 ;;
+esac

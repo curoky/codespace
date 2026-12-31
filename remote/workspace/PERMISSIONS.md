@@ -23,7 +23,7 @@ s6
     └── services/                             root · x
         ├── atop/                             root
         ├── atuin-daemon/                     x
-        ├── gocryptfs-workspace/              root（明文／本地） · root → x（加密进程／探针）
+        ├── gocryptfs-workspace/              root（初始化／发布／清理） · x（加密进程／访问探针）
         ├── miniserve-logs/                   x
         ├── nixcache/                         x
         ├── osqueryd/                         x
@@ -128,6 +128,7 @@ s6
 ├── run/                                      root:root    0755
 │   ├── cdi/                                  root:root    0755  （GPU）
 │   │   └── nvidia.yaml                       root:root    0444  （GPU）
+│   ├── gocryptfs-workspace/                   x:x          0700（加密模式，临时挂载点）
 │   ├── s6/                                   root:root    0755
 │   │   └── container_environment/            root:x       0710
 │   │       └── CODESPACE_WORKSPACE_ENCRYPT   root:root    0644
@@ -169,7 +170,7 @@ s6
 │   └── run → /run                            root:root    0777
 ├── workspace
 │   ├── 明文 → /workspace.plain               root:root    0777
-│   ├── 加密挂载点                            x:x          0700
+│   ├── 加密挂载点                            root:root    0000（底层） · x:x 0700（FUSE）
 │   └── 本地目录                              x:x          0700
 ├── workspace.enc/                            1001:1001    0755（明文实测） · x:x 0700（加密）
 └── workspace.plain/                          x:x          0700  （明文）

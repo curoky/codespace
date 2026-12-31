@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+
+if grep -q '^gocryptfs-workspace /workspace fuse\.gocryptfs ' /proc/self/mounts; then
+  exec s6-setuidgid x test -w /workspace/.
+fi
+
+grep -q '^gocryptfs-workspace /run/gocryptfs-workspace fuse\.gocryptfs ' /proc/self/mounts
+s6-setuidgid x test -w /run/gocryptfs-workspace/.
+# Use the kernel mount table so fusermount3 can mount again after shutdown.
+mount --no-mtab --move -- /run/gocryptfs-workspace /workspace && exit 0
+s6-svc -t .
+exit 1

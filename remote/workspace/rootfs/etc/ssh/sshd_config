@@ -34,11 +34,13 @@ LogLevel VERBOSE
 
 #LoginGraceTime 2m
 PermitRootLogin no
+AllowUsers x
 #StrictModes yes
 #MaxAuthTries 6
 #MaxSessions 10
 
 PubkeyAuthentication yes
+AuthenticationMethods publickey
 
 # Workspace images carry only the client's authorized public key.
 AuthorizedKeysFile /etc/ssh/authorized_keys/%u
@@ -88,7 +90,8 @@ KbdInteractiveAuthentication no
 # and KbdInteractiveAuthentication to 'no'.
 #UsePAM no
 
-#AllowAgentForwarding yes
+# Workspace uses its own Git deploy key.
+AllowAgentForwarding no
 #AllowTcpForwarding yes
 #GatewayPorts no
 X11Forwarding no
@@ -100,8 +103,9 @@ PrintMotd yes
 TCPKeepAlive yes
 #PermitUserEnvironment no
 #Compression delayed
-ClientAliveInterval 10
-ClientAliveCountMax 1000000
+# Reclaim connections after roughly three minutes without a client response.
+ClientAliveInterval 60
+ClientAliveCountMax 3
 #UseDNS no
 #PidFile /run/sshd.pid
 #MaxStartups 10:30:100

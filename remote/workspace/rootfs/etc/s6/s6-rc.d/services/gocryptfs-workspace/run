@@ -1,60 +1,66 @@
 #!/usr/bin/env bash
 
 set -euo pipefail
-exec >>/var/log/s6.gocryptfs-workspace.log 2>&1
 
 fail() {
   printf 'Workspace storage: %s\n' "$1" >&2
   exit 1
 }
 
-mode_file=/run/s6/container_environment/CODESPACE_WORKSPACE_ENCRYPT
-if [[ -f $mode_file ]]; then
-  CODESPACE_WORKSPACE_ENCRYPT=$(<"$mode_file")
-fi
-if [[ ! -v CODESPACE_WORKSPACE_ENCRYPT ]] && mountpoint -q /workspace.enc; then
-  fail 'set CODESPACE_WORKSPACE_ENCRYPT to true or false when mounting /workspace.enc'
-fi
+prepare_plaintext() {
+  mountpoint -q /workspace.plain || fail 'plaintext mode requires a /workspace.plain mount'
+  install -d -o x -g x -m 0700 -- /workspace.plain
+  [[ $(readlink /workspace) != /workspace.plain ]] || return 0
+  if [[ -d /workspace && ! -L /workspace ]]; then
+    rmdir -- /workspace
+  fi
+  ln -sT -- /workspace.plain /workspace
+}
 
-if [[ ! -L /workspace ]] && mountpoint -q /workspace; then
-  fail '/workspace must be available for the selected workspace view'
-fi
+start_encrypted() {
+  local key=/run/secrets/codespace_workspace_key
+  [[ ! -L /workspace ]] || fail 'encrypted mode requires /workspace to be a directory'
+  # Until FUSE covers this directory, x cannot write plaintext here.
+  install -d -o root -g root -m 0000 -- /workspace
+  [[ $(find /workspace -maxdepth 0 -empty -printf yes) == yes ]] ||
+    fail 'encrypted mode requires an empty /workspace mountpoint'
+  mountpoint -q /workspace.enc || fail 'encrypted mode requires a /workspace.enc mount'
+  s6-setuidgid x test -r "$key" || fail 'workspace key is unavailable'
+  mountpoint -q /run/gocryptfs-workspace && fail 'temporary mountpoint is still mounted'
+  install -d -o x -g x -m 0700 -- /workspace.enc /run/gocryptfs-workspace
+  if [[ ! -e /workspace.enc/gocryptfs.conf ]]; then
+    s6-setuidgid x gocryptfs -quiet -init -passfile "$key" /workspace.enc
+  fi
 
-case ${CODESPACE_WORKSPACE_ENCRYPT-false} in
-  false)
-    if mountpoint -q /workspace.plain; then
-      install -d -o 5230 -g 5230 -m 0700 -- /workspace.plain
-      if [[ $(readlink /workspace) != /workspace.plain ]]; then
-        if [[ -d /workspace && ! -L /workspace ]]; then
-          rmdir -- /workspace
-        fi
-        ln -sT -- /workspace.plain /workspace
+  exec s6-notifyoncheck -d -n 0 -w 200 -t 2000 -T 60000 \
+    s6-setuidgid x gocryptfs -fg -passfile "$key" -allow_other \
+    -fsname gocryptfs-workspace /workspace.enc /run/gocryptfs-workspace
+}
+
+main() {
+  exec >>/var/log/s6.gocryptfs-workspace.log 2>&1
+  local mode_file=/run/s6/container_environment/CODESPACE_WORKSPACE_ENCRYPT
+  if [[ -f $mode_file ]]; then
+    CODESPACE_WORKSPACE_ENCRYPT=$(<"$mode_file")
+  fi
+  if [[ ! -L /workspace ]] && mountpoint -q /workspace; then
+    fail '/workspace must be available for the selected workspace view'
+  fi
+
+  case ${CODESPACE_WORKSPACE_ENCRYPT-} in
+    true) start_encrypted ;;
+    false) prepare_plaintext ;;
+    *)
+      [[ ! -v CODESPACE_WORKSPACE_ENCRYPT ]] || fail 'CODESPACE_WORKSPACE_ENCRYPT must be true or false'
+      if mountpoint -q /workspace.plain || mountpoint -q /workspace.enc; then
+        fail 'set CODESPACE_WORKSPACE_ENCRYPT for a managed workspace mount'
       fi
-    elif [[ -v CODESPACE_WORKSPACE_ENCRYPT ]]; then
-      fail 'plaintext mode requires a /workspace.plain mount'
-    else
-      # WSL and standalone smoke containers use a local workspace directory.
-      install -d -o 5230 -g 5230 -m 0700 -- /workspace
-    fi
-    exec s6-notifyoncheck -d -n 0 -w 100 -t 2000 -T 60000 -c true s6-pause
-    ;;
-  true)
-    mountpoint -q /workspace.enc || fail 'encrypted mode requires a /workspace.enc mount'
-    [[ ! -L /workspace ]] || fail 'encrypted mode requires /workspace to be a directory'
-    s6-setuidgid x test -r /run/secrets/codespace_workspace_key || fail 'workspace key is unavailable'
-    ;;
-  *)
-    fail 'CODESPACE_WORKSPACE_ENCRYPT must be true or false'
-    ;;
-esac
+      install -d -o x -g x -m 0700 -- /workspace
+      ;;
+  esac
 
-install -d -o 5230 -g 5230 -m 0700 -- /workspace /workspace.enc
-gocryptfs=/usr/local/store/gocryptfs/bin/gocryptfs
-extpass='cat -- /run/secrets/codespace_workspace_key'
-if [[ ! -e /workspace.enc/gocryptfs.conf ]]; then
-  s6-setuidgid x "$gocryptfs" -init -extpass "$extpass" /workspace.enc
-fi
+  printf '\n' >&3
+  exec s6-pause 3>&-
+}
 
-exec s6-notifyoncheck -d -n 0 -w 1000 -t 2000 -T 60000 \
-  -c 's6-setuidgid x grep -qF " /workspace fuse.gocryptfs " /proc/mounts' \
-  s6-setuidgid x "$gocryptfs" -fg -extpass "$extpass" -allow_other /workspace.enc /workspace
+main
