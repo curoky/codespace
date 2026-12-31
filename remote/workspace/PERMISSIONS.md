@@ -19,7 +19,6 @@ s6
     ├── init/                                 root · x
     │   ├── data-init/                        root → x
     │   ├── extra-init/                       root → x（手动）
-    │   ├── git-author-init/                  x
     │   └── hosts-init/                       root
     └── services/                             root · x
         ├── atop/                             root

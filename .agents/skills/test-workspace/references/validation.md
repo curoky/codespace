@@ -115,6 +115,9 @@ Rust 这里验证实际 compiler，不以 doctor 的 toolchain metadata 代替�
 '
 ```
 
+以 `x` 检查 `git var GIT_AUTHOR_IDENT` 可解析镜像声明的身份，无需输出姓名和邮箱。验证派生镜像时，
+用 `git config --global --includes --get` 核对 `user.name` 和 `user.email` 都采用覆盖后的值。
+
 ## Chromium and Xvfb
 
 在离线 smoke 容器中以 `x` 加载 `/etc/profile.d/app.sh`。检查 `CHROME_PATH` 可执行，
@@ -139,7 +142,7 @@ DejaVu 字体能从 `/usr/local/share/fonts` 读取。
 
 | Job | 验收证据与额外检查 |
 | --- | --- |
-| `data-init`、`git-author-init` | Smoke。oneshot 成功；以 `x` 检查 Home 持久目录链接到可写的 `/data`，Git 全局 author 字段已设置，不必输出值。 |
+| `data-init` | Smoke。oneshot 成功；以 `x` 检查 Home 持久目录链接到可写的 `/data`。 |
 | `ssh-deploy-key-init` | Smoke。oneshot 成功，测试容器内生成部署密钥对，核对存在和私钥权限，不读取或输出私钥。 |
 | `gocryptfs-workspace` | Smoke 检查 ready 和 `x` 读写；加密场景再用 `findmnt -T /workspace` 确认实际 FUSE 挂载，写读测试文件并验证停机。 |
 | `rclone-http`、`rclone-webdav` | Smoke。HTTP 读回见上；对 `127.0.0.1:8004/workspace/` 做 `PROPFIND`（`Depth: 0`），应返回 207。 |

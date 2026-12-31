@@ -1,3 +1,7 @@
+# 派生镜像只需覆盖 author.conf。后续全局设置可以覆盖该默认身份。
+[include]
+	path = .config/git/author.conf
+
 [pull]
 	rebase = false
 	ff = only
