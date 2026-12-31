@@ -21,7 +21,7 @@ pre-commit:
 
     - name: shell-lint
       glob: '*.{sh,bats}'
-      run: shellcheck {staged_files}
+      run: shellcheck -x {staged_files}
 
 pre-push:
   # CI runs task check:full; keep the push gate independent of project toolchains.
