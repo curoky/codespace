@@ -48,7 +48,6 @@ Workspace Home 随镜像发布，macOS 从 checkout 复用。持久数据通过 
 | Remote / Runtime | [s6](remote/runtime/s6/) | 构建 Service 的 s6 基础镜像，从 Workspace 复用共享启动文件。 |
 | Remote / Support | [Credential Share](remote/support/credential-share/) | 通过 WebDAV 向 Workspace 提供共享凭据目录。 |
 | Remote / Support | [Image Maintenance](remote/support/image-maintenance/) | 预拉取镜像并清理 Host Podman 中的悬空镜像。 |
-| Remote / Applications | [Chatbox](remote/applications/chatbox/) | 构建并托管 Chatbox 的 Web 界面。 |
 | Remote / Applications | [SGLang Service](remote/applications/sglang/) | 可由控制面部署的 SGLang 推理服务。 |
 | Remote / Applications | [vLLM Service](remote/applications/vllm/) | 可由控制面部署的 vLLM 推理服务。 |
 | Remote / Applications | [Transcription](remote/applications/transcription/AGENTS.md) | 音频转写；客户端、调度、模型和回归归同一项目。 |

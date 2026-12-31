@@ -6,7 +6,6 @@ on:
     paths:
       - '.github/workflows/publish-service-container-images.yaml'
       - 'remote/support/**'
-      - 'remote/applications/chatbox/**'
       - 'remote/applications/sglang/**'
       - 'remote/applications/vllm/**'
       - 'remote/applications/transcription/scheduler/**'
@@ -88,8 +87,6 @@ jobs:
             directory: applications/vllm
           - service: sglang
             directory: applications/sglang
-          - service: chatbox
-            directory: applications/chatbox
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4

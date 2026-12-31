@@ -306,17 +306,5 @@ services:
         - {source: huggingface_token, uid: 5230, gid: 5230, mode: 0400}
       restart_policy: {Name: unless-stopped}
 
-  chatbox:
-    hosts:
-      h100:
-        ports:
-          - {target: 8080, published: 41220, local: 41220}
-          - {target: 8008, published: 41221, local: 41221}
-    container:
-      image: ghcr.io/curoky/codespace:service-chatbox
-      pull_policy: always
-      network_mode: bridge
-      restart_policy: {Name: unless-stopped}
-
 secrets:
   huggingface_token: masked
