@@ -358,14 +358,14 @@ SCRIPT
 
   run_workspace_job auth/codex-llmbox-init
   [ "$(cat "$HOME/llmbox-ran")" = llmbox-ok ]
-  [ "$(mode_of "$llmbox")" = 640 ]
+  [ "$(mode_of "$llmbox")" = 644 ]
   [ ! -e "$startup" ]
   [ ! -e "$marker" ]
 
   rm "$HOME/llmbox-ran" "$llmbox.gpg"
   run_workspace_job init/extra-init
   [ "$(cat "$marker")" = startup-ok ]
-  [ "$(mode_of "$startup")" = 640 ]
+  [ "$(mode_of "$startup")" = 644 ]
   [ ! -e "$HOME/llmbox-ran" ]
 }
 

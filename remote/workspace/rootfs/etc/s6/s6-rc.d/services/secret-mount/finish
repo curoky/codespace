@@ -1,10 +1,9 @@
-#!/usr/bin/env bash
-set -euo pipefail
+#!/usr/local/bin/execlineb -P
 
-exec >>/var/log/s6.secret-mount.log 2>&1
+redirfd -a 1 /var/log/s6.secret-mount.log
+fdmove -c 2 1
+s6-setuidgid x
 
 # SIGKILL bypasses rclone's unmount handler; detach only this service's FUSE mount.
-if grep -qF ' /opt/secret fuse.rclone ' /proc/mounts; then
-  /usr/local/bin/s6-setuidgid x timeout --kill-after=1s 5s \
-    /usr/local/store/fuse3/bin/fusermount3 -uz /opt/secret
-fi
+if -t { grep -qF " /opt/secret fuse.rclone " /proc/mounts }
+timeout --kill-after=1s 5s /usr/local/store/fuse3/bin/fusermount3 -uz /opt/secret

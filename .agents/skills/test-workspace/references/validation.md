@@ -150,7 +150,6 @@ DejaVu 字体能从 `/usr/local/share/fonts` 读取。
 | `nixcache` | 需要 registry 可达。探测 `127.0.0.1:8009/nix-cache-info`，同时确认进程稳定；若启动失败，查 registry/DNS 与初始索引加载日志。 |
 | `hosts-init` | 有 key 时检查 `/etc/hosts.bk` 和追加结果，确认原条目保留；不展示 hosts 内容。 |
 | `extra-init` | 有 key 时检查其预期产物。如仅凭 oneshot active 无法证明私有脚本子步骤成功，单独看有限、脱敏的日志。 |
-| `root-password-init` | 有 key 且启用时检查 `passwd -S root` 的状态，不读取密码或 hash。明确配置禁用时为不适用，不把 oneshot 成功当作登录验证。 |
 | `gh-login`、`atuin-login`、`atuin-daemon` | 有授权输入时查登录/同步结果，如 `gh auth status`、`atuin status` 或脱敏日志。查询不向报告转发原始输出；daemon up 不替代登录或同步成功。 |
 | `colab-login` | 有授权输入时以 `x` 确认 `~/.local/share/python_keyring/keyring_pass.cfg` 权限为 `0600` 且非空，日志无凭据输出；联网验证可运行 `colab sessions` / `colab whoami` 检查实际 scope 与可用性。 |
 | `codex-llmbox-init` | 有 key 时以 `x` 确认消费者需要的 `~/.codex/llmbox.config.toml` 和 `llmbox.auth.json` 非空可读，不打印文件；模型授权另做实际调用。 |

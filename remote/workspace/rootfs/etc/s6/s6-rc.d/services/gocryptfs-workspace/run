@@ -41,7 +41,7 @@ case ${CODESPACE_WORKSPACE_ENCRYPT-false} in
   true)
     mountpoint -q /workspace.enc || fail 'encrypted mode requires a /workspace.enc mount'
     [[ ! -L /workspace ]] || fail 'encrypted mode requires /workspace to be a directory'
-    [[ -r /run/secrets/codespace_workspace_key ]] || fail 'workspace key is unavailable'
+    s6-setuidgid x test -r /run/secrets/codespace_workspace_key || fail 'workspace key is unavailable'
     ;;
   *)
     fail 'CODESPACE_WORKSPACE_ENCRYPT must be true or false'
@@ -56,5 +56,5 @@ if [[ ! -e /workspace.enc/gocryptfs.conf ]]; then
 fi
 
 exec s6-notifyoncheck -d -n 0 -w 1000 -t 2000 -T 60000 \
-  -c 'grep -q " /workspace fuse.gocryptfs " /proc/mounts' \
+  -c 's6-setuidgid x grep -qF " /workspace fuse.gocryptfs " /proc/mounts' \
   s6-setuidgid x "$gocryptfs" -fg -extpass "$extpass" -allow_other /workspace.enc /workspace
