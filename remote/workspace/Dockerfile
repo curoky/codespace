@@ -200,15 +200,13 @@ RUN apt-get update -y \
 
 RUN mkdir -m 0755 /nix && chown 5230:5230 /nix
 
-COPY --chown=5230:5230 remote/workspace/rootfs/home/x/.config/nixpkgs/config.nix /home/x/.config/nixpkgs/config.nix
-
 USER x
 ENV PATH=${PATH}:/nix/var/nix/profiles/default/bin:/home/x/.nix-profile/bin
 RUN export NIX_CONFIG='filter-syscalls = false' \
   && curl -fsSL https://nixos.org/nix/install | sh -s -- --no-daemon \
   && nix-channel --add https://nixos.org/channels/nixpkgs-unstable nixpkgs \
   && nix-channel --update \
-  && nix-env -iA \
+  && NIXPKGS_ALLOW_UNFREE=1 nix-env -iA \
     nixpkgs.codex nixpkgs.antigravity-cli \
 #   nixpkgs.claude-code \
     nixpkgs.xvfb nixpkgs.xvfb-run nixpkgs.chromium nixpkgs.bun nixpkgs.gcc16 \
