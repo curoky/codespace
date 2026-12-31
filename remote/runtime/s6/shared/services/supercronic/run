@@ -2,7 +2,7 @@
 
 # Schedule jobs with 5-field entries in /etc/supercronic/crontab.
 
-redirfd -w 1 /var/log/s6.supercronic.log
+redirfd -a 1 /var/log/s6.supercronic.log
 fdmove -c 2 1
 s6-setuidgid x
 s6-env HOME=/home/x

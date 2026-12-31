@@ -17,9 +17,9 @@ s6
     │   ├── gh-login/                         x
     │   └── ssh-deploy-key-init/              x
     ├── init/                                 root · x
+    │   ├── data-init/                        root → x
     │   ├── extra-init/                       root → x（手动）
     │   ├── git-author-init/                  x
-    │   ├── home-init/                        root
     │   └── hosts-init/                       root
     └── services/                             root · x
         ├── atop/                             root
@@ -43,6 +43,7 @@ s6
 /                                             root:root    0755
 ├── bin → usr/bin                             root:root    0777
 ├── boot/                                     root:root    0755
+├── data/                                     x:x          0700
 ├── dev/                                      root:root    0755
 │   ├── fuse                                  root:root    0666
 │   └── net/                                  root:root    0755
@@ -85,9 +86,7 @@ s6
 │       │   ├── llmbox.auth.json              x:x          0600
 │       │   └── llmbox.config.toml            x:x          0600
 │       ├── .codex-profile-llmbox/            x:x          0700
-│       │   ├── archived_sessions/            x:x          0700
-│       │   ├── sessions/                     x:x          0700
-│       │   └── sqlite/                       x:x          0700
+│       │   └── archived_sessions、sessions、sqlite → /data/.codex-profile-llmbox/ 下的同名目录
 │       ├── .local/                           x:x          0755
 │       │   ├── opt/                          x:x          0755
 │       │   └── state/                        x:x          0755
@@ -96,7 +95,7 @@ s6
 │       ├── .ssh/                             x:x          0700
 │       │   ├── git_deploy_key_ed25519        x:x          0600
 │       │   └── git_deploy_key_ed25519.pub    x:x          0644
-│       ├── .t3/                              x:x          0700
+│       ├── .t3 → /data/.t3                   x:x          0777
 │       ├── .trae/                            x:x          0755
 │       ├── .trae-cn/                         x:x          0755
 │       ├── .trae-cn-server/                  x:x          0755

@@ -139,7 +139,7 @@ DejaVu 字体能从 `/usr/local/share/fonts` 读取。
 
 | Job | 验收证据与额外检查 |
 | --- | --- |
-| `home-init`、`git-author-init` | Smoke。oneshot 成功；以 `x` 检查 Home 及相关初始化目录的权限，Git 全局 author 字段已设置，不必输出值。 |
+| `data-init`、`git-author-init` | Smoke。oneshot 成功；以 `x` 检查 Home 持久目录链接到可写的 `/data`，Git 全局 author 字段已设置，不必输出值。 |
 | `ssh-deploy-key-init` | Smoke。oneshot 成功，测试容器内生成部署密钥对，核对存在和私钥权限，不读取或输出私钥。 |
 | `gocryptfs-workspace` | Smoke 检查 ready 和 `x` 读写；加密场景再用 `findmnt -T /workspace` 确认实际 FUSE 挂载，写读测试文件并验证停机。 |
 | `rclone-http`、`rclone-webdav` | Smoke。HTTP 读回见上；对 `127.0.0.1:8004/workspace/` 做 `PROPFIND`（`Depth: 0`），应返回 207。 |

@@ -8,8 +8,10 @@
 ## Key Contracts
 
 - **配置与数据**：[Home rootfs](rootfs/home/x/) 是配置基线，不是运行态备份；改共享默认值核对
-  [macOS 分发](../../macos/AGENTS.md)。持久挂载不清数据，`home-init` 只递归调整 IDE 目录属主。
-  T3 使用专用 Codex Home，只挂载会话与数据库子目录，不遮蔽镜像中的配置和技能。
+  [macOS 分发](../../macos/AGENTS.md)。Host 的 `cache` 整体挂载到 `/data`。启动时 `data-init`
+  以 root 准备 `/data` 根目录，再以 `x` 创建子目录和 Home 链接。原有数据保留在 Host
+  的相对路径，既有中间目录须允许 `x` 进入并在需要时创建子目录。
+  T3 使用专用 Codex Home，会话和数据库链接到 `/data`，镜像仍提供配置和技能。
 - **权限**：系统 rootfs 和 root 服务命令保持 root-owned；容器内 `x` 可观察 s6 状态，不得访问
   control/event。Rootless Podman 不与 Host Podman 共用 storage，保留 subordinate IDs、setuid helper
   和 pids 设置。

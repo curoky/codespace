@@ -3,9 +3,6 @@
 redirfd -a 2 /var/log/s6.t3code.log
 fdmove -c 1 2
 
-# Initialize only the mount root, never recursively change existing state.
-if { install -d -o 5230 -g 5230 -m 0700 -- /home/x/.t3 }
-
 # The readiness monitor subscribes to the root-only event directory.
 # Skip the curl wrapper so -q is the binary's first argument.
 s6-notifyoncheck -d -n 0 -w 200 -t 2000 -T 60000

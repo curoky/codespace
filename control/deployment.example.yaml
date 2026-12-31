@@ -77,20 +77,8 @@ project_defaults:
       - {type: bind, source: '${RESOURCE_DATA}/workspace.plain', target: /workspace.plain}
       - {type: bind, source: '${RESOURCE_DATA}/workspace.enc', target: /workspace.enc}
       - {type: bind, source: '${RESOURCE_DATA}/podman', target: /opt/podman/data}
-      - {type: bind, source: '${RESOURCE_DATA}/cache/.t3', target: /home/x/.t3}
-      - {type: bind, source: '${RESOURCE_DATA}/cache/.codex-profile-llmbox/sessions', target: /home/x/.codex-profile-llmbox/sessions}
-      - {type: bind, source: '${RESOURCE_DATA}/cache/.codex-profile-llmbox/archived_sessions', target: /home/x/.codex-profile-llmbox/archived_sessions}
-      - {type: bind, source: '${RESOURCE_DATA}/cache/.codex-profile-llmbox/sqlite', target: /home/x/.codex-profile-llmbox/sqlite}
-      # - {type: bind, source: '${RESOURCE_DATA}/cache/.local/share/traex', target: /home/x/.local/share/traex}
-      - {type: bind, source: '${RESOURCE_DATA}/cache/.vscode-server/cli', target: /home/x/.vscode-server/cli}
-      - {type: bind, source: '${RESOURCE_DATA}/cache/.vscode-server/extensions', target: /home/x/.vscode-server/extensions}
-      # - {type: bind, source: '${RESOURCE_DATA}/cache/.vscode-server/data', target: /home/x/.vscode-server/data}
-      - {type: bind, source: '${RESOURCE_DATA}/cache/.trae/bin', target: /home/x/.trae/bin}
-      - {type: bind, source: '${RESOURCE_DATA}/cache/.trae-cn/bin', target: /home/x/.trae-cn/bin}
-      - {type: bind, source: '${RESOURCE_DATA}/cache/.trae-server/bin', target: /home/x/.trae-server/bin}
-      - {type: bind, source: '${RESOURCE_DATA}/cache/.trae-server/extensions', target: /home/x/.trae-server/extensions}
-      - {type: bind, source: '${RESOURCE_DATA}/cache/.trae-cn-server/bin', target: /home/x/.trae-cn-server/bin}
-      - {type: bind, source: '${RESOURCE_DATA}/cache/.trae-cn-server/extensions', target: /home/x/.trae-cn-server/extensions}
+      # Workspace links persistent Codex, T3 and IDE paths into /data.
+      - {type: bind, source: '${RESOURCE_DATA}/cache', target: /data}
 
 projects:
   codespace:

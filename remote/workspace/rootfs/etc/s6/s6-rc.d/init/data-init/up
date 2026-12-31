@@ -1,0 +1,9 @@
+#!/usr/local/bin/execlineb -P
+
+redirfd -a 1 /var/log/s6.data-init.log
+fdmove -c 2 1
+
+if { install -d -o 5230 -g 5230 -m 0700 -- /data }
+s6-setuidgid x
+s6-env HOME=/home/x
+bash /etc/s6/s6-rc.d/init/data-init/run.sh

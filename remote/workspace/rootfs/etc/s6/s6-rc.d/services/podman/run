@@ -3,20 +3,19 @@
 redirfd -a 1 /var/log/s6.podman.log
 fdmove -c 2 1
 
-foreground { chown 5230:5230 -- /opt/podman/data }
-foreground { chmod 0700 -- /opt/podman/data }
-foreground { install -d -o 5230 -g 5230 -m 0700 -- /opt/podman/network }
-foreground { install -d -o root -g root -m 0755 -- /run/user }
-foreground
-{
-  install -d -o 5230 -g 5230 -m 0700 --
-  /run/user/5230
-  /run/user/5230/podman
-}
-foreground { rm -f -- /run/user/5230/podman/podman.sock }
+if { chown 5230:5230 -- /opt/podman/data }
+if { chmod 0700 -- /opt/podman/data }
+if { install -d -o 5230 -g 5230 -m 0700 -- /opt/podman/network }
+if { install -d -o root -g root -m 0755 -- /run/user }
+if { install -d -o 5230 -g 5230 -m 0700 -- /run/user/5230 }
+
+# x controls entries below /run/user/5230, including on service restart.
+if { s6-setuidgid x install -d -m 0700 -- /run/user/5230/podman }
+if { s6-setuidgid x rm -f -- /run/user/5230/podman/podman.sock }
 foreground { bash /etc/s6/s6-rc.d/services/podman/generate-nvidia-cdi.sh }
 
+# The watcher needs access to the root-only s6 event directory.
 s6-notifyoncheck -d -n 0 -w 100 -t 2000 -T 60000
--c "test -S /run/user/5230/podman/podman.sock"
+-c "s6-setuidgid x test -S /run/user/5230/podman/podman.sock"
 s6-setuidgid x
 exec bash /etc/s6/s6-rc.d/services/podman/run.sh

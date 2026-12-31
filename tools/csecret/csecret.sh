@@ -104,6 +104,9 @@ write_atomically() (
   temporary="$(mktemp "$target.XXXXXX")"
   trap 'rm -f -- "$temporary"' EXIT
   crypt_file "$operation" "$gpg_home" "$input" "$temporary" || return
+  if [[ "$operation" == encrypt ]]; then
+    chmod 0644 -- "$temporary" || return
+  fi
   mv -- "$temporary" "$target"
 )
 
