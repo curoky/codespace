@@ -11,6 +11,8 @@
   [macOS 分发](../../macos/AGENTS.md)。Host 的 `cache` 整体挂载到 `/data`。启动时 `data-init`
   以 root 准备 `/data` 根目录，再以 `x` 创建子目录和 Home 链接。原有数据保留在 Host
   的相对路径，既有中间目录须允许 `x` 进入并在需要时创建子目录。
+  Home rootfs 须为 `data-init` 创建的持久化链接留出路径，已存在的上级路径须为普通目录。
+  这项约定由 [单测](tests/test_data_init.py) 检查。
   T3 使用专用 Codex Home，会话和数据库链接到 `/data`，镜像仍提供配置和技能。
 - **权限**：系统 rootfs 和 root 服务命令保持 root-owned；容器内 `x` 可观察 s6 状态，不得访问
   control/event。Rootless Podman 不与 Host Podman 共用 storage，保留 subordinate IDs、setuid helper
