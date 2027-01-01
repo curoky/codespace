@@ -20,6 +20,7 @@
         "driver": "claudeAgent",
         "displayName": "Claude Code",
         "enabled": true,
+        "usageAccess": "allowed",
         "config": {
           "binaryPath": "/nix/var/nix/profiles/default/bin/claude"
         }
@@ -49,7 +50,7 @@
     "textGenerationModelSelection": {
       "value": {
         "instanceId": "codex",
-        "model": "gemini-4-neon"
+        "model": "agentplan/gpt-6.2-sol"
       },
       "locked": false
     },
