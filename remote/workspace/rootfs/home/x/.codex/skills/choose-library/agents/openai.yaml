@@ -1,0 +1,4 @@
+interface:
+  display_name: "Choose Library"
+  short_description: "按语言和场景选择默认开源库"
+  default_prompt: "Use $choose-library to pick the right library for this use case."

@@ -1,6 +1,6 @@
 # Go 重构参考（详细·确定性）
 
-> 写/改/重构/评审 Go,或起步(0→1)选型时加载。本文件是 Go 的完整规范:起步基线(§0)+「旧惯用法 → 现代惯用法」改写映射 + 风格/类型/错误/并发/测试/安全/库选型条件。冲突时以 `../SKILL.md` 的重构判据为准。工具链见 `../../upgrade-toolchain/SKILL.md`。
+> 写/改/重构/评审 Go,或起步(0→1)选型时加载。本文件是 Go 的完整规范:起步基线(§0)+「旧惯用法 → 现代惯用法」改写映射 + 风格/类型/错误/并发/测试/安全。冲突时以 `../SKILL.md` 的重构判据为准。工具链见 `../../upgrade-toolchain/SKILL.md`，库选型见 `../../choose-library/languages/go.md`。
 
 ## 0. 基线
 
@@ -15,9 +15,6 @@
 - `golang.org/x/exp/slices`、`golang.org/x/exp/maps` → 标准库 `slices`/`maps`。
 - `github.com/pkg/errors` 的 `Wrap`/`Cause` → `fmt.Errorf("...: %w", err)` + `errors.Is/As`。
 - 手写 log 前缀/字段拼接 → `log/slog` 结构化键值。
-- `golang/mock`（已归档） → `uber-go/mock`。
-- `google/wire`（已归档）新项目 → 手动构造函数注入。
-- `lib/pq` → `pgx`。
 - 用 `go fix` modernizers 批量升级旧惯用法后人工复核。
 
 ## 1. 风格与模块
@@ -65,33 +62,3 @@
 - 日志用标准库 `log/slog` 结构化输出；`fmt.Println` 只作临时调试，提交前清理。
 - 级别：`debug`/`info`/`warn`/`error`；生产默认 `info`。日志字段用 `slog` 键值属性。
 - 热路径避免高频 `info`；错误日志带原始错误；禁止记录口令、令牌、隐私数据。
-
-## 6. 库选型
-
-- 标准库优先；先确认 `net/http`、`encoding/json`、`log/slog`、`slices`、`maps`、`errors`、`context` 是否够用。
-- 避免停更/被取代库，如 `github.com/pkg/errors`。
-
-| 场景 | 默认 | 条件 |
-| --- | --- | --- |
-| HTTP 服务/路由 | 标准库 `net/http` | 简单服务直接用；中间件/分组路由用 `chi`；重生态再看 `echo`/`gin`。 |
-| 日志 | 标准库 `log/slog` | 日志是确认性能热点时再看 `zap`。 |
-| 错误处理 | 标准库 `errors` | `errors.Is/As` + `%w`。 |
-| 切片/映射 | 标准库 `slices` / `maps` | 替代手写循环和 `golang.org/x/exp/*`。 |
-| CLI | 标准库 `flag` / `cobra` | 单层参数用 `flag`；复杂多级子命令用 `cobra`。 |
-| 配置 | `caarlos0/env` / `viper` | 纯环境变量用 `caarlos0/env`；多来源/热加载/多格式用 `viper`。 |
-| 校验 | `go-playground/validator` | 必须；struct tag 校验外部输入。 |
-| SQL | `sqlc` / `sqlx` / `gorm` | 默认 `sqlc`；轻量增强用 `sqlx`；全功能 ORM 才用 `gorm`。 |
-| 迁移 | `golang-migrate` | 必须。 |
-| 并发组 | `errgroup` | 需首错取消和统一等待用；简单等待用 `sync.WaitGroup`。 |
-| 测试断言 | 标准库 `testing` / `testify` | 核心逻辑优先标准库表驱动 + `t.Run`；断言样板多时用 `require/assert`，避免 `testify/suite` 掩盖结构。 |
-| Mock | `uber-go/mock` | 按需；替代已归档 `golang/mock`。 |
-| HTTP 重试 | 标准库 `net/http` + `go-retryablehttp` | 需退避重试时用。 |
-| UUID | `google/uuid` | 按需。 |
-| DI | 手动注入 | 构造函数/工厂显式组装；`google/wire` 已归档，仅存量项目维持或迁移。 |
-| PostgreSQL | `pgx` | 必须；不新选 `lib/pq`。 |
-| Redis | `redis/go-redis` | 按需。 |
-| Kafka | `twmb/franz-go` / `segmentio/kafka-go` | 纯 Go 优先 `franz-go`；生态兼容需求用 `kafka-go`。 |
-| 限流 | `x/time/rate` | 标准库扩展；令牌桶。 |
-| 进度条 | `progressbar` / `mpb` | 单条用 `progressbar`；多条并发/装饰器用 `mpb`。 |
-| gRPC | `grpc-go` | 必须；配 `protoc-gen-go`。 |
-| 时间 | 标准库 `time` | 测试中注入时钟。 |

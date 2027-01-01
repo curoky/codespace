@@ -1,6 +1,6 @@
 # Python 重构参考（详细·确定性）
 
-> 写/改/重构/评审 Python,或起步(0→1)选型时加载。本文件是 Python 的完整规范:起步基线(§0)+「旧惯用法 → 现代惯用法」改写映射 + 风格/类型/错误/并发/测试/安全/库选型条件。冲突时以 `../SKILL.md` 的重构判据为准。工具链见 `../../upgrade-toolchain/SKILL.md`。
+> 写/改/重构/评审 Python,或起步(0→1)选型时加载。本文件是 Python 的完整规范:起步基线(§0)+「旧惯用法 → 现代惯用法」改写映射 + 风格/类型/错误/并发/测试/安全。冲突时以 `../SKILL.md` 的重构判据为准。工具链见 `../../upgrade-toolchain/SKILL.md`，库选型见 `../../choose-library/languages/python.md`。
 
 ## 0. 基线
 
@@ -14,7 +14,6 @@
 - 长 `if/elif` 类型分派 → `match`/`case`。
 - 裸 `except:`/`except Exception` 吞错 → 捕获具体异常；`raise X from e`。
 - 可变默认参数（`def f(x=[])`） → `None` 哨兵 + 函数内初始化。
-- `argparse` → `typer`；`requests` 新代码 → `httpx`。
 - `random` 令牌用途 → `secrets`；手写 SQL 拼接 → 参数化/`sqlalchemy`。
 - `print` 日志 → `loguru`（应用）/`logging`（库）。
 - 手写校验/`__init__` 样板 → `pydantic` 模型。
@@ -62,33 +61,3 @@
 - 应用/脚本日志用 `loguru`；被 import 的库用标准 `logging`。
 - `print` 只作临时调试，提交前清理。级别：`debug`/`info`/`warn`/`error`；生产默认 `info`。
 - 日志带请求 ID、用户 ID、模块名等字段；热路径避免高频 `info`；错误日志带原始错误/堆栈；禁止记录口令、令牌、隐私数据。
-
-## 6. 库选型
-
-- 标准库够用时不引第三方；`pathlib`、`zoneinfo`、`subprocess`、`logging`、`secrets` 优先。
-
-| 场景 | 默认 | 条件 |
-| --- | --- | --- |
-| 路径 | 标准库 `pathlib` | 必须；用 `Path`。 |
-| CLI | `typer` | 必须；替代 `argparse`。 |
-| 数据校验/模型 | `pydantic` | 必须；v2。 |
-| 配置 | `pydantic-settings` | 必须；环境变量/`.env` 加载并校验。 |
-| HTTP | `httpx` | 必须；同步/异步统一；维护老代码可沿用 `requests`；不新引入 `aiohttp`，除非需要特定服务端能力。 |
-| 日期/时间 | 标准库 `datetime` + `zoneinfo` / `pendulum` | 简单场景标准库；链式 API、区间/解析需求用 `pendulum`。 |
-| 终端输出 | `rich` | 按需；表格、进度条、彩色输出。 |
-| 日志 | `loguru` / `logging` | 应用/脚本用 `loguru`；库用 `logging`。 |
-| 重试 | `tenacity` | 必须；退避、超时、条件。 |
-| Web/API | `fastapi` | 必须；配 `pydantic` 和 async。 |
-| ORM | `sqlalchemy` / `sqlmodel` | 必须；复杂查询用 `sqlalchemy` 2.0，FastAPI 模型复用用 `sqlmodel`，轻量只读脚本可用标准库 `sqlite3`。 |
-| 迁移 | `alembic` | 必须。 |
-| DataFrame | `polars` / `pandas` | 新项目性能优先 `polars`；既有 pandas 生态用 `pandas`。 |
-| 任务队列 | `taskiq` / `celery` | asyncio-native、类型友好用 `taskiq`；成熟生态、多 broker/beat/复杂路由用 `celery`；存量 `arq` 仅维护或迁移。 |
-| 子进程 | 标准库 `subprocess` | 参数列表；不用 `shell=True`。 |
-| JSON | 标准库 `json` / `orjson` | 默认标准库；序列化是热点时用 `orjson`。 |
-| 异步编排 | 标准库 `asyncio` | `gather`/`TaskGroup`/`timeout`；限流用 `Semaphore`。 |
-| 进程内缓存 | `cachetools` | 按需；标准库 `functools.cache/lru_cache` 不够时用。 |
-| 密码哈希 | `argon2-cffi` | 必须；令牌用 `secrets`。 |
-| ASGI 运行 | `uvicorn` / `granian` | 默认用 `uvicorn`，多进程直接用 `uvicorn --workers`；现有 Gunicorn 部署用独立 `uvicorn-worker`，不用已废弃的 `uvicorn.workers`；需要 HTTP/2 或 benchmark 证明有收益时评估 `granian`。 |
-| Redis | `redis` | 按需；支持 asyncio。 |
-| 数值 | `numpy` | 按需；高层分析配 `polars`/`pandas`。 |
-| CLI 交互 | `questionary` | 按需；纯展示进度用 `rich`。 |

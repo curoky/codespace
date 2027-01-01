@@ -1,6 +1,6 @@
 # Swift 重构参考（详细·确定性）
 
-> 写/改/重构/评审 Swift,或起步(0→1)选型时加载。本文件是 Swift 的完整规范:起步基线(§0)+「旧惯用法 → 现代惯用法」改写映射 + 风格/类型/错误/并发/测试/安全/库选型条件/语言构造选择。冲突时以 `../SKILL.md` 的重构判据为准。工具链见 `../../upgrade-toolchain/SKILL.md`。
+> 写/改/重构/评审 Swift,或起步(0→1)选型时加载。本文件是 Swift 的完整规范:起步基线(§0)+「旧惯用法 → 现代惯用法」改写映射 + 风格/类型/错误/并发/测试/安全/语言构造选择。冲突时以 `../SKILL.md` 的重构判据为准。工具链见 `../../upgrade-toolchain/SKILL.md`，库选型见 `../../choose-library/languages/swift.md`。
 
 ## 0. 基线
 
@@ -15,7 +15,6 @@
 - `class` + 手动锁保护共享可变状态 → `actor` 隔离。
 - `ObservableObject`/`@Published` → `@Observable` 宏 + `@State`/`@Bindable`。
 - `Foundation.Process` → async-native `swift-subprocess` 的 `run(_:arguments:)`。
-- Core Data 新项目 → `SwiftData`；`grpc-swift` v1 → `grpc-swift-2`。
 - 未类型化 `throws` → typed `throws`（Swift 6.0）约束错误类型。
 - `Array` 定长热点 → `InlineArray`（`[N of T]`）。
 - `Any`/`AnyObject` → 泛型、`protocol`、`some`（opaque）/`any`（existential）。
@@ -78,34 +77,7 @@
 - 级别 `trace`/`debug`/`info`/`notice`/`warning`/`error`/`critical`；生产默认 `info`，日志带请求 ID、用户 ID、模块名等 metadata。
 - 热路径避免高频日志；错误日志带原始错误；禁止记录口令、令牌、隐私数据。
 
-## 6. 库选型
-
-- 标准库/Foundation 够用时不引第三方；先确认 `Codable`、`URLSession`、`swift-collections`、`Foundation` 是否够用。
-- 优先 swiftlang / swift-server / Apple / Point-Free 等主流生态。
-
-| 场景 | 默认 | 条件 |
-| --- | --- | --- |
-| CLI 参数 | `swift-argument-parser` | 必须。 |
-| 日志 | `swift-log` | 必须；结构化 `Logger`。 |
-| JSON | 标准库 `Codable` | 必须；`JSONEncoder`/`JSONDecoder`。 |
-| HTTP 服务 | `Vapor` / `Hummingbird` | 全功能生态用 Vapor 4；轻量/可组合用 Hummingbird 2。 |
-| HTTP 客户端 | `URLSession` / `async-http-client` | macOS 客户端默认 `URLSession`（async/await）；服务端高吞吐用 `async-http-client`。 |
-| 子进程 | `swift-subprocess` | 必须；async-native，替代 `Foundation.Process`。 |
-| 底层网络 | `SwiftNIO` | 按需；高性能异步 I/O 基座。 |
-| SQLite | `GRDB` | 嵌入式 SQLite。 |
-| PostgreSQL | `PostgresNIO` | 服务端；Vapor 全栈用 `Fluent`。 |
-| Apple 端持久化 | `SwiftData` | 新项目默认；存量用 Core Data。 |
-| 加密 | `CryptoKit` | macOS 原生默认；确需跨平台移植时用 `swift-crypto`（API 一致）。 |
-| 集合扩展 | `swift-collections` | 按需；`Deque`/`OrderedSet`/`Heap`。 |
-| 算法 | `swift-algorithms` | 按需。 |
-| 数值 | `swift-numerics` | 按需。 |
-| 异步序列 | `swift-async-algorithms` | 按需；`AsyncSequence` 补充。 |
-| 依赖注入 | 手动注入 / `swift-dependencies` | 小中型手动；需统一注册/覆盖用 `swift-dependencies`。 |
-| Redis | `RediStack` | 按需。 |
-| gRPC | `grpc-swift-2` | 必须；新项目用当前 v2；`grpc-swift` v1 仅存量维护。 |
-| macOS 端 UI | `SwiftUI` + `Observation` | 新界面默认；状态用 `@Observable` 宏（配 `@State`/`@Bindable`），不用 `ObservableObject`；需要 SwiftUI 未覆盖的能力时下沉 AppKit。 |
-
-## 7. 语言构造选择
+## 6. 语言构造选择
 
 - `struct` vs `class`: 默认 `struct` 值语义；需引用语义、身份标识、继承或 `deinit` 才用 `class`。
 - `Copyable` vs `~Copyable`: 默认可复制值类型；仅当需唯一所有权（独占资源、带 `deinit` 的 struct、Swift-native 锁/原子）或杜绝隐式拷贝的性能诉求时才用 `~Copyable` + `consuming`/`borrowing`；其「不可复制」会传染到含它的类型，别为普通模型强加。

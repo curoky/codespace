@@ -1,6 +1,6 @@
 # JavaScript / TypeScript 重构参考（详细·确定性）
 
-> 写/改/重构/评审 JS/TS,或起步(0→1)选型时加载。本文件是 JS/TS 的完整规范:起步基线(§0)+「旧惯用法 → 现代惯用法」改写映射 + 风格/类型/错误/异步/测试/安全/库选型条件。冲突时以 `../SKILL.md` 的重构判据为准。工具链见 `../../upgrade-toolchain/SKILL.md`。
+> 写/改/重构/评审 JS/TS,或起步(0→1)选型时加载。本文件是 JS/TS 的完整规范:起步基线(§0)+「旧惯用法 → 现代惯用法」改写映射 + 风格/类型/错误/异步/测试/安全。冲突时以 `../SKILL.md` 的重构判据为准。工具链见 `../../upgrade-toolchain/SKILL.md`，库选型见 `../../choose-library/languages/js.md`。
 
 ## 0. 基线
 
@@ -15,12 +15,10 @@
 - `==`/`!=` → `===`/`!==`。
 - `enum` → `as const` 联合类型。
 - `namespace` → ESM 模块。
-- `moment` → `Temporal`（缺失用 polyfill）/`date-fns`；`request` → `ofetch`；`lodash` → `es-toolkit` 或平台能力。
 - 手写 `try/catch` 控制流 → `neverthrow` 的 `Result`（希望错误进类型系统时）。
 - 回调/裸 `.then` 链 → `async`/`await`。
 - `Math.random` 密码学用途 → `node:crypto`。
 - default export → 具名导出。
-- `glob`/`fast-glob` → `tinyglobby`。
 
 ## 1. 风格与模块
 
@@ -36,7 +34,7 @@
 - 禁止 `any`；外部未知值用 `unknown` 加类型收窄。
 - API 响应、用户输入、配置、环境变量等边界用 `zod` 校验后进入内部类型。
 - 互斥状态用 discriminated union；可能缺失写成 `T | undefined` 并就近处理。
-- 可预期失败（找不到、校验失败、外部调用失败）优先用 `neverthrow` 的 `Result`；不可恢复异常才 `throw`。
+- 可预期失败（找不到、校验失败、外部调用失败）需要进入类型系统时用 `neverthrow` 的 `Result`，否则用 `try/catch` 并保留 `cause`；不可恢复异常才 `throw`。
 - `catch` 必须恢复、转换、上报或带上下文重抛；禁止吞错或只 `console.log` 后继续。
 - 重抛用 `new Error(message, { cause })`；资源释放用 `try/finally` 或 `using`/`await using`。
 
@@ -63,33 +61,3 @@
 - 正式日志用 `pino` 结构化 JSON；`console.log` 只作临时调试，提交前清理。
 - 级别：`debug`/`info`/`warn`/`error`；生产默认 `info`。日志带请求 ID、用户 ID、模块名等字段。
 - 热路径避免高频 `info`；错误日志带原始错误/堆栈；禁止记录口令、令牌、隐私数据。
-
-## 6. 库选型
-
-- 新项目避免 `moment`、`request`、`lodash`；平台能力够用时不引库。
-- WebUI 加权：文档全、语料多、约定固定、强类型、源码可见可改；不凌驾于维护性和主流性。
-
-| 场景 | 默认 | 条件 |
-| --- | --- | --- |
-| 路径 | `pathe` | 必须；跨平台路径一致。 |
-| 错误结果 | `neverthrow` | 按需；希望错误进入类型系统时用，否则用原生 `try/catch` + 保留 `cause`。 |
-| 日期/时间 | `Temporal` | 时区/跨日历/时长运算用；运行时缺失用 `@js-temporal/polyfill`；展示格式化/相对时间用 `date-fns`，既有 `dayjs` 可沿用。 |
-| Schema | `zod` | 必须；前端 bundle 是硬约束且校验简单时用 `valibot`。 |
-| HTTP | `ofetch` | 按需；需要自动解析、错误处理、重试时用。 |
-| CLI | `commander` / `citty` | 必须；通用选 `commander`，unjs/极简选 `citty`。 |
-| 环境变量 | `dotenv` | 按需；Node 20.6+ 可用 `--env-file`，仍配 `zod` 校验。 |
-| 工具函数 | `es-toolkit` | 按需；替代 lodash。 |
-| 日志 | `pino` | 按需；结构化 JSON。 |
-| ID | `crypto.randomUUID()` / `nanoid` | 标准 UUID 用内置；短 URL 友好 ID 用 `nanoid`。 |
-| 数据库/ORM | `drizzle-orm` + `drizzle-kit` | 必须；TS 原生、类型安全、迁移配套。 |
-| Glob | `tinyglobby` | 按需；替代 `glob`/`fast-glob`。 |
-| 子进程 | `execa` | 按需；简单一次性命令可用 `node:child_process`。 |
-| 终端输出 | `picocolors` / `ora` | 按需；着色/加载动画。 |
-| 并发限流 | `p-limit` | 按需。 |
-| Web 框架 | `hono` / `fastify` | 必须；边缘/多运行时选 `hono`，Node 高吞吐/schema 驱动选 `fastify`，维护老项目才用 `express`。 |
-| 前端数据缓存 | `@tanstack/query` | 必须；服务端状态缓存、重试、失效。 |
-| React UI | `Radix Themes` | 按需；需组件源码入仓选 `shadcn/ui`（接受升级靠 copy/diff）。 |
-| 前端状态 | `zustand` | 按需；复杂数据流再考虑 `redux-toolkit`。 |
-| 队列 | `bullmq` | 必须；Redis 可靠任务队列。 |
-| WebSocket | `ws` | 按需；需房间/降级用 `socket.io`。 |
-| 加密/哈希 | `node:crypto` / `@node-rs/argon2` | 标准库优先；密码哈希用 `scrypt`/`argon2`。 |
