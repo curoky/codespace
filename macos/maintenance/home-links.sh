@@ -98,12 +98,15 @@ link_home_path "$workspace_home" ".vimrc"
 
 link_home_path "$macos_home" ".codex/AGENTS.md"
 link_home_path "$macos_home" ".codex/AGENTS.md" ".gemini/config/AGENTS.md"
+# Claude Code keeps OAuth/account cache in ~/.claude.json (unmanaged; macOS has no native file-only auth switch).
+link_home_path "$workspace_home" ".claude/settings.json"
+link_home_path "$macos_home" ".codex/AGENTS.md" ".claude/CLAUDE.md"
 # T3's Codex app-server needs a separate home. Login may create the config later.
 install -d -m 0700 "$HOME/.codex-profile-llmbox"
 link_path "$HOME/.codex/llmbox.config.toml" "$HOME/.codex-profile-llmbox/config.toml"
 link_home_path "$macos_home" ".codex/AGENTS.md" ".codex-profile-llmbox/AGENTS.md"
 for skill in colab-drive-sync compact-git-history git-commit-message github-deploy-key project-setup refactor retime-git-history use-github use-secrets write-agents-md; do
-  for agent_home in .codex .gemini/config .codex-profile-llmbox .trae .trae-cn; do
+  for agent_home in .codex .gemini/config .codex-profile-llmbox .trae .trae-cn .claude; do
     link_home_path "$workspace_home" ".codex/skills/$skill" "$agent_home/skills/$skill"
   done
 done

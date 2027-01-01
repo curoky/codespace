@@ -123,6 +123,24 @@ setup() {
   done
 }
 
+@test "Claude Code links shared settings, rules, and skills without touching local state" {
+  mkdir -p "$HOME/.claude/skills/synced"
+  printf 'synced-manifest\n' >"$HOME/.claude/skills/synced/manifest.json"
+  printf 'runtime-state\n' >"$HOME/.claude.json"
+
+  run "$MACOS_DIR/maintenance/home-links.sh"
+  [ "$status" -eq 0 ]
+  [ -L "$HOME/.claude/settings.json" ]
+  [ "$HOME/.claude/settings.json" -ef "$WORKSPACE_HOME/.claude/settings.json" ]
+  [ -L "$HOME/.claude/CLAUDE.md" ]
+  [ "$HOME/.claude/CLAUDE.md" -ef "$MACOS_DIR/home/.codex/AGENTS.md" ]
+  [ "$(<"$HOME/.claude/skills/synced/manifest.json")" = synced-manifest ]
+  [ "$(<"$HOME/.claude.json")" = runtime-state ]
+  for skill in colab-drive-sync compact-git-history git-commit-message github-deploy-key project-setup refactor retime-git-history use-github use-secrets write-agents-md; do
+    [ "$HOME/.claude/skills/$skill/SKILL.md" -ef "$WORKSPACE_HOME/.codex/skills/$skill/SKILL.md" ]
+  done
+}
+
 @test "shared shell profile exposes csecret.sh on PATH for both Linux and macOS" {
   local app_sh="$MACOS_DIR/../remote/workspace/rootfs/etc/profile.d/app.sh"
   local darwin_path linux_path

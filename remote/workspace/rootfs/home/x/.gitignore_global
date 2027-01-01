@@ -19,3 +19,5 @@ Thumbs.db
 
 # Python
 *.pyc
+
+**/.claude/settings.local.json
