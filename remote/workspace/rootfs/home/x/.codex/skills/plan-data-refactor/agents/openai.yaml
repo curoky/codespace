@@ -1,0 +1,6 @@
+interface:
+  display_name: "Plan Data Refactor"
+  short_description: "仅显式调用：分析数据处理项目，生成重构清单"
+  default_prompt: "Use $plan-data-refactor to analyze this data project and write a refactoring checklist to REFACTOR.md without changing any code or data."
+policy:
+  allow_implicit_invocation: false

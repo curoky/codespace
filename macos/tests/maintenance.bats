@@ -120,7 +120,7 @@ setup() {
   [ "$profile/config.toml" -ef "$HOME/.codex/llmbox.config.toml" ]
   [ "$(<"$profile/config.toml")" = local-config ]
   [ "$(<"$profile/sessions/keep")" = local-session ]
-  for skill in choose-library colab-drive-sync compact-git-history git-commit-message github-deploy-key retime-git-history upgrade-toolchain use-github use-secrets write-agents-md; do
+  for skill in choose-library colab-drive-sync compact-git-history git-commit-message github-deploy-key plan-data-refactor retime-git-history upgrade-toolchain use-github use-secrets write-agents-md; do
     [ "$profile/skills/$skill/SKILL.md" -ef "$WORKSPACE_HOME/.codex/skills/$skill/SKILL.md" ]
   done
 }
@@ -138,7 +138,7 @@ setup() {
   [ "$HOME/.claude/CLAUDE.md" -ef "$MACOS_DIR/home/.codex/AGENTS.md" ]
   [ "$(<"$HOME/.claude/skills/synced/manifest.json")" = synced-manifest ]
   [ "$(<"$HOME/.claude.json")" = runtime-state ]
-  for skill in choose-library colab-drive-sync compact-git-history git-commit-message github-deploy-key retime-git-history upgrade-toolchain use-github use-secrets write-agents-md; do
+  for skill in choose-library colab-drive-sync compact-git-history git-commit-message github-deploy-key plan-data-refactor retime-git-history upgrade-toolchain use-github use-secrets write-agents-md; do
     [ "$HOME/.claude/skills/$skill/SKILL.md" -ef "$WORKSPACE_HOME/.codex/skills/$skill/SKILL.md" ]
   done
 }

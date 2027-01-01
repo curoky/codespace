@@ -111,6 +111,10 @@ for skill in choose-library colab-drive-sync compact-git-history git-commit-mess
     link_home_path "$workspace_home" ".codex/skills/$skill" "$agent_home/skills/$skill"
   done
 done
+# Link only to agents that can hide this skill until the user invokes it.
+for agent_home in .codex .codex-profile-llmbox .claude; do
+  link_home_path "$workspace_home" ".codex/skills/plan-data-refactor" "$agent_home/skills/plan-data-refactor"
+done
 for editor in .trae .trae-cn; do
   for rule in ai-collaboration git-commit-message; do
     link_home_path "$workspace_home" ".trae/user_rules/$rule.md" "$editor/user_rules/$rule.md"
