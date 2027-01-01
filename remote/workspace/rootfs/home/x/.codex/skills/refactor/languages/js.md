@@ -1,10 +1,10 @@
 # JavaScript / TypeScript 重构参考（详细·确定性）
 
-> 写/改/重构/评审 JS/TS,或起步(0→1)选型时加载。本文件是 JS/TS 的完整规范:起步基线(§0)+「旧惯用法 → 现代惯用法」改写映射 + 风格/类型/错误/异步/测试/安全/库选型条件/工具链。冲突时以 `../SKILL.md` 的重构判据为准。搭建新项目/工程治理时，本文件也是 `project-setup` skill 引用的语言选型与工具链唯一真相。
+> 写/改/重构/评审 JS/TS,或起步(0→1)选型时加载。本文件是 JS/TS 的完整规范:起步基线(§0)+「旧惯用法 → 现代惯用法」改写映射 + 风格/类型/错误/异步/测试/安全/库选型条件。冲突时以 `../SKILL.md` 的重构判据为准。搭建新项目/工程治理时，本文件也是 `project-setup` skill 引用的语言规范与库选型唯一真相；工具链见 `../../upgrade-toolchain/SKILL.md`。
 
 ## 0. 基线
 
-- **版本**:官方最新稳定 TypeScript(`strict: true`、ESM)+ 当前 Node Active LTS(落地核实);`package.json` 锁 `engines`/`packageManager`、写 `"type": "module"`,`.nvmrc` 或 Volta 锁 patch。建议开 `noUncheckedIndexedAccess`,`target` 取当前稳定 ES 版本、`module: esnext`。
+- **编译选项**:`strict: true`、ESM(`package.json` 写 `"type": "module"`)。建议开 `noUncheckedIndexedAccess`,`target` 取当前稳定 ES 版本、`module: esnext`。
 - 新文件用 `.ts`/`.tsx`;模块统一 ESM(`import`/`export`)。
 - 平台能力够用时不引库(内置 `fetch`、`crypto.randomUUID()`、`--env-file`)。
 
@@ -20,13 +20,12 @@
 - 回调/裸 `.then` 链 → `async`/`await`。
 - `Math.random` 密码学用途 → `node:crypto`。
 - default export → 具名导出。
-- `glob`/`fast-glob` → `tinyglobby`；`tsup` → `tsdown`（按官方迁移指南）。
+- `glob`/`fast-glob` → `tinyglobby`。
 
 ## 1. 风格与模块
 
 - 命名：变量/函数 `camelCase`，类型/类 `PascalCase`，常量 `UPPER_SNAKE_CASE`，文件 `kebab-case`；布尔用 `is`/`has` 前缀。
 - 魔法值提取为有名常量或 `as const` 联合类型。
-- 格式、分号、引号、import 排序交给 `biome`，配置入 `biome.json`。
 - 函数超过一屏、出现阶段性注释、或名称需用 `and` 描述时拆分。
 - 参数超过 3 个用 options 对象；避免布尔陷阱参数，改用枚举或拆函数。
 - 公共 API 用具名导出，避免 default export；只暴露必要接口。
@@ -53,7 +52,6 @@
 
 - 注释写意图、约束、权衡、坑；不复述代码。公共导出用 TSDoc。
 - 改代码同步改注释；删被注释掉的死代码；`TODO`/`FIXME`/`HACK` 附负责人或 issue。
-- 测试默认 `vitest`；零依赖纯 Node 库可用 `node:test`。
 - 测公共行为和边界，不测私有实现；外部依赖 mock/stub，时间用可注入时钟。
 - 修 bug 先写复现用例；覆盖率是参考，不是目标。
 
@@ -81,12 +79,10 @@
 | CLI | `commander` / `citty` | 必须；通用选 `commander`，unjs/极简选 `citty`。 |
 | 环境变量 | `dotenv` | 按需；Node 20.6+ 可用 `--env-file`，仍配 `zod` 校验。 |
 | 工具函数 | `es-toolkit` | 按需；替代 lodash。 |
-| 测试 | `vitest` | 必须；纯 Node 库可用 `node:test`。 |
 | 日志 | `pino` | 按需；结构化 JSON。 |
 | ID | `crypto.randomUUID()` / `nanoid` | 标准 UUID 用内置；短 URL 友好 ID 用 `nanoid`。 |
 | 数据库/ORM | `drizzle-orm` + `drizzle-kit` | 必须；TS 原生、类型安全、迁移配套。 |
 | Glob | `tinyglobby` | 按需；替代 `glob`/`fast-glob`。 |
-| Lint/格式化 | `biome` | 必须；需丰富插件规则时 Lint 可用 `eslint` flat config，format 仍用 `biome`。 |
 | 子进程 | `execa` | 按需；简单一次性命令可用 `node:child_process`。 |
 | 终端输出 | `picocolors` / `ora` | 按需；着色/加载动画。 |
 | 并发限流 | `p-limit` | 按需。 |
@@ -97,16 +93,3 @@
 | 队列 | `bullmq` | 必须；Redis 可靠任务队列。 |
 | WebSocket | `ws` | 按需；需房间/降级用 `socket.io`。 |
 | 加密/哈希 | `node:crypto` / `@node-rs/argon2` | 标准库优先；密码哈希用 `scrypt`/`argon2`。 |
-
-## 7. 工具链
-
-| 用途 | 工具 |
-| --- | --- |
-| 包管理 | `pnpm`，提交 `pnpm-lock.yaml`。 |
-| Lint/格式化 | `biome`，配置 `biome.json`。 |
-| 类型检查 | `tsc --noEmit`，`strict: true`。 |
-| 测试 | `vitest`。 |
-| 构建/打包 | `tsdown`；应用用框架构建；存量 `tsup` 项目按官方迁移指南升级。 |
-| 直接运行 TS | `tsx`。 |
-
-- pre-commit 用 `lefthook` 跑 `biome check --staged`；CI 跑全项目 `biome ci`、`tsc --noEmit`、`vitest` 与构建。

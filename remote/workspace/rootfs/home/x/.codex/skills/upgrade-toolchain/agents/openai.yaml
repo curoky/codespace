@@ -1,0 +1,4 @@
+interface:
+  display_name: "Upgrade Toolchain"
+  short_description: "按统一选型表把项目工具链升级到现代化规范"
+  default_prompt: "Use $upgrade-toolchain to upgrade this project's toolchain to the unified modern standard."

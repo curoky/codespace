@@ -1,10 +1,9 @@
 # Go 重构参考（详细·确定性）
 
-> 写/改/重构/评审 Go,或起步(0→1)选型时加载。本文件是 Go 的完整规范:起步基线(§0)+「旧惯用法 → 现代惯用法」改写映射 + 风格/类型/错误/并发/测试/安全/库选型条件/工具链。冲突时以 `../SKILL.md` 的重构判据为准。搭建新项目/工程治理时，本文件也是 `project-setup` skill 引用的语言选型与工具链唯一真相。
+> 写/改/重构/评审 Go,或起步(0→1)选型时加载。本文件是 Go 的完整规范:起步基线(§0)+「旧惯用法 → 现代惯用法」改写映射 + 风格/类型/错误/并发/测试/安全/库选型条件。冲突时以 `../SKILL.md` 的重构判据为准。搭建新项目/工程治理时，本文件也是 `project-setup` skill 引用的语言规范与库选型唯一真相；工具链见 `../../upgrade-toolchain/SKILL.md`。
 
 ## 0. 基线
 
-- 必用 Go Modules;新项目用官方最新稳定 Go(落地核实),`go.mod` 的 `go` 指令声明该稳定版、`toolchain` 锁定其最新 patch。
 - 标准库优先(`net/http`、`encoding/json`、`log/slog`、`slices`/`maps`、`cmp`、`errors`、`context`、`time`),够用不引三方。
 - 现代语法/标准库优先:泛型、`slices`/`maps`/`cmp`、`min`/`max` 内建、`for range n`、`errors.Is`/`As` + `fmt.Errorf("...: %w", err)`、`log/slog`;用 `go fix` modernizers 升级旧惯用法,可读性优先。
 
@@ -25,7 +24,6 @@
 
 - 标识符用 `MixedCaps`/`mixedCaps`；导出靠首字母大小写；包名短小写，避免 `util`/`common`；缩写统一如 `HTTPServer`、`userID`。
 - 布尔用 `is`/`has` 前缀；魔法值提取为 `const` 块和 `iota`。
-- 格式用 `gofmt` + `goimports`。
 - 函数超过一屏、出现阶段性注释、或名称需用 `and` 描述时拆分。
 - 参数超过 3 个用 config struct 或 functional options；避免布尔陷阱参数。
 - 公共 API 靠导出控制；`internal/` 限制可见性。
@@ -90,8 +88,6 @@
 | HTTP 重试 | 标准库 `net/http` + `go-retryablehttp` | 需退避重试时用。 |
 | UUID | `google/uuid` | 按需。 |
 | DI | 手动注入 | 构造函数/工厂显式组装；`google/wire` 已归档，仅存量项目维持或迁移。 |
-| Lint | `golangci-lint` | 必须；v2.x。 |
-| 漏洞扫描 | `govulncheck` | 必须。 |
 | PostgreSQL | `pgx` | 必须；不新选 `lib/pq`。 |
 | Redis | `redis/go-redis` | 按需。 |
 | Kafka | `twmb/franz-go` / `segmentio/kafka-go` | 纯 Go 优先 `franz-go`；生态兼容需求用 `kafka-go`。 |
@@ -99,17 +95,3 @@
 | 进度条 | `progressbar` / `mpb` | 单条用 `progressbar`；多条并发/装饰器用 `mpb`。 |
 | gRPC | `grpc-go` | 必须；配 `protoc-gen-go`。 |
 | 时间 | 标准库 `time` | 测试中注入时钟。 |
-
-## 7. 工具链
-
-| 用途 | 工具 |
-| --- | --- |
-| 依赖/版本 | `go mod` + `toolchain`，提交 `go.mod`、`go.sum`；用 `go mod tidy`。开发工具用 `tool` directive（`go get -tool` / `go tool`）锁入 `go.mod`。 |
-| 格式化 | `gofmt` / `goimports`。 |
-| Lint | `golangci-lint` v2.x，配置 `.golangci.yml`。 |
-| 静态检查 | `go vet` / `staticcheck`。 |
-| 测试 | `go test -race -cover ./...`。 |
-| 漏洞扫描 | `govulncheck ./...`。 |
-| 构建 | `go build`；交叉编译用 `GOOS`/`GOARCH`；发布可配 `goreleaser`。 |
-
-- pre-commit 用 `lefthook` 对暂存 Go 文件跑 `gofmt`/`goimports` 校验；CI 跑全项目 `go vet`、`staticcheck`、`golangci-lint run`、`go test -race -cover ./...` 与 `govulncheck ./...`。

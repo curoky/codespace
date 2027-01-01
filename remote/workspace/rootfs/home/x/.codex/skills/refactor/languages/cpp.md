@@ -1,11 +1,10 @@
 # C++ 重构参考（详细·确定性）
 
-> 写/改/重构/评审 C++,或起步(0→1)选型时加载。本文件是 C++ 的完整规范:起步基线(§0)+「旧惯用法 → 现代惯用法」改写映射 + 风格/类型/错误/并发/测试/安全/库选型条件/工具链。冲突时以 `../SKILL.md` 的重构判据为准。搭建新项目/工程治理时，本文件也是 `project-setup` skill 引用的语言选型与工具链唯一真相。
+> 写/改/重构/评审 C++,或起步(0→1)选型时加载。本文件是 C++ 的完整规范:起步基线(§0)+「旧惯用法 → 现代惯用法」改写映射 + 风格/类型/错误/并发/测试/安全/库选型条件。冲突时以 `../SKILL.md` 的重构判据为准。搭建新项目/工程治理时，本文件也是 `project-setup` skill 引用的语言规范与库选型唯一真相；工具链见 `../../upgrade-toolchain/SKILL.md`。
 
 ## 0. 基线
 
-- **标准**:新项目基线 C++23(C++20 仅用于明确的存量兼容目标);`.bazelrc` 固定 `build --cxxopt=-std=c++23` 或 per-target `copts`;compiler toolchain 固定目标平台最新稳定 GCC/Clang/MSVC(落地核实)。
-- **构建/依赖**:`Bazel` bzlmod,`.bazelversion` 锁官方最新稳定 Bazel LTS,`MODULE.bazel` 显式声明 `rules_cc`,用 `MODULE.bazel.lock` 锁依赖(BCR 优先)。
+- **标准**:新项目基线 C++23(C++20 仅用于明确的存量兼容目标);`.bazelrc` 固定 `build --cxxopt=-std=c++23` 或 per-target `copts`。
 - 优先 RAII、值语义、移动语义,避免手动资源管理;标准库够用时不引三方,新依赖须支持 C++23 且能经 bzlmod 引入,只引用到的子库。
 
 ## 现代化改写映射（旧 → 新）
@@ -26,7 +25,6 @@
 
 - 类型/类 `PascalCase`；函数/变量跟随既有项目（常见 `snake_case` 或 `camelCase`）；常量/`enum class` 枚举值 `PascalCase` 或 `kCamelCase`；宏 `UPPER_SNAKE_CASE`；成员变量统一后缀/前缀；命名空间小写。
 - 布尔用 `is`/`has` 前缀；魔法值提取为 `constexpr` 或 `enum class`。
-- 格式用 `clang-format`。
 - 函数超过一屏、出现阶段性注释、或名称需用 `and` 描述时拆分。
 - 参数超过 3 个用 config struct + 聚合初始化；只读入参用 `const&`/`std::string_view`/`std::span`，转移所有权用值 + `std::move`；避免布尔陷阱参数。
 - 头文件只暴露公共声明；实现细节放 `.cpp`、`detail` 或匿名命名空间；类成员默认 `private`；接口优先 C++20 modules 的 `export`。
@@ -56,7 +54,7 @@
 
 - 注释写意图、约束、权衡、坑；不复述代码。公共头文件用 Doxygen 风格注释，说明前置/后置条件和所有权语义。
 - 改代码同步改注释；删死代码；`TODO`/`FIXME`/`HACK` 附负责人或 issue。
-- 测试用 `Catch2`，经 `bazel test //...` 运行；用 `GENERATE`/`SECTION` 覆盖多组用例。
+- 用 `GENERATE`/`SECTION` 覆盖多组用例。
 - 测公共行为和边界，不测私有实现；mock 用 `trompeloeil` 或接口/模板 fake。
 - 测试在 ASan/UBSan/TSan 下运行；修 bug 先写复现用例。
 
@@ -78,8 +76,6 @@
 
 | 场景 | 默认 | 条件 |
 | --- | --- | --- |
-| 构建/包管理 | `Bazel` bzlmod | 必须；优先 Bazel Central Registry，未收录用 `git_override`/`http_archive`。 |
-| 单元测试 | `Catch2` | 必须；mock 配 `trompeloeil`。 |
 | 基准测试 | `google/benchmark` | 按需。 |
 | 格式化/输出 | `fmt` | 必须；默认 `fmt::format`/`fmt::print`。 |
 | 日志 | `spdlog` | 必须；基于 `fmt`。 |
@@ -99,18 +95,3 @@
 | 协程补全 | 标准库 `<coroutine>` / `Boost.Asio` | 同步生成器优先标准库，异步 I/O 用 Asio coroutine；不在新项目引入基于旧 Coroutines TS 的实验性 `cppcoro`。 |
 | 数值/线代 | `Eigen` | 按需。 |
 | Boost | `Boost` | 按需；只依赖用到的子库。 |
-
-## 7. 工具链
-
-| 用途 | 工具 |
-| --- | --- |
-| 构建 | `Bazel` bzlmod；`BUILD.bazel` 声明 target，`.bazelversion` 固定版本，`.bazelrc` 固定 C++ 标准。 |
-| 依赖 | `MODULE.bazel` + `MODULE.bazel.lock`；BCR 优先，未收录用 `git_override`/`http_archive`。 |
-| 格式化 | `clang-format`，提交 `.clang-format`。 |
-| 静态分析 | `clang-tidy`，启用 `bugprone`/`performance`/`modernize`/`cppcoreguidelines`。 |
-| 编译警告 | `.bazelrc` 配 `-Wall -Wextra -Wpedantic`，按需 `-Werror`；MSVC 用 `/W4 /WX`。 |
-| Sanitizers | `.bazelrc` 预置 `--config=asan`/`--config=ubsan`，必要时 TSan。 |
-| 测试/覆盖率 | `Catch2`，`bazel test //...`；覆盖率用 `bazel coverage` + `llvm-cov`/`gcov`。 |
-| 基准 | `google/benchmark`。 |
-
-- pre-commit 用 `lefthook` 对暂存 C++ 文件跑 `clang-format --dry-run -Werror`；CI 跑全项目 `clang-tidy`、`bazel build //...`、`bazel test //...` 与配置化 Sanitizers。

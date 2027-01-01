@@ -1,11 +1,10 @@
 # Swift 重构参考（详细·确定性）
 
-> 写/改/重构/评审 Swift,或起步(0→1)选型时加载。本文件是 Swift 的完整规范:起步基线(§0)+「旧惯用法 → 现代惯用法」改写映射 + 风格/类型/错误/并发/测试/安全/库选型条件/语言构造选择/工具链。冲突时以 `../SKILL.md` 的重构判据为准。搭建新项目/工程治理时，本文件也是 `project-setup` skill 引用的语言选型与工具链唯一真相。
+> 写/改/重构/评审 Swift,或起步(0→1)选型时加载。本文件是 Swift 的完整规范:起步基线(§0)+「旧惯用法 → 现代惯用法」改写映射 + 风格/类型/错误/并发/测试/安全/库选型条件/语言构造选择。冲突时以 `../SKILL.md` 的重构判据为准。搭建新项目/工程治理时，本文件也是 `project-setup` skill 引用的语言规范与库选型唯一真相；工具链见 `../../upgrade-toolchain/SKILL.md`。
 
 ## 0. 基线
 
-- **版本**:官方最新稳定 Swift,启用 Swift 6 language mode 与 strict concurrency `complete`(落地核实);`.swift-version` 锁定具体稳定版。
-- **包/构建**:`SwiftPM`,`Package.swift` 声明与 toolchain 匹配的 `swift-tools-version` 与真实目标平台,leaf 项目提交 `Package.resolved`。
+- **语言模式**:Swift 6 language mode 与 strict concurrency `complete`。
 - 标准库/Foundation 够用时不引三方(`Codable`、`URLSession`、`swift-collections`);优先 swiftlang/swift-server/Apple/Point-Free 生态。
 
 ## 现代化改写映射（旧 → 新）
@@ -33,7 +32,7 @@
 
 - 命名：类型/协议 `UpperCamelCase`，变量/函数/枚举 case/全局常量 `lowerCamelCase`；布尔用 `is`/`has`/`should` 前缀；缩写统一如 `URL`、`id`。
 - 遵循 Swift API Design Guidelines：调用点读起来像句子，参数标签清晰，省略冗余词。
-- 魔法值提取为 `static let` 常量或 `enum`；格式交给 `swift-format` 或 `SwiftFormat`。
+- 魔法值提取为 `static let` 常量或 `enum`。
 - 函数超过一屏、出现阶段性注释、或名称需用 `and` 描述时拆分。
 - 参数超过 3 个用配置 `struct`；避免布尔陷阱参数，改用 `enum`。
 - 访问控制显式：默认 `internal`，公共 API 用 `public`/`package`，实现细节 `private`/`fileprivate`；用 `extension` 组织 protocol conformance。
@@ -66,7 +65,6 @@
 
 - 注释写意图、约束、权衡、坑；不复述代码。公共 API 用 `///` 文档注释（Swift-DocC 风格），说明参数、返回、`throws`。
 - 改代码同步改注释；删死代码；`TODO`/`FIXME`/`HACK` 附负责人或 issue。
-- 测试默认 Swift Testing（`@Test`、`#expect`、`#require`、`arguments` 参数化）；维护存量或需 XCTest 专有能力（性能/UI 测试）时用 XCTest。
 - 测公共行为和边界，不测私有实现；外部依赖用 `protocol` + fake/mock，时间用可注入时钟。
 - 修 bug 先写复现用例；覆盖率是参考，不是目标。
 
@@ -87,7 +85,6 @@
 
 | 场景 | 默认 | 条件 |
 | --- | --- | --- |
-| 包管理/构建 | `SwiftPM` | 必须；`Package.swift` 声明真实目标平台，leaf 项目提交 `Package.resolved`；大型多 target/多模块 Apple 工程按需配 `Tuist`。 |
 | CLI 参数 | `swift-argument-parser` | 必须。 |
 | 日志 | `swift-log` | 必须；结构化 `Logger`。 |
 | JSON | 标准库 `Codable` | 必须；`JSONEncoder`/`JSONDecoder`。 |
@@ -107,9 +104,6 @@
 | Redis | `RediStack` | 按需。 |
 | gRPC | `grpc-swift-2` | 必须；新项目用当前 v2；`grpc-swift` v1 仅存量维护。 |
 | macOS 端 UI | `SwiftUI` + `Observation` | 新界面默认；状态用 `@Observable` 宏（配 `@State`/`@Bindable`），不用 `ObservableObject`；需要 SwiftUI 未覆盖的能力时下沉 AppKit。 |
-| 测试 | `swift-testing` | 必须；XCTest 用于存量与专有能力。 |
-| Lint | `SwiftLint` | 必须；配置 `.swiftlint.yml`。 |
-| 格式化 | `swift-format` / `SwiftFormat` | 二选一；官方工具链一致性优先 `swift-format`。 |
 
 ## 7. 语言构造选择
 
@@ -117,15 +111,3 @@
 - `Copyable` vs `~Copyable`: 默认可复制值类型；仅当需唯一所有权（独占资源、带 `deinit` 的 struct、Swift-native 锁/原子）或杜绝隐式拷贝的性能诉求时才用 `~Copyable` + `consuming`/`borrowing`；其「不可复制」会传染到含它的类型，别为普通模型强加。
 - `some` vs `any`: 编译期单一具体类型用 `some`（opaque，零开销）；运行时异构存储用 `any`（existential，有开销）。
 - `Array` vs `InlineArray`: 默认 `Array`；编译期已知固定长度、性能敏感（解析/音视频/游戏循环）用 `InlineArray`（`[N of T]`，栈上、无堆分配）。
-
-## 8. 工具链
-
-| 用途 | 工具 |
-| --- | --- |
-| 包/依赖/版本 | `SwiftPM`，`Package.swift` 声明与 toolchain 匹配的 `swift-tools-version` 与真实目标平台；`.swift-version` 锁定具体稳定版；leaf 项目提交 `Package.resolved`；`swift build`/`swift run`。 |
-| 格式化 | `swift-format` / `SwiftFormat`。 |
-| Lint | `SwiftLint`，配置 `.swiftlint.yml`。 |
-| 测试/覆盖率 | `swift test --enable-code-coverage`；`swift-testing`。 |
-| 构建 | `swift build`（发布配 `-c release`）；带 Apple UI/资源的 app 用匹配当前 Swift toolchain 的 Xcode `xcodebuild`。 |
-
-- pre-commit 用 `lefthook` 对暂存 `*.swift` 跑 `swift-format`/`SwiftFormat` 与 `SwiftLint`；CI 对全项目重复格式/Lint，并运行 `swift build`、`swift test`。

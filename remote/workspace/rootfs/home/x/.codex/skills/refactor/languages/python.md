@@ -1,11 +1,9 @@
 # Python 重构参考（详细·确定性）
 
-> 写/改/重构/评审 Python,或起步(0→1)选型时加载。本文件是 Python 的完整规范:起步基线(§0)+「旧惯用法 → 现代惯用法」改写映射 + 风格/类型/错误/并发/测试/安全/库选型条件/工具链。冲突时以 `../SKILL.md` 的重构判据为准。搭建新项目/工程治理时，本文件也是 `project-setup` skill 引用的语言选型与工具链唯一真相。
+> 写/改/重构/评审 Python,或起步(0→1)选型时加载。本文件是 Python 的完整规范:起步基线(§0)+「旧惯用法 → 现代惯用法」改写映射 + 风格/类型/错误/并发/测试/安全/库选型条件。冲突时以 `../SKILL.md` 的重构判据为准。搭建新项目/工程治理时，本文件也是 `project-setup` skill 引用的语言规范与库选型唯一真相；工具链见 `../../upgrade-toolchain/SKILL.md`。
 
 ## 0. 基线
 
-- **版本**:官方最新稳定 Python(落地核实);提交 `.python-version`。
-- **类型检查**:`ty`(Astral Rust 类型检查器,搭配 `uv` + `ruff` 一体化,启用 `--error-on-warning`)。
 - 标准库优先(`pathlib`、`zoneinfo`、`subprocess`、`logging`、`secrets`、`json`、`asyncio`),够用不引三方。
 
 ## 现代化改写映射（旧 → 新）
@@ -20,12 +18,11 @@
 - `random` 令牌用途 → `secrets`；手写 SQL 拼接 → 参数化/`sqlalchemy`。
 - `print` 日志 → `loguru`（应用）/`logging`（库）。
 - 手写校验/`__init__` 样板 → `pydantic` 模型。
-- 用 `ruff` 一体化替代 `black`+`isort`+`flake8`。
 
 ## 1. 风格与模块
 
 - 命名：变量/函数/模块 `snake_case`，类 `PascalCase`，常量 `UPPER_SNAKE_CASE`；布尔用 `is`/`has` 前缀。
-- 魔法值提取为有名常量或 `Enum`；格式交给 `ruff format`。
+- 魔法值提取为有名常量或 `Enum`。
 - 函数超过一屏、出现阶段性注释、或名称需用 `and` 描述时拆分。
 - 参数超过 3 个用关键字参数加 `pydantic` 模型；轻量无校验场景可用 `dataclass`；避免布尔陷阱参数。
 - 公共 API 用 `__all__` 或下划线前缀标记私有。
@@ -54,7 +51,6 @@
 
 - 注释写意图、约束、权衡、坑；不复述代码。公共 API 用 docstring，配合类型注解，不重复类型。
 - 改代码同步改注释；删被注释掉的死代码；`TODO`/`FIXME`/`HACK` 附负责人或 issue。
-- 测试用 `pytest` + `pytest-cov`。
 - 测公共行为和边界，不测私有实现；外部依赖 mock/stub/fake，时间用可注入时钟。
 - 修 bug 先写复现用例；覆盖率是参考，不是目标。
 
@@ -81,12 +77,8 @@
 | 日期/时间 | 标准库 `datetime` + `zoneinfo` / `pendulum` | 简单场景标准库；链式 API、区间/解析需求用 `pendulum`。 |
 | 终端输出 | `rich` | 按需；表格、进度条、彩色输出。 |
 | 日志 | `loguru` / `logging` | 应用/脚本用 `loguru`；库用 `logging`。 |
-| 测试 | `pytest` | 必须。 |
 | 重试 | `tenacity` | 必须；退避、超时、条件。 |
 | Web/API | `fastapi` | 必须；配 `pydantic` 和 async。 |
-| 包/环境 | `uv` | 必须。 |
-| Lint/格式化 | `ruff` | 必须；`ruff check` + `ruff format`。 |
-| 类型检查 | `ty` | 必须；纯 Rust 工具链，与 `uv`/`ruff` 统一。 |
 | ORM | `sqlalchemy` / `sqlmodel` | 必须；复杂查询用 `sqlalchemy` 2.0，FastAPI 模型复用用 `sqlmodel`，轻量只读脚本可用标准库 `sqlite3`。 |
 | 迁移 | `alembic` | 必须。 |
 | DataFrame | `polars` / `pandas` | 新项目性能优先 `polars`；既有 pandas 生态用 `pandas`。 |
@@ -100,14 +92,3 @@
 | Redis | `redis` | 按需；支持 asyncio。 |
 | 数值 | `numpy` | 按需；高层分析配 `polars`/`pandas`。 |
 | CLI 交互 | `questionary` | 按需；纯展示进度用 `rich`。 |
-
-## 7. 工具链
-
-| 用途 | 工具 |
-| --- | --- |
-| 包/环境/版本 | `uv`，提交 `uv.lock`。 |
-| Lint/格式化 | `ruff`，`ruff check` + `ruff format`。 |
-| 类型检查 | `ty check --error-on-warning`。 |
-| 测试 | `pytest` + `pytest-cov`。 |
-
-- pre-commit 用 `lefthook` 对暂存 Python 文件跑 `ruff check` 与 `ruff format --check`；CI 跑全项目 `ruff check`、`ruff format --check`、`ty check --error-on-warning` 与 `pytest`。
