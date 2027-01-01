@@ -1,6 +1,6 @@
 # Python 重构参考（详细·确定性）
 
-> 写/改/重构/评审 Python,或起步(0→1)选型时加载。本文件是 Python 的完整规范:起步基线(§0)+「旧惯用法 → 现代惯用法」改写映射 + 风格/类型/错误/并发/测试/安全。冲突时以 `../SKILL.md` 的重构判据为准。工具链见 `../../upgrade-toolchain/SKILL.md`，库选型见 `../../choose-library/languages/python.md`。
+> 重构 Python 代码时加载：旧→新惯用法映射与代码规范。与 `../SKILL.md` 冲突时以后者为准。工具链见 `../../upgrade-toolchain/SKILL.md`，库选型见 `../../choose-library/languages/python.md`。
 
 ## 0. 基线
 
@@ -21,7 +21,7 @@
 ## 1. 风格与模块
 
 - 命名：变量/函数/模块 `snake_case`，类 `PascalCase`，常量 `UPPER_SNAKE_CASE`；布尔用 `is`/`has` 前缀。
-- 魔法值提取为有名常量或 `Enum`。
+- 魔法值含义不明显或多处使用时才提取为有名常量或 `Enum`。
 - 函数超过一屏、出现阶段性注释、或名称需用 `and` 描述时拆分。
 - 参数超过 3 个用关键字参数加 `pydantic` 模型；轻量无校验场景可用 `dataclass`；避免布尔陷阱参数。
 - 公共 API 用 `__all__` 或下划线前缀标记私有。

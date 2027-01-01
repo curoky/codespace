@@ -1,6 +1,6 @@
 # C++ 重构参考（详细·确定性）
 
-> 写/改/重构/评审 C++,或起步(0→1)选型时加载。本文件是 C++ 的完整规范:起步基线(§0)+「旧惯用法 → 现代惯用法」改写映射 + 风格/类型/错误/并发/测试/安全。冲突时以 `../SKILL.md` 的重构判据为准。工具链见 `../../upgrade-toolchain/SKILL.md`，库选型见 `../../choose-library/languages/cpp.md`。
+> 重构 C++ 代码时加载：旧→新惯用法映射与代码规范。与 `../SKILL.md` 冲突时以后者为准。工具链见 `../../upgrade-toolchain/SKILL.md`，库选型见 `../../choose-library/languages/cpp.md`。
 
 ## 0. 基线
 
@@ -23,7 +23,7 @@
 ## 1. 风格与模块
 
 - 类型/类 `PascalCase`；函数/变量跟随既有项目（常见 `snake_case` 或 `camelCase`）；常量/`enum class` 枚举值 `PascalCase` 或 `kCamelCase`；宏 `UPPER_SNAKE_CASE`；成员变量统一后缀/前缀；命名空间小写。
-- 布尔用 `is`/`has` 前缀；魔法值提取为 `constexpr` 或 `enum class`。
+- 布尔用 `is`/`has` 前缀；魔法值含义不明显或多处使用时才提取为 `constexpr` 或 `enum class`。
 - 函数超过一屏、出现阶段性注释、或名称需用 `and` 描述时拆分。
 - 参数超过 3 个用 config struct + 聚合初始化；只读入参用 `const&`/`std::string_view`/`std::span`，转移所有权用值 + `std::move`；避免布尔陷阱参数。
 - 头文件只暴露公共声明；实现细节放 `.cpp`、`detail` 或匿名命名空间；类成员默认 `private`；接口优先 C++20 modules 的 `export`。

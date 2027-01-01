@@ -1,6 +1,6 @@
 # Go 重构参考（详细·确定性）
 
-> 写/改/重构/评审 Go,或起步(0→1)选型时加载。本文件是 Go 的完整规范:起步基线(§0)+「旧惯用法 → 现代惯用法」改写映射 + 风格/类型/错误/并发/测试/安全。冲突时以 `../SKILL.md` 的重构判据为准。工具链见 `../../upgrade-toolchain/SKILL.md`，库选型见 `../../choose-library/languages/go.md`。
+> 重构 Go 代码时加载：旧→新惯用法映射与代码规范。与 `../SKILL.md` 冲突时以后者为准。工具链见 `../../upgrade-toolchain/SKILL.md`，库选型见 `../../choose-library/languages/go.md`。
 
 ## 0. 基线
 
@@ -20,7 +20,7 @@
 ## 1. 风格与模块
 
 - 标识符用 `MixedCaps`/`mixedCaps`；导出靠首字母大小写；包名短小写，避免 `util`/`common`；缩写统一如 `HTTPServer`、`userID`。
-- 布尔用 `is`/`has` 前缀；魔法值提取为 `const` 块和 `iota`。
+- 布尔用 `is`/`has` 前缀；魔法值含义不明显或多处使用时才提取为 `const` 块和 `iota`。
 - 函数超过一屏、出现阶段性注释、或名称需用 `and` 描述时拆分。
 - 参数超过 3 个用 config struct 或 functional options；避免布尔陷阱参数。
 - 公共 API 靠导出控制；`internal/` 限制可见性。

@@ -1,6 +1,6 @@
 # Swift 重构参考（详细·确定性）
 
-> 写/改/重构/评审 Swift,或起步(0→1)选型时加载。本文件是 Swift 的完整规范:起步基线(§0)+「旧惯用法 → 现代惯用法」改写映射 + 风格/类型/错误/并发/测试/安全/语言构造选择。冲突时以 `../SKILL.md` 的重构判据为准。工具链见 `../../upgrade-toolchain/SKILL.md`，库选型见 `../../choose-library/languages/swift.md`。
+> 重构 Swift 代码时加载：旧→新惯用法映射与代码规范。与 `../SKILL.md` 冲突时以后者为准。工具链见 `../../upgrade-toolchain/SKILL.md`，库选型见 `../../choose-library/languages/swift.md`。
 
 ## 0. 基线
 
@@ -31,7 +31,7 @@
 
 - 命名：类型/协议 `UpperCamelCase`，变量/函数/枚举 case/全局常量 `lowerCamelCase`；布尔用 `is`/`has`/`should` 前缀；缩写统一如 `URL`、`id`。
 - 遵循 Swift API Design Guidelines：调用点读起来像句子，参数标签清晰，省略冗余词。
-- 魔法值提取为 `static let` 常量或 `enum`。
+- 魔法值含义不明显或多处使用时才提取为 `static let` 常量或 `enum`。
 - 函数超过一屏、出现阶段性注释、或名称需用 `and` 描述时拆分。
 - 参数超过 3 个用配置 `struct`；避免布尔陷阱参数，改用 `enum`。
 - 访问控制显式：默认 `internal`，公共 API 用 `public`/`package`，实现细节 `private`/`fileprivate`；用 `extension` 组织 protocol conformance。
@@ -49,10 +49,6 @@
 
 ## 3. 并发
 
-- 用当前 Swift 的 Approachable Concurrency（SPM 无单一开关，需在 target `swiftSettings` 显式接线）：
-  - UI/可执行 target 配 `.defaultIsolation(MainActor.self)`，默认单线程主 actor 隔离，减少 `@MainActor` 标注；这是独立旋钮，与下面的 upcoming feature 分开。
-  - 已用 `swiftLanguageModes: [.v6]` 时，再开尚未随 v6 默认启用的 upcoming feature：`.enableUpcomingFeature("NonisolatedNonsendingByDefault")`（SE-0461，`nonisolated async` 继承调用方上下文）与 `.enableUpcomingFeature("InferIsolatedConformances")`（SE-0470）。
-- 需要真正并行、脱离当前 actor 到并发线程池的部分，显式标 `@concurrent`；否则 `async` 默认留在调用方上下文，避免无谓的 actor 跳变。
 - 统一 `async`/`await` + 结构化并发；不混用回调/completion handler（桥接旧 API 用 `withCheckedContinuation`/`withCheckedThrowingContinuation`）。
 - 共享可变状态用 `actor` 隔离；跨隔离域传值必须 `Sendable`，`@Sendable` 闭包禁止捕获可变引用。
 - 独立任务用 `async let` 或 `TaskGroup`（`withTaskGroup`/`withThrowingTaskGroup`）；批量并发用分块或信号量限流。
@@ -71,7 +67,7 @@
 
 - 外部输入用 `Codable` + 校验后再进内部类型；按输出上下文转义。
 - SQL 用参数化占位符（`GRDB`/`PostgresNIO`）；禁止拼接 SQL。子进程用 async-native `swift-subprocess` 的 `run(_:arguments:)`（参数数组），不经 shell 拼接、不再用冗长的 `Foundation.Process`。
-- 加密用 `CryptoKit`（macOS 原生）；随机数/令牌用 `SystemRandomNumberGenerator` 或 CSPRNG，不自行拼凑；密钥用 Keychain，不硬编码。
+- 加密用 `CryptoKit`（macOS 原生）；随机数/令牌用 `SystemRandomNumberGenerator` 或 CSPRNG，不自行拼凑；密钥不硬编码，按项目约定的凭据方式存取；没有约定的 Apple app 用 Keychain。
 - 密码哈希用 `argon2`；不自行实现加密原语。
 - 日志用 `Logger` 结构化输出：Apple app 用 `os.Logger`，服务端与 CLI 用 `swift-log`；`print` 只作临时调试，提交前清理。
 - 级别 `trace`/`debug`/`info`/`notice`/`warning`/`error`/`critical`；生产默认 `info`，日志带请求 ID、用户 ID、模块名等 metadata。
