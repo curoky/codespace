@@ -79,6 +79,7 @@ run_workspace_job() {
     -e "s|/opt/csecret/csecret.sh|$workspace_csecret|g" \
     -e "s|/home/x/.codex/llmbox.config.toml.template|$HOME/.codex/llmbox.config.toml.template|g" \
     -e "s|/home/x/.local/opt/uv/tools/google-colab-cli/bin/python|${colab_python:-/home/x/.local/opt/uv/tools/google-colab-cli/bin/python}|g" \
+    -e "s|/home/x/.gemini/|$HOME/.gemini/|g" \
     -e "s|/etc/hosts|$hosts|g" \
     -e "s|^cd /home/x$|cd $HOME|" \
     -e "s|chgrp x |chgrp $(id -g) |" \
@@ -442,6 +443,31 @@ SCRIPT
   run run_workspace_job auth/claude-login
   [ "$status" -ne 0 ]
   cmp "$settings" "$settings.expected"
+  [[ $(<"$log") != *fixture-token* ]]
+}
+
+@test "Workspace antigravity-login replaces the OAuth file and keeps it on failure" {
+  require_workspace_job_tools
+  local source="$jobs/auth/antigravity-login/antigravity-oauth-token"
+  local target="$HOME/.gemini/antigravity-cli/antigravity-oauth-token"
+  local log="$BATS_TEST_TMPDIR/s6.antigravity-login.log"
+  mkdir -p "${source%/*}" "${target%/*}"
+  printf '%s' '{"token":{"refresh_token":"fixture-token"}}' >"$source"
+  cp "$source" "$target.expected"
+  "$csecret" encrypt-file "$source"
+  rm "$source"
+  printf '%s' old-token >"$target"
+
+  run_workspace_job auth/antigravity-login
+  cmp "$target" "$target.expected"
+  [ "$(mode_of "$target")" = 600 ]
+  [ ! -e "$source" ]
+  [ ! -s "$log" ]
+
+  truncate_ciphertext "$source.gpg"
+  run run_workspace_job auth/antigravity-login
+  [ "$status" -ne 0 ]
+  cmp "$target" "$target.expected"
   [[ $(<"$log") != *fixture-token* ]]
 }
 

@@ -1,0 +1,8 @@
+#!/usr/local/bin/execlineb -P
+
+redirfd -a 1 /var/log/s6.antigravity-login.log
+fdmove -c 2 1
+s6-setuidgid x
+/opt/csecret/csecret.sh decrypt-file
+  /etc/s6/s6-rc.d/auth/antigravity-login/antigravity-oauth-token.gpg
+  /home/x/.gemini/antigravity-cli/antigravity-oauth-token

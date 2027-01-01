@@ -26,6 +26,9 @@
   WSL 由本机配置。Workspace 镜像在构建时锁定 root 密码。加解密维护见
   [use-secrets](rootfs/home/x/.codex/skills/use-secrets/SKILL.md)。
   `claude-login` 以 `x` 将 Claude Code OAuth token 写入 `0600` 的用户设置，供 CLI 和 T3 读取。
+  `antigravity-login` 以 `x` 将整份 `agy` OAuth 文件解密到 `~/.gemini/antigravity-cli/`，
+  每次启动以密文为准覆盖；过期的 access token 由 `agy` 用其中的 refresh token 换新。
+  T3 的 Antigravity 登录独立保存在 `~/.t3`，不由该 job 管理。
 - **SSH 身份**：`sshd` 首次启动生成 Ed25519 host key，私钥留在容器或 WSL 实例的本地文件系统。
   容器重启复用该密钥，重建生成新密钥。容器高内聚、不运行常驻管理服务，对外仅提供
   [/opt/codespace/bin/workspace](rootfs/opt/codespace/bin/workspace) 作为控制面 `podman exec -u x` 的唯一交互入口。
@@ -36,7 +39,9 @@
   [boot helper](rootfs/opt/wsl/boot.sh) 从同一份构建期 graph 启动 `wsl`，不经控制面注入配置。
   改 bundle 时同时核对传递依赖及所需的 secret、挂载和环境输入。
 - **凭据轮换**：用 `claude setup-token` 生成 Claude Code token，回存 csecret 的
-  `claude_code_oauth_token`，由 `claude-login` 在启动时装配。轮换 Workspace SSH 登录密钥时，在
+  `claude_code_oauth_token`，由 `claude-login` 在启动时装配。
+  Antigravity refresh token 失效时，用 `agy` 重新登录，再将 `antigravity-oauth-token` 加密为
+  [antigravity-login](rootfs/etc/s6/s6-rc.d/auth/antigravity-login/) 下的同名密文。轮换 Workspace SSH 登录密钥时，在
   仓库外生成 Ed25519 密钥，将[加密私钥](rootfs/home/x/.ssh/workspace_login_key_ed25519.gpg)和
   [公钥](rootfs/etc/ssh/authorized_keys/x)一同更新。清理临时私钥，重建 Workspace，在 macOS 运行
   [workspace-ssh.sh](../../macos/maintenance/workspace-ssh.sh) 更新本机私钥。

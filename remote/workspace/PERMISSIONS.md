@@ -11,7 +11,9 @@ s6
 │   └── s6rc-oneshot-runner                   root
 └── /etc/s6/s6-rc.d/                          root · x
     ├── auth/                                 root · x
+    │   ├── antigravity-login/                x
     │   ├── atuin-login/                      x
+    │   ├── claude-login/                     x
     │   ├── codex-llmbox-init/                root → x
     │   ├── colab-login/                      x
     │   ├── gh-login/                         x

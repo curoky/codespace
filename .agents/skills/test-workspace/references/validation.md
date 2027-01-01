@@ -154,6 +154,7 @@ DejaVu 字体能从 `/usr/local/share/fonts` 读取。
 | `hosts-init` | 有 key 时检查 `/etc/hosts.bk` 和追加结果，确认原条目保留；不展示 hosts 内容。 |
 | `extra-init` | 有 key 时检查其预期产物。如仅凭 oneshot active 无法证明私有脚本子步骤成功，单独看有限、脱敏的日志。 |
 | `gh-login`、`atuin-login`、`atuin-daemon` | 有授权输入时查登录/同步结果，如 `gh auth status`、`atuin status` 或脱敏日志。查询不向报告转发原始输出；daemon up 不替代登录或同步成功。 |
+| `antigravity-login` | 有 key 时以 `x` 确认 `~/.gemini/antigravity-cli/antigravity-oauth-token` 权限为 `0600` 且非空，不打印文件；联网验证运行 `agy usage`。 |
 | `colab-login` | 有授权输入时以 `x` 确认 `~/.local/share/python_keyring/keyring_pass.cfg` 权限为 `0600` 且非空，日志无凭据输出；联网验证可运行 `colab sessions` / `colab whoami` 检查实际 scope 与可用性。 |
 | `codex-llmbox-init` | 有 key 时以 `x` 确认消费者需要的 `~/.codex/llmbox.config.toml` 和 `llmbox.auth.json` 非空可读，不打印文件；模型授权另做实际调用。 |
 | `secret-mount` | 有 Credential Share 时确认 ready、`/opt/secret` 实为 FUSE 挂载、`x` 能限时访问挂载视图；空 WebDAV 只能证明挂载链路，不能证明真实凭据可用。 |
