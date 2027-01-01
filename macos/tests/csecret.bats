@@ -419,6 +419,32 @@ SCRIPT
   [ ! -e "$entries" ]
 }
 
+@test "Workspace claude-login updates only the OAuth token and preserves settings on failure" {
+  require_workspace_job_tools
+  local settings="$HOME/.claude/settings.json" log="$BATS_TEST_TMPDIR/s6.claude-login.log"
+  mkdir -p "$jobs/auth/claude-login" "$HOME/.claude"
+  sed "s|/opt/csecret/csecret.sh|$workspace_csecret|" \
+    "$s6_dir/auth/claude-login/run.sh" >"$jobs/auth/claude-login/run.sh"
+  printf '%s\n' '{"effortLevel":"high","env":{"DISABLE_TELEMETRY":"1","CLAUDE_CODE_OAUTH_TOKEN":"old-token"}}' >"$settings"
+
+  jq '.claude_code_oauth_token = "fixture-token"' "$plaintext" >"$plaintext.updated"
+  mv "$plaintext.updated" "$plaintext"
+  "$csecret" encrypt-file "$plaintext"
+  run_workspace_job auth/claude-login
+  [ "$(mode_of "$settings")" = 600 ]
+  jq -e '. == {effortLevel:"high",env:{DISABLE_TELEMETRY:"1",CLAUDE_CODE_OAUTH_TOKEN:"fixture-token"}}' "$settings" >/dev/null
+  [ ! -s "$log" ]
+
+  cp "$settings" "$settings.expected"
+  jq '.claude_code_oauth_token += "\n"' "$plaintext" >"$plaintext.updated"
+  mv "$plaintext.updated" "$plaintext"
+  "$csecret" encrypt-file "$plaintext"
+  run run_workspace_job auth/claude-login
+  [ "$status" -ne 0 ]
+  cmp "$settings" "$settings.expected"
+  [[ $(<"$log") != *fixture-token* ]]
+}
+
 @test "Workspace gh-login validates the token and reports auth failure" {
   require_workspace_job_tools
   local gh="$BATS_TEST_TMPDIR/gh" log="$BATS_TEST_TMPDIR/s6.gh-login.log" token

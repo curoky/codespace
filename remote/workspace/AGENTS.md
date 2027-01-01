@@ -25,6 +25,7 @@
 - **凭据**：`csecret` 只读 `/run/secrets/codespace_workspace_key`。标准容器由 Podman 挂载，
   WSL 由本机配置。Workspace 镜像在构建时锁定 root 密码。凭据和轮换流程见
   [use-secrets](rootfs/home/x/.codex/skills/use-secrets/SKILL.md)。
+  `claude-login` 以 `x` 将 Claude Code OAuth token 写入 `0600` 的用户设置，供 CLI 和 T3 读取。
 - **SSH 身份**：`sshd` 首次启动生成 Ed25519 host key，私钥留在容器或 WSL 实例的本地文件系统。
   容器重启复用该密钥，重建生成新密钥。容器高内聚、不运行常驻管理服务，对外仅提供
   [/opt/codespace/bin/workspace](rootfs/opt/codespace/bin/workspace) 作为控制面 `podman exec -u x` 的唯一交互入口。

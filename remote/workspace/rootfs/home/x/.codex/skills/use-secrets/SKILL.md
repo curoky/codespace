@@ -13,6 +13,9 @@ description: 使用 csecret 读取个人凭据；用户明确要求维护时更�
 - 仅用户明确要求维护时，在仓库的 `tools/csecret/` 执行 `task decrypt`，编辑
   `secrets.json`，再执行 `task encrypt`。两个任务处理完整 JSON（含 `codespace_workspace_key`），
   数据为平铺字符串对象，条目名用小写 snake_case 并按所属项目或工具加前缀；只提交密文，不提交明文。
+- Claude Code 凭据用 `claude setup-token` 生成，写入 `claude_code_oauth_token` 后重新加密。
+  Workspace 和 WSL 启动时由 `claude-login` 写入 `~/.claude/settings.json` 的
+  `env.CLAUDE_CODE_OAUTH_TOKEN`，保留其他用户设置。
 - 独立文件用 `csecret.sh decrypt-file FILE.gpg` 和 `csecret.sh encrypt-file FILE` 在原目录维护。
   Workspace 启动密文按消费者放在 `remote/workspace/rootfs/etc/s6/s6-rc.d/` 下：
   `init/hosts-init/hosts.txt.gpg`、`init/extra-init/extra-init.sh.gpg`、
