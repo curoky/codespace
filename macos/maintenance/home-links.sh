@@ -97,7 +97,8 @@ link_home_path "$macos_home" ".config/tmux/tmux.conf"
 link_home_path "$workspace_home" ".vimrc"
 
 link_home_path "$macos_home" ".codex/AGENTS.md"
-link_home_path "$macos_home" ".codex/AGENTS.md" ".gemini/config/AGENTS.md"
+# Antigravity reads both ~/.gemini/AGENTS.md and ~/.gemini/config/AGENTS.md; T3 v0.1.18 bridges the top-level path.
+link_home_path "$macos_home" ".codex/AGENTS.md" ".gemini/AGENTS.md"
 # Claude Code keeps OAuth/account cache in ~/.claude.json (unmanaged; macOS has no native file-only auth switch).
 link_home_path "$workspace_home" ".claude/settings.json"
 link_home_path "$macos_home" ".codex/AGENTS.md" ".claude/CLAUDE.md"

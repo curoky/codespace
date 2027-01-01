@@ -22,6 +22,8 @@ setup() {
     [ "$status" -eq 0 ]
     [[ "$output" != *private-token* ]]
     [ "$HOME/.bazelrc" -ef "$WORKSPACE_HOME/.bazelrc" ]
+    [ "$HOME/.gemini/AGENTS.md" -ef "$MACOS_DIR/home/.codex/AGENTS.md" ]
+    [ ! -e "$HOME/.gemini/config/AGENTS.md" ]
     [ "$HOME/.ssh/config" -ef "$MACOS_DIR/home/.ssh/config" ]
     [ -d "$HOME/.ssh/codespace" ]
     [ ! -e "$HOME/.ssh/codespace/workspaces" ]
