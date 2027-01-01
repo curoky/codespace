@@ -57,7 +57,7 @@
 
 - 外部输入先校验，按 HTML/SQL/Shell/URL 输出上下文转义。
 - SQL 用参数化或 `drizzle-orm` 占位符；子进程用 `execa` 参数数组；不拼 SQL/命令行。
-- 密码用 `argon2`/`bcrypt`；随机数用 `node:crypto`，不用 `Math.random`。
+- 密码用 `crypto.argon2`；随机数用 `node:crypto`，不用 `Math.random`。
 - 正式日志用 `pino` 结构化 JSON；`console.log` 只作临时调试，提交前清理。
 - 级别：`debug`/`info`/`warn`/`error`；生产默认 `info`。日志带请求 ID、用户 ID、模块名等字段。
 - 热路径避免高频 `info`；错误日志带原始错误/堆栈；禁止记录口令、令牌、隐私数据。

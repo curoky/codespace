@@ -57,7 +57,7 @@
 
 - 外部输入先用 `pydantic`/validator 校验，按输出上下文转义。
 - SQL 用参数化或 `sqlalchemy`；子进程用 `subprocess` 参数列表；禁止 `shell=True`。
-- 密码用 `argon2`/`bcrypt`；随机数/令牌用 `secrets`，不用 `random`。
+- 密码用 `argon2`；随机数/令牌用 `secrets`，不用 `random`。
 - 应用/脚本日志用 `loguru`；被 import 的库用标准 `logging`。
 - `print` 只作临时调试，提交前清理。级别：`debug`/`info`/`warn`/`error`；生产默认 `info`。
 - 日志带请求 ID、用户 ID、模块名等字段；热路径避免高频 `info`；错误日志带原始错误/堆栈；禁止记录口令、令牌、隐私数据。

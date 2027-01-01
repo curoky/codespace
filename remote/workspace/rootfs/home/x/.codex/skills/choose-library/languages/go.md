@@ -26,6 +26,7 @@
 | RPC | `connectrpc/connect-go` | 依赖完整 gRPC 特性或纯 gRPC 环境时用 `grpc-go` | |
 | 并发 | `sync.WaitGroup`、`errgroup` | | |
 | 限流 | `golang.org/x/time/rate` | | |
+| 密码哈希 | `golang.org/x/crypto/argon2` | | |
 | 依赖注入 | 构造函数手动注入 | | `google/wire` |
 | 原子写文件 | `google/renameio` | | |
 | 可观测性 | `opentelemetry-go` | | |

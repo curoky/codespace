@@ -4,7 +4,7 @@
 
 ## 0. 基线
 
-- 标准库优先(`net/http`、`encoding/json`、`log/slog`、`slices`/`maps`、`cmp`、`errors`、`context`、`time`),够用不引三方。
+- 标准库优先(`net/http`、`encoding/json/v2`、`log/slog`、`slices`/`maps`、`cmp`、`errors`、`context`、`time`),够用不引三方。
 - 现代语法/标准库优先:泛型、`slices`/`maps`/`cmp`、`min`/`max` 内建、`for range n`、`errors.Is`/`As` + `fmt.Errorf("...: %w", err)`、`log/slog`;用 `go fix` modernizers 升级旧惯用法,可读性优先。
 
 ## 现代化改写映射（旧 → 新）
@@ -29,7 +29,7 @@
 ## 2. 类型、错误、资源
 
 - 避免空 `interface{}`/`any`；仅在边界且无法静态描述时局部使用并注明原因。
-- 外部输入用 `go-playground/validator` 或显式校验后转为内部类型。
+- 外部输入显式校验后转为内部类型；字段多且规则重复时用 `go-playground/validator`。
 - 非法状态用具名类型、`const`/`iota` 枚举、小接口约束。
 - 可能缺失用 `(T, bool)`、`(T, error)` 或指针表达；注意 nil 解引用。
 - 可预期失败以最后一个返回值 `error` 表达；定义哨兵错误或自定义 error 类型；`panic` 只用于不可恢复错误。
@@ -50,15 +50,15 @@
 - 注释写意图、约束、权衡、坑；不复述代码。导出标识符用 doc 注释，紧贴声明并以标识符名开头。
 - 改代码同步改注释；删死代码；`TODO`/`FIXME`/`HACK` 附负责人或 issue。
 - 测试用标准库 `testing`，表驱动 + `t.Run`。
-- 测公共行为和边界，不测私有实现；外部依赖用接口 + `uber-go/mock` 或手写 fake。
+- 测公共行为和边界，不测私有实现；外部依赖用接口 + 手写 fake，接口大或需要校验调用时用 `uber-go/mock`。
 - 可并行测试用 `t.Parallel()`；CI 跑 `-race`；修 bug 先写复现用例。
 
 ## 5. 安全与日志
 
 - HTML 输出用 `html/template`，不用 `text/template`。
-- SQL 用 `database/sql` 占位符 + `sqlc`；禁止拼接 SQL。
+- SQL 用占位符参数 + `sqlc`；禁止拼接 SQL。
 - 子进程用 `exec.Command(name, args...)`，不经 shell。
-- 密码用 `argon2`/`bcrypt`；随机数用 `crypto/rand`，不用 `math/rand`。
+- 密码用 `argon2`；随机数用 `crypto/rand`，不用 `math/rand`。
 - 日志用标准库 `log/slog` 结构化输出；`fmt.Println` 只作临时调试，提交前清理。
 - 级别：`debug`/`info`/`warn`/`error`；生产默认 `info`。日志字段用 `slog` 键值属性。
 - 热路径避免高频 `info`；错误日志带原始错误；禁止记录口令、令牌、隐私数据。

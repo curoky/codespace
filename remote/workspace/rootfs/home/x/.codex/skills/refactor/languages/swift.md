@@ -72,8 +72,8 @@
 - 外部输入用 `Codable` + 校验后再进内部类型；按输出上下文转义。
 - SQL 用参数化占位符（`GRDB`/`PostgresNIO`）；禁止拼接 SQL。子进程用 async-native `swift-subprocess` 的 `run(_:arguments:)`（参数数组），不经 shell 拼接、不再用冗长的 `Foundation.Process`。
 - 加密用 `CryptoKit`（macOS 原生）；随机数/令牌用 `SystemRandomNumberGenerator` 或 CSPRNG，不自行拼凑；密钥用 Keychain，不硬编码。
-- 密码哈希用 `argon2`/`bcrypt`；不自行实现加密原语。
-- 日志用 `swift-log`（`Logger`）结构化输出；`print` 只作临时调试，提交前清理。
+- 密码哈希用 `argon2`；不自行实现加密原语。
+- 日志用 `Logger` 结构化输出：Apple app 用 `os.Logger`，服务端与 CLI 用 `swift-log`；`print` 只作临时调试，提交前清理。
 - 级别 `trace`/`debug`/`info`/`notice`/`warning`/`error`/`critical`；生产默认 `info`，日志带请求 ID、用户 ID、模块名等 metadata。
 - 热路径避免高频日志；错误日志带原始错误；禁止记录口令、令牌、隐私数据。
 
