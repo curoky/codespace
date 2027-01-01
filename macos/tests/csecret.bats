@@ -427,16 +427,16 @@ SCRIPT
     "$s6_dir/auth/claude-login/run.sh" >"$jobs/auth/claude-login/run.sh"
   printf '%s\n' '{"effortLevel":"high","env":{"DISABLE_TELEMETRY":"1","CLAUDE_CODE_OAUTH_TOKEN":"old-token"}}' >"$settings"
 
-  jq '.claude_code_oauth_token = "fixture-token"' "$plaintext" >"$plaintext.updated"
+  jq '.claude_code_oauth_token = "fixture-token\n"' "$plaintext" >"$plaintext.updated"
   mv "$plaintext.updated" "$plaintext"
   "$csecret" encrypt-file "$plaintext"
   run_workspace_job auth/claude-login
   [ "$(mode_of "$settings")" = 600 ]
-  jq -e '. == {effortLevel:"high",env:{DISABLE_TELEMETRY:"1",CLAUDE_CODE_OAUTH_TOKEN:"fixture-token"}}' "$settings" >/dev/null
+  jq -e '. == {effortLevel:"high",env:{DISABLE_TELEMETRY:"1",CLAUDE_CODE_OAUTH_TOKEN:"fixture-token\n"}}' "$settings" >/dev/null
   [ ! -s "$log" ]
 
   cp "$settings" "$settings.expected"
-  jq '.claude_code_oauth_token += "\n"' "$plaintext" >"$plaintext.updated"
+  jq 'del(.claude_code_oauth_token)' "$plaintext" >"$plaintext.updated"
   mv "$plaintext.updated" "$plaintext"
   "$csecret" encrypt-file "$plaintext"
   run run_workspace_job auth/claude-login
