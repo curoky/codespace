@@ -85,6 +85,9 @@ description: "把指定项目的工具链（编译器与 runtime 版本、包管
 
 - **Apple app**：用 `xcodebuild`；大型多 target 工程可用 `Tuist` 生成项目。
 - **单文件工具**：直接用 `swiftc -swift-version 6 -strict-concurrency=complete`，不为此建 Package。
+- **并发设置**：SwiftPM 没有总开关，在 target 的 `swiftSettings` 逐项配置。UI 与可执行 target 用
+  `.defaultIsolation(MainActor.self)`；另外启用 `NonisolatedNonsendingByDefault` 与 `InferIsolatedConformances`
+  两个 upcoming feature。需要离开当前 actor 并行执行的函数标 `@concurrent`。
 - **性能与 UI 测试**：继续用 XCTest。
 - **仅支持 CocoaPods 的依赖**：没有 SwiftPM 替代前保留，并注明原因。
 

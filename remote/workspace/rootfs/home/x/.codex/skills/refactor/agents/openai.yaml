@@ -1,4 +1,0 @@
-interface:
-  display_name: "Refactor"
-  short_description: "按重写思路彻底重构代码，清除历史包袱与兼容层"
-  default_prompt: "Use $refactor to redesign and cleanly rewrite the target code without keeping legacy compatibility layers."
