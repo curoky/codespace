@@ -96,7 +96,7 @@ limactl create --tty=false --name=codespace-control control/lima.yaml
   `codex -p llmbox` 做最小推理验证；只在 helper/profile/auth 缺失且输入齐全时运行
   [`codex-llmbox.sh`](../../../macos/maintenance/codex-llmbox.sh) 恢复。
   不重写正常配置或隐式首次登录；恢复会覆盖本机凭据，需要保留的刷新结果先按
-  [use-secrets](../../../remote/workspace/rootfs/home/x/.codex/skills/use-secrets/SKILL.md) 回存密文。
+  [Codex LLMBox 轮换流程](../../../tools/codex-llmbox/AGENTS.md#rotation) 回存密文。
 
 只验证受影响入口：工具用实际 payload，compiler/runtime 做最小编译/执行，Home 检查
 引用和权限，GUI 从原生入口确认加载，LaunchAgent 检查服务状态、socket 与日志。
