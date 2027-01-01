@@ -43,6 +43,7 @@
 
 - 交互沟通默认用中文。写文档时中英混合，描述性主体用中文，标题、专用名词与业界通用概念保留英文，保证准确与可检索。
 - Git commit message 不得包含 `Co-authored-by` trailer。
+- 用户要求提交或推送时，直接在当前分支（包括 `master`）上进行，不自行创建分支；需要分支时由用户指定。
 - 项目 skill 统一从项目根的 `.agents/skills/*/SKILL.md` 读取。未被自动加载时，开始任务前先
   列出该目录并查看各 skill 的 `name` 与 `description`，匹配任务的须完整读取 `SKILL.md` 后按其执行。
 - 用给 AI 看的 `AGENTS.md` 替代给人看的 `README.md`，及时更新关键上下文；编写或整理时
