@@ -17,6 +17,11 @@ link_data_dir .t3
 link_data_dir .codex-profile-llmbox/sessions
 link_data_dir .codex-profile-llmbox/archived_sessions
 link_data_dir .codex-profile-llmbox/sqlite
+link_data_dir .claude/projects
+link_data_dir .claude/file-history
+link_data_dir .claude/plans
+link_data_dir .claude/tasks
+link_data_dir .claude/agent-memory
 link_data_dir .vscode-server/cli
 link_data_dir .vscode-server/extensions
 link_data_dir .vscode-server/data/User

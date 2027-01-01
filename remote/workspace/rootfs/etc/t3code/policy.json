@@ -15,6 +15,17 @@
       },
       "locked": true
     },
+    "providerInstances.claudeAgent": {
+      "value": {
+        "driver": "claudeAgent",
+        "displayName": "Claude Code",
+        "enabled": true,
+        "config": {
+          "binaryPath": "/nix/var/nix/profiles/default/bin/claude"
+        }
+      },
+      "locked": true
+    },
     "providerInstances.antigravity": {
       "value": {
         "driver": "antigravity",
@@ -76,7 +87,7 @@
     "linkedEnvironments": false,
     "telemetry": false,
     "providers": {
-      "allowedDrivers": ["codex", "antigravity"]
+      "allowedDrivers": ["codex", "claudeAgent", "antigravity"]
     },
     "updates": { "mode": "off" }
   }

@@ -207,8 +207,7 @@ RUN export NIX_CONFIG='filter-syscalls = false' \
   && nix-channel --add https://nixos.org/channels/nixpkgs-unstable nixpkgs \
   && nix-channel --update \
   && NIXPKGS_ALLOW_UNFREE=1 nix-env -iA \
-    nixpkgs.codex nixpkgs.antigravity-cli \
-#   nixpkgs.claude-code \
+    nixpkgs.codex nixpkgs.antigravity-cli nixpkgs.claude-code \
     nixpkgs.xvfb nixpkgs.xvfb-run nixpkgs.chromium nixpkgs.bun nixpkgs.gcc16 \
     nixpkgs.osquery \
     -p /nix/var/nix/profiles/default \

@@ -81,6 +81,8 @@ s6
 │       └── policy.json                       root:root    0644
 ├── home/                                     x:x          0755
 │   └── x/                                    x:x          0755
+│       ├── .claude/                          x:x          0755
+│       │   └── projects、file-history、plans、tasks、agent-memory → /data/.claude/ 下的同名目录
 │       ├── .codex/                           x:x          0700
 │       │   ├── llmbox.auth.json              x:x          0600
 │       │   └── llmbox.config.toml            x:x          0600
