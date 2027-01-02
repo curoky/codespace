@@ -1,6 +1,6 @@
 ---
 name: manage-macos-environment
-description: 安装、升级、修复或检查本项目 macOS 工具、Home 配置和后台服务，默认增量维护；不用于 Workspace 镜像。
+description: 按仓库声明在 macOS 本机安装、升级、修复或检查工具、Home 配置和后台服务，默认增量维护；不用于把本机配置改动收回仓库（用 `import-macos-config`）或 Workspace 镜像。
 ---
 
 # Maintain macOS Environment
