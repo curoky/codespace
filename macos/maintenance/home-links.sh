@@ -5,10 +5,71 @@ macos_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 macos_home="$macos_dir/home"
 workspace_home="$(cd "$macos_dir/../remote/workspace/rootfs/home/x" && pwd -P)"
 
+check=false
+case "$#:${1:-}" in
+  0:) ;;
+  1:--check) check=true ;;
+  *)
+    printf 'usage: %s [--check]\n' "$0" >&2
+    exit 2
+    ;;
+esac
+
+# Print status and paths only, because live copies may contain credentials.
+report() {
+  local status="$1"
+  local source="$2"
+  local destination="$3"
+  printf '%-8s %s <- %s\n' "$status" "$destination" "$source"
+}
+
+# A copy whose exact content was once committed at the source path was installed from an older checkout.
+is_committed_version() {
+  local source_dir blob
+  source_dir="$(dirname "$1")"
+  blob="$(git hash-object --no-filters -- "$2")"
+  git -C "$source_dir" cat-file -e "$blob" 2>/dev/null &&
+    [[ -n "$(git -C "$source_dir" log -1 --format=%h --find-object="$blob" -- "$(basename "$1")")" ]]
+}
+
+check_link() {
+  local source="$1"
+  local destination="$2"
+  if [[ -L "$destination" ]]; then
+    report LINK "$source" "$destination"
+  elif [[ -e "$destination" ]]; then
+    report REPLACED "$source" "$destination"
+  else
+    report MISSING "$source" "$destination"
+  fi
+}
+
+check_copy() {
+  local source="$1"
+  local destination="$2"
+  if [[ -L "$destination" ]]; then
+    report LINK "$source" "$destination"
+  elif [[ ! -e "$destination" ]]; then
+    report MISSING "$source" "$destination"
+  elif [[ ! -f "$destination" ]]; then
+    report REPLACED "$source" "$destination"
+  elif cmp -s "$source" "$destination"; then
+    return
+  elif is_committed_version "$source" "$destination"; then
+    report OUTDATED "$source" "$destination"
+  else
+    report CHANGED "$source" "$destination"
+  fi
+}
+
 link_path() {
   local source="$1"
   local destination="$2"
   if [[ -L "$destination" && "$(readlink "$destination")" == "$source" ]]; then
+    return
+  fi
+  if "$check"; then
+    check_link "$source" "$destination"
     return
   fi
 
@@ -30,7 +91,9 @@ link_home_path() {
     printf 'error: source does not exist: %s\n' "$source" >&2
     return 1
   }
-  [[ ! -f "$source" ]] || chmod "$mode" "$source"
+  if [[ -f "$source" ]] && ! "$check"; then
+    chmod "$mode" "$source"
+  fi
   link_path "$source" "$destination"
 }
 
@@ -44,13 +107,18 @@ copy_home_path() {
     printf 'error: source does not exist: %s\n' "$source" >&2
     return 1
   }
+  if "$check"; then
+    check_copy "$source" "$destination"
+    return
+  fi
+
   mkdir -p "$(dirname "$destination")"
   rm -rf "$destination"
   install -m 0600 "$source" "$destination"
   printf 'copied %s\n' "$destination"
 }
 
-install -d -m 0700 "$HOME/.ssh" "$HOME/.ssh/codespace"
+"$check" || install -d -m 0700 "$HOME/.ssh" "$HOME/.ssh/codespace"
 
 # Native writes mix defaults with credentials or machine state; copies isolate the source.
 # npm login writes registry tokens.
@@ -87,7 +155,7 @@ link_home_path "$workspace_home" ".config/nixpkgs/config.nix"
 link_home_path "$macos_home" ".config/nix/nix.conf"
 link_home_path "$macos_home" ".config/uv/uv.toml"
 kerberos_profile=Library/Preferences/edu.mit.Kerberos
-if [[ -d "$HOME/$kerberos_profile" ]]; then
+if [[ -d "$HOME/$kerberos_profile" ]] && ! "$check"; then
   printf 'expected a Kerberos profile file at %s\n' "$HOME/$kerberos_profile" >&2
   exit 1
 fi
@@ -103,7 +171,7 @@ link_home_path "$macos_home" ".codex/AGENTS.md" ".gemini/AGENTS.md"
 link_home_path "$workspace_home" ".claude/settings.json"
 link_home_path "$macos_home" ".codex/AGENTS.md" ".claude/CLAUDE.md"
 # T3's Codex app-server needs a separate home. Login may create the config later.
-install -d -m 0700 "$HOME/.codex-profile-llmbox"
+"$check" || install -d -m 0700 "$HOME/.codex-profile-llmbox"
 link_path "$HOME/.codex/llmbox.config.toml" "$HOME/.codex-profile-llmbox/config.toml"
 link_home_path "$macos_home" ".codex/AGENTS.md" ".codex-profile-llmbox/AGENTS.md"
 for skill in choose-library colab-drive-sync compact-git-history git-commit-message github-deploy-key retime-git-history upgrade-toolchain use-github use-secrets write-agents-md; do

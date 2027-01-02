@@ -11,7 +11,8 @@
 - [Workspace Home](../remote/workspace/rootfs/home/x/) 是共享基线，[macOS Home](home/)
   只放平台专属配置。优先原生读取；需装配发现入口时由 [home-links.sh](maintenance/home-links.sh) 链接，
   混写凭据或本机状态的文件按声明复制。写入链接可回写 checkout；重新装配会替换声明目标
-  （含已存在的目录或本机副本），不清理父目录或自动迁移撤销项。
+  （含已存在的目录或本机副本），不清理父目录或自动迁移撤销项。本机改动用
+  [import-macos-config](../.agents/skills/import-macos-config/SKILL.md) 收回仓库。
 - Home 装配提供 SSH 配置，Git 主机信任直接读取 checkout 中的共享清单。Workspace SSH 路由、
   公钥登记及共享 Kerberos 缓存见 [Control](../control/AGENTS.md#macos-mounts-and-network)。
   GUI/LaunchAgent 不继承交互 Shell 环境，plist 不展开路径。

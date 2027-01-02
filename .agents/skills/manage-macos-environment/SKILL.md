@@ -20,7 +20,10 @@ description: 安装、升级、修复或检查本项目 macOS 工具、Home 配�
    软件的 `homebrew.sh`。
 3. 其余安装使用所属 maintenance 操作或 App 自有 Taskfile，不用全局 npm/pnpm 或手工
    复制替代。脚本不互相调用，执行前核对依赖与覆盖/清理范围；runtime binding 变化须
-   重装相应 CLI。
+   重装相应 CLI。`home-links.sh` 和 `app-preferences.sh` 会覆盖本机改动，执行前先以 `--check`
+   只读检查。除 `MISSING` 外列出的目标都会被替换：需要保留的偏好先用
+   [import-macos-config](../import-macos-config/SKILL.md) 收回仓库；登录、信任等不能写回的本机状态
+   会丢失，先告知用户并确认再执行。
 4. 失败立即停止，修复后从失败操作继续。默认用 Apple compiler；LLVM 仅按明确请求
    安装，缺少所需官方 artifact 时保留锁定版本，不更换来源。登录和可选服务单独处理。
 

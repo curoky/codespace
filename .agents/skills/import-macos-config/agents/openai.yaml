@@ -1,0 +1,3 @@
+interface:
+  display_name: "macOS 配置回收"
+  short_description: "把本机的配置改动同步回仓库，并盘点未纳管的 app 配置"

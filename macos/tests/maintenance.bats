@@ -179,3 +179,85 @@ setup() {
   [[ "$output" == *"expected a Kerberos profile file"* ]]
   [ "$(<"$profile_dir/keep")" = keep ]
 }
+
+@test "home links check reports differences without contents or writes" {
+  run "$MACOS_DIR/maintenance/home-links.sh" --check
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"MISSING  $HOME/.npmrc <- $WORKSPACE_HOME/.npmrc"* ]]
+  [[ "$output" == *"REPLACED $HOME/.bazelrc <- $WORKSPACE_HOME/.bazelrc"* ]]
+  [ ! -e "$HOME/.npmrc" ]
+  [ ! -e "$HOME/.ssh" ]
+  [ ! -e "$HOME/.codex-profile-llmbox" ]
+  [ ! -L "$HOME/.bazelrc" ]
+
+  "$MACOS_DIR/maintenance/home-links.sh"
+  run "$MACOS_DIR/maintenance/home-links.sh" --check
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+
+  printf 'private-token\n' >"$HOME/.npmrc"
+  rm "$HOME/.vimrc"
+  ln -s "$BATS_TEST_TMPDIR/elsewhere" "$HOME/.vimrc"
+  run "$MACOS_DIR/maintenance/home-links.sh" --check
+  [ "$status" -eq 0 ]
+  [ "${#lines[@]}" -eq 2 ]
+  [[ "$output" == *"CHANGED  $HOME/.npmrc <- "* ]]
+  [[ "$output" == *"LINK     $HOME/.vimrc <- "* ]]
+  [[ "$output" != *private-token* ]]
+  [ "$(<"$HOME/.npmrc")" = private-token ]
+}
+
+@test "home links check distinguishes copies from an older checkout" {
+  local repo="$BATS_TEST_TMPDIR/repo"
+  local workspace_home="$repo/remote/workspace/rootfs/home/x"
+  mkdir -p "$repo/macos" "$(dirname "$workspace_home")"
+  cp -R "$MACOS_DIR/home" "$MACOS_DIR/maintenance" "$repo/macos/"
+  cp -R "$WORKSPACE_HOME" "$workspace_home"
+  commit() {
+    git -C "$repo" add --force "$workspace_home/.npmrc"
+    git -C "$repo" -c user.name=fixture -c user.email=fixture@example.com \
+      -c commit.gpgsign=false -c core.hooksPath=/dev/null commit --quiet -m fixture
+  }
+  git init --quiet "$repo"
+  commit
+  "$repo/macos/maintenance/home-links.sh"
+  printf '# newer\n' >>"$workspace_home/.npmrc"
+  commit
+
+  run "$repo/macos/maintenance/home-links.sh" --check
+  [ "$status" -eq 0 ]
+  [ "${#lines[@]}" -eq 1 ]
+  [[ "$output" == "OUTDATED $HOME/.npmrc <- "* ]]
+}
+
+@test "app preferences check compares declared keys without values or imports" {
+  # shellcheck disable=SC2329 # Invoked by the maintenance script.
+  defaults() {
+    [[ "$1" == export ]] || return 1
+    if [[ "$2" == com.colliderli.iina ]]; then
+      python3 - "$PREFERENCES_DIR/$2.plist" <<'PY'
+import plistlib
+import sys
+
+with open(sys.argv[1], "rb") as file:
+    values = plistlib.load(file)
+changed, missing, *_ = values
+values[changed] = "private-value"
+del values[missing]
+values["undeclared"] = "private-value"
+plistlib.dump(values, sys.stdout.buffer)
+PY
+    else
+      cat "$PREFERENCES_DIR/$2.plist"
+    fi
+  }
+  export -f defaults
+  export PREFERENCES_DIR="$MACOS_DIR/home/Library/Preferences"
+
+  run "$MACOS_DIR/maintenance/app-preferences.sh" --check
+  [ "$status" -eq 0 ]
+  [ "${#lines[@]}" -eq 2 ]
+  [[ "${lines[0]}" == "CHANGED  com.colliderli.iina "* ]]
+  [[ "${lines[1]}" == "MISSING  com.colliderli.iina "* ]]
+  [[ "$output" != *private-value* && "$output" != *undeclared* ]]
+}
