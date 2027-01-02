@@ -87,6 +87,7 @@ installs:
     - iproute2
     # - iptables
     - iputils
+    - jbig2enc
     - jq
     - kopia
     - krb5

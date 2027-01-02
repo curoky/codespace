@@ -64,6 +64,7 @@ installs:
     - hurl
     - imagemagick
     # - inetutils
+    - jbig2enc
     - jq
     - kopia
     - krb5
