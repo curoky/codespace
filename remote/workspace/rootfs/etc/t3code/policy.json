@@ -41,9 +41,9 @@
     },
     "defaultModelSelection": {
       "value": {
-        "instanceId": "codex",
-        "model": "agentplan/gpt-6.2-sol",
-        "options": [{ "id": "reasoningEffort", "value": "high" }]
+        "instanceId": "antigravity",
+        "model": "gemini-4-neon",
+        "options": [{ "id": "thought_level", "value": "high" }]
       },
       "locked": false
     },
