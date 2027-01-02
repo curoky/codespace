@@ -5,10 +5,9 @@ description: 安装、升级、修复或检查本项目 macOS 工具、Home 配�
 
 # Maintain macOS Environment
 
-先读 [macOS 约定](../../../macos/AGENTS.md)。配置变化同时使用
-[maintain-tool-config](../maintain-tool-config/SKILL.md)。版本、软件归属、布局和依赖直接
-读 manifests、[maintenance](../../../macos/maintenance/) 与 App 自有 Taskfile，
-不另存清单。
+先读 [macOS 约定](../../../macos/AGENTS.md)，配置变化遵循根 [AGENTS.md](../../../AGENTS.md#key-contracts)
+的“配置优先”。版本、软件归属、布局和依赖直接读 manifests、
+[maintenance](../../../macos/maintenance/) 与 App 自有 Taskfile，不另存清单。
 
 ## 执行
 

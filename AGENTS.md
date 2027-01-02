@@ -17,8 +17,6 @@ Workspace Home 随镜像发布，macOS 从 checkout 复用。持久数据通过 
   系统软件保留平台原生包管理方式。
 - **macOS 仓库路径**：Codespace checkout 固定在 `~/workspace/codespace`。
 - **配置优先**：工具的持久默认值优先写入原生配置文件，不用环境变量重复声明。
-  无等价配置入口、必要的进程输入及平台例外按
-  [maintain-tool-config](.agents/skills/maintain-tool-config/SKILL.md) 处理。
 - **凭据与认证**：项目内所有凭据统一由 [csecret](tools/csecret/AGENTS.md) 读取和分发，
   macOS 认证方式与 Workspace 对齐（统一采用受管文件存储）；任何工具、脚本或验证流程
   在任何情况下都不得触发或读写 macOS 钥匙串（Keychain）。
