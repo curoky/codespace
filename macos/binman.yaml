@@ -20,6 +20,8 @@ installs:
     - buildifier
     - bzip2
     # - cacert
+    - cargo-deny
+    - cargo-nextest
     - cloc
     - cloudflared
     # - colima
@@ -81,8 +83,10 @@ installs:
     # - lxgw-wenkai
     - m4
     - makeself
+    - maturin
     # - mcfly
     # - miniserve
+    # - ncdu
     # - ncdu_1
     # - nerd-fonts-fira-code
     # - nerd-fonts-ubuntu-mono
@@ -91,6 +95,9 @@ installs:
     # - nixcache
     - openssl
     - oras
+    - osv-scanner
+    - oxfmt
+    - oxlint
     - parallel
     # - patchelf
     - pixi
@@ -116,11 +123,14 @@ installs:
     # - sqlite
     - starship
     # - supercronic
+    - swiftlint
     - tesseract
     # - tmux-plugins
     - tokei
     # - tree
+    - tsgolint
     - ty
+    - typescript
     # - tzdata
     - unzip
     # - util-linux
@@ -150,7 +160,9 @@ installs:
     - gofumpt
     - golangci-lint
     - gomodifytags
+    - goreleaser
     - gotests
     - gotools
+    - govulncheck
     - impl
     link-to: profile/go

@@ -22,6 +22,8 @@ installs:
     # - busybox
     - bzip2
     - cacert
+    - cargo-deny
+    - cargo-nextest
     - cloc
     - cloudflared
     - cmake
@@ -108,9 +110,11 @@ installs:
     - makeself
     # - man
     # - markdownlint-cli2
+    - maturin
     # - mcfly
     - miniserve
     # - mise
+    # - ncdu
     # - ncdu_1
     # - nerd-fonts-fira-code
     # - nerd-fonts-ubuntu-mono
@@ -127,6 +131,9 @@ installs:
     - openssh_gssapi
     - openssl
     # - oras
+    - osv-scanner
+    - oxfmt
+    - oxlint
     - parallel
     - patchelf
     - perl
@@ -161,12 +168,15 @@ installs:
     - strace
     - sudo
     - supercronic
+    # - swiftlint
     - tesseract
     - tmux
     - tmux-plugins
     - tokei
     - tree
+    - tsgolint
     - ty
+    - typescript
     - tzdata
     - unzip
     # - util-linux
@@ -204,8 +214,10 @@ installs:
     - go-tools
     - gofumpt
     - golangci-lint
+    - goreleaser
     - gotests
     - gotools
+    - govulncheck
     - impl
     - revive
     - gomodifytags
