@@ -35,6 +35,7 @@ installs:
     # - coreutils
     - croc
     - cronie
+    # s6 readiness probes rely on curl -q to skip .curlrc.
     - curl
     - dejavu-fonts
     - diffutils

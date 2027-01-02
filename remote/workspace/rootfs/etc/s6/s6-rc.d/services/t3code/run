@@ -4,9 +4,8 @@ redirfd -a 2 /var/log/s6.t3code.log
 fdmove -c 1 2
 
 # The readiness monitor subscribes to the root-only event directory.
-# Skip the curl wrapper so -q is the binary's first argument.
 s6-notifyoncheck -d -n 0 -w 200 -t 2000 -T 60000
-  -c "s6-setuidgid x /usr/local/store/curl/bin/_curl -q -fsS --max-time 2 -o /dev/null http://127.0.0.1:8040/"
+  -c "s6-setuidgid x curl -q -fsS --max-time 2 -o /dev/null http://127.0.0.1:8040/"
 s6-setuidgid x
 s6-env HOME=/home/x
 cd /workspace
