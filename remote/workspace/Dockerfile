@@ -138,7 +138,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
   && uv python install --default 3.15.3 \
   && uv tool install copyparty==1.20.29 --python "$UV_PYTHON_BIN_DIR/python3.15" \
   && uv tool install licenseheaders==0.8.8 --python "$UV_PYTHON_BIN_DIR/python3.15" \
-  && uv tool install netron==9.4.2 --python "$UV_PYTHON_BIN_DIR/python3.15" \
+  && uv tool install netron==9.4.3 --python "$UV_PYTHON_BIN_DIR/python3.15" \
   && uv tool install mitmproxy==12.3.2 --python "$UV_PYTHON_BIN_DIR/python3.15" \
   && uv tool install git-filter-repo==2.47.0 --python "$UV_PYTHON_BIN_DIR/python3.15" \
   && uv tool install google-colab-cli==0.8.1 --with keyrings.alt==5.0.2 --python "$UV_PYTHON_BIN_DIR/python3.15" \
