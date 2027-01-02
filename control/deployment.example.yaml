@@ -77,7 +77,7 @@ project_defaults:
       - {type: bind, source: '${RESOURCE_DATA}/workspace.plain', target: /workspace.plain}
       - {type: bind, source: '${RESOURCE_DATA}/workspace.enc', target: /workspace.enc}
       - {type: bind, source: '${RESOURCE_DATA}/podman', target: /opt/podman/data}
-      # Workspace links persistent Codex, T3 and IDE paths into /data.
+      # Workspace links the T3, Codex, Claude and IDE home directories into /data.
       - {type: bind, source: '${RESOURCE_DATA}/cache', target: /data}
 
 projects:

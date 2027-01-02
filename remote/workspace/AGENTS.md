@@ -9,11 +9,13 @@
 
 - **配置与数据**：[Home rootfs](rootfs/home/x/) 是配置基线，不是运行态备份；改共享默认值核对
   [macOS 分发](../../macos/AGENTS.md)。Host 的 `cache` 整体挂载到 `/data`。启动时 `data-init`
-  以 root 准备 `/data` 根目录，再以 `x` 创建子目录和 Home 链接。原有数据保留在 Host
-  的相对路径，既有中间目录须允许 `x` 进入并在需要时创建子目录。
-  Home rootfs 须为 `data-init` 创建的持久化链接留出路径，已存在的上级路径须为普通目录。
-  这项约定由 [单测](tests/test_data_init.py) 检查。
-  T3 使用专用 Codex Home，会话和数据库链接到 `/data`，镜像仍提供配置和技能。
+  以 root 准备 `/data` 根目录，再以 `x` 把 [run.sh](rootfs/etc/s6/s6-rc.d/init/data-init/run.sh)
+  列出的应用目录整体链接到 `/data`；未挂载时数据留在容器内。
+  每个新容器用镜像文件覆盖 `/data` 中的同名文件一次，重启不再覆盖。读写这些目录的 job 须依赖 `data-init`。
+  同名路径类型不同时也以镜像为准；从 rootfs 删除的文件会残留在 `/data`，需手动清理。
+  `/data` 下的应用目录须属于 `x`，否则 `data-init` 失败并阻塞 `sshd` 和 T3。
+  `~/.codex` 不持久化，`/data/.codex` 链接回它，供应用目录内的相对链接解析。
+  T3 使用专用 Codex Home，会话和数据库保存在 `/data`，镜像仍提供配置和技能。
 - **权限**：系统 rootfs 和 root 服务命令保持 root-owned；容器内 `x` 可观察 s6 状态，不得访问
   control/event。Rootless Podman 不与 Host Podman 共用 storage，保留 subordinate IDs、setuid helper
   和 pids 设置。
@@ -25,7 +27,8 @@
 - **凭据**：`csecret` 只读 `/run/secrets/codespace_workspace_key`。标准容器由 Podman 挂载，
   WSL 由本机配置。Workspace 镜像在构建时锁定 root 密码。加解密维护见
   [use-secrets](rootfs/home/x/.codex/skills/use-secrets/SKILL.md)。
-  `claude-login` 以 `x` 将 Claude Code OAuth token 写入 `0600` 的用户设置，供 CLI 和 T3 读取。
+  `claude-login` 以 `x` 将 Claude Code OAuth token 写入 `0600` 的用户设置，供 CLI 和 T3 读取；
+  该文件随 `~/.claude` 保存在 Host 的 `cache`，删除容器后仍保留。
   `antigravity-login` 以 `x` 将整份 `agy` OAuth 文件解密到 `~/.gemini/antigravity-cli/`，
   每次启动以密文为准覆盖；过期的 access token 由 `agy` 用其中的 refresh token 换新。
   T3 的 Antigravity 登录独立保存在 `~/.t3`，不由该 job 管理。

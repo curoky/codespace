@@ -142,7 +142,7 @@ DejaVu 字体能从 `/usr/local/share/fonts` 读取。
 
 | Job | 验收证据与额外检查 |
 | --- | --- |
-| `data-init` | Smoke。oneshot 成功；以 `x` 检查 Home 持久目录链接到可写的 `/data`。 |
+| `data-init` | Smoke。oneshot 成功；以 `x` 检查 Home 应用目录链接到可写的 `/data`，其中的 `skills` 等相对链接有效。改动时挂独立 `/data` 卷，确认重启保留容器内修改，同卷重建后镜像配置覆盖旧文件、其他数据保留。 |
 | `ssh-deploy-key-init` | Smoke。oneshot 成功，测试容器内生成部署密钥对，核对存在和私钥权限，不读取或输出私钥。 |
 | `gocryptfs-workspace` | Smoke 检查 ready 和 `x` 读写；加密场景再用 `findmnt -T /workspace` 确认实际 FUSE 挂载，写读测试文件并验证停机。 |
 | `rclone-http`、`rclone-webdav` | Smoke。HTTP 读回见上；对 `127.0.0.1:8004/workspace/` 做 `PROPFIND`（`Depth: 0`），应返回 207。 |

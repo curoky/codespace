@@ -3,34 +3,27 @@ set -euo pipefail
 
 umask 077
 
-link_data_dir() {
-  local path=$1
-  local target="/data/$path" link="$HOME/$path"
-  mkdir -p -- "$target" "${link%/*}"
-  if [[ -L $link && $(readlink -- "$link") == "$target" ]]; then
+persist_dir() {
+  local home="$HOME/$1"
+  if [[ -L $home ]]; then
     return
   fi
-  ln -sT -- "$target" "$link"
+  mkdir -p -- "$home"
+  # Image configuration overrides persisted copies once per container. --force lets an
+  # image file or symlink replace a persisted directory, such as a skill later added to rootfs.
+  rsync -a --ignore-times --force -- "$home" /data/
+  rm -rf -- "$home"
+  ln -sT -- "/data/$1" "$home"
 }
 
-link_data_dir .t3
-link_data_dir .codex-profile-llmbox/sessions
-link_data_dir .codex-profile-llmbox/archived_sessions
-link_data_dir .codex-profile-llmbox/sqlite
-link_data_dir .claude/projects
-link_data_dir .claude/file-history
-link_data_dir .claude/plans
-link_data_dir .claude/tasks
-link_data_dir .claude/agent-memory
-link_data_dir .vscode-server/cli
-link_data_dir .vscode-server/extensions
-link_data_dir .vscode-server/data/User
-link_data_dir .trae/bin
-link_data_dir .trae-cn/bin
-link_data_dir .trae-server/bin
-link_data_dir .trae-server/extensions
-link_data_dir .trae-server/data/User
-link_data_dir .trae-cn-server/ai-agent
-link_data_dir .trae-cn-server/bin
-link_data_dir .trae-cn-server/extensions
-link_data_dir .trae-cn-server/data/User
+persist_dir .t3
+persist_dir .codex-profile-llmbox
+persist_dir .claude
+persist_dir .vscode-server
+persist_dir .trae
+persist_dir .trae-cn
+persist_dir .trae-server
+persist_dir .trae-cn-server
+
+# Relative links such as ../.codex/AGENTS.md resolve from /data.
+ln -sfnT -- "$HOME/.codex" /data/.codex

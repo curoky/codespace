@@ -144,7 +144,6 @@ tasks:
       - task: test:python:control
       - task: test:python:doctor
       - task: test:python:workspace-cli
-      - task: test:python:data-init
       - task: test:python:pull-updates
       - task: test:python:pull-guards
       - task: test:python:asr
@@ -163,11 +162,6 @@ tasks:
     internal: true
     cmds:
       - uv run --project {{.WORKSPACE_IMAGE}} pytest {{.WORKSPACE_IMAGE}}/tests/test_workspace_cli.py
-
-  test:python:data-init:
-    internal: true
-    cmds:
-      - uv run --project {{.WORKSPACE_IMAGE}} pytest {{.WORKSPACE_IMAGE}}/tests/test_data_init.py
 
   test:python:pull-updates:
     internal: true

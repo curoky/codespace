@@ -123,7 +123,7 @@ $HOME/codespace/
 │   ├── workspace.plain/   # 挂载到 /workspace.plain，存放明文工作区
 │   ├── workspace.enc/     # 挂载到 /workspace.enc，存放工作区密文
 │   ├── podman/            # 挂载到 /opt/podman/data，保存内部 rootless Podman 数据
-│   └── cache/             # 整体挂载到 /data，存放 T3、Codex 会话和 IDE 等 Home 持久数据
+│   └── cache/             # 整体挂载到 /data，存放 T3、Codex、Claude 和 IDE 的 Home 目录，含 Claude token
 └── services/<service>/    # 服务数据子目录由部署配置声明
 ```
 

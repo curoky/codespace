@@ -45,6 +45,8 @@ s6
 ├── bin → usr/bin                             root:root    0777
 ├── boot/                                     root:root    0755
 ├── data/                                     x:x          0700
+│   ├── .claude/settings.json                 x:x          0600
+│   └── .codex → /home/x/.codex               x:x          0777
 ├── dev/                                      root:root    0755
 │   ├── fuse                                  root:root    0666
 │   └── net/                                  root:root    0755
@@ -83,13 +85,11 @@ s6
 │       └── policy.json                       root:root    0644
 ├── home/                                     x:x          0755
 │   └── x/                                    x:x          0755
-│       ├── .claude/                          x:x          0755
-│       │   └── projects、file-history、plans、tasks、agent-memory → /data/.claude/ 下的同名目录
+│       ├── .claude → /data/.claude           x:x          0777
 │       ├── .codex/                           x:x          0700
 │       │   ├── llmbox.auth.json              x:x          0600
 │       │   └── llmbox.config.toml            x:x          0600
-│       ├── .codex-profile-llmbox/            x:x          0700
-│       │   └── archived_sessions、sessions、sqlite → /data/.codex-profile-llmbox/ 下的同名目录
+│       ├── .codex-profile-llmbox → /data/.codex-profile-llmbox  x:x  0777
 │       ├── .local/                           x:x          0755
 │       │   ├── opt/                          x:x          0755
 │       │   └── state/                        x:x          0755
@@ -99,12 +99,11 @@ s6
 │       │   ├── git_deploy_key_ed25519        x:x          0600
 │       │   └── git_deploy_key_ed25519.pub    x:x          0644
 │       ├── .t3 → /data/.t3                   x:x          0777
-│       ├── .trae/                            x:x          0755
-│       ├── .trae-cn/                         x:x          0755
-│       ├── .trae-cn-server/                  x:x          0755
-│       │   └── ai-agent → /data/.trae-cn-server/ai-agent
-│       ├── .trae-server/                     x:x          0755
-│       └── .vscode-server/                   x:x          0755
+│       ├── .trae → /data/.trae               x:x          0777
+│       ├── .trae-cn → /data/.trae-cn         x:x          0777
+│       ├── .trae-cn-server → /data/.trae-cn-server  x:x   0777
+│       ├── .trae-server → /data/.trae-server  x:x         0777
+│       └── .vscode-server → /data/.vscode-server  x:x     0777
 ├── lib → usr/lib                             root:root    0777
 ├── lib64 → usr/lib64                         root:root    0777
 ├── mnt/                                      root:root    0755

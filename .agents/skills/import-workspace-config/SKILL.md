@@ -71,8 +71,9 @@ bash .agents/skills/import-workspace-config/scripts/diff-rootfs.sh
 
 - 普通文件放到 `remote/workspace/rootfs/` 下的同一路径，只保留有意义的设置，不复制默认值。
 - 文件由模板生成时改模板，受管路径是 symlink 时改最终目标。
-- `data-init` 链接的路径不能放进 rootfs，否则启动时无法建立链接。改用 app 的系统级入口，例如 T3 的
-  `/etc/t3code/policy.json`、VS Code 的 `data/Machine/settings.json`；没有这类入口就告诉用户，不自建同步机制。
+- `data-init` 持久化的目录可以放进 rootfs，但每次重建都会用镜像版本覆盖 `/data` 中的同名文件。用户会在
+  界面里改的设置不要这样放，优先用 app 的系统级入口，例如 T3 的 `/etc/t3code/policy.json`、
+  VS Code 的 `data/Machine/settings.json`；没有这类入口就说明覆盖行为，由用户决定，不自建同步机制。
   T3 遇到无效 policy 会拒绝启动，修改后运行 `t3 policy check <file>`。
 - rootfs 的 Home 配置有一部分由 macOS 直接引用。修改前在 `macos/` 中搜索该路径；平台专属的值
   不写进共享文件。配置归属遵循根 [AGENTS.md](../../../AGENTS.md#key-contracts) 的“配置优先”。
