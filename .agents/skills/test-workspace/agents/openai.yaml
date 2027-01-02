@@ -1,4 +1,4 @@
 interface:
   display_name: "Workspace 镜像本地测试"
-  short_description: "本地完整构建 Workspace 镜像并启动临时容器完成验证"
-  default_prompt: "使用 $test-workspace 完整构建当前 Workspace 镜像，启动临时容器并验证受影响的服务。"
+  short_description: "按改动范围验证 Workspace 镜像和服务，按需构建并启动临时容器"
+  default_prompt: "使用 $test-workspace 验证当前改动，按需构建镜像或启动临时容器。"

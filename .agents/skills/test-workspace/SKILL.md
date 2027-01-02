@@ -1,19 +1,23 @@
 ---
 name: test-workspace
-description: 在本地完整构建 Workspace 镜像，用 rootless Podman 启动临时容器，验证 s6 启停、开发工具与受影响服务；不用于当前容器体检、WSL 导入或远端部署。
+description: 按改动范围验证 Workspace 镜像、s6 和受影响服务，按需用 rootless Podman 构建镜像或启动临时容器。不用于当前容器体检、WSL 导入或远端部署。
 ---
 
 # Local Workspace Image Validation
 
-从仓库根目录执行，先读 [Workspace](../../../remote/workspace/AGENTS.md)。使用
-`/opt/podman/bin/podman` 连接当前 Workspace 的 rootless Podman，不切换到 Host Podman。
-先确认 server 架构、storage 剩余空间以及构建所需 registry 和下载站点可达。
+从仓库根目录执行，先读 [Workspace](../../../remote/workspace/AGENTS.md)。根据改动和已有证据选择
+足以确认结果的检查。文档和单项配置通常用格式检查、工具自带的校验器或现有环境的探针即可。
+需要验证镜像装配或得到包含改动的测试镜像时才构建。需要验证容器内的启动、挂载或服务交互等行为时
+才运行容器。用户明确指定验证范围时按其要求执行。
+
+容器操作仅使用 `/opt/podman/bin/podman` 连接当前 Workspace 的 rootless Podman。
 
 ## 1. Build & Launch
 
 ### Build
 
-先确认 Podman 为 rootless、架构为 `amd64`。检查 rootfs 源码权限，例如
+构建前确认 Podman 为 rootless、架构为 `amd64`、storage 空间足够，且所需 registry 和下载站点可达。
+检查 rootfs 源码权限，例如
 `stat -c '%a %n' remote/workspace/rootfs/etc/profile.d/app.sh`。若本应可读的文件因 checkout
 的 `umask` 变成 `0600`，在同一 Bash 会话先按 [Build Context](references/integration.md#build-context)
 准备临时目录。
@@ -39,7 +43,8 @@ context=${staged_context:-.}
 
 ### Launch
 
-先用镜像原生 entrypoint 启动离线 smoke 容器，不传 CMD、不挂 Toolpack、不注入凭据、不发布端口。
+运行时使用包含待验证改动的镜像。验证基础启动时，用镜像原生 entrypoint 启动离线 smoke 容器，
+不传 CMD、不挂 Toolpack、不注入凭据、不发布端口。
 为 nested Podman 单独创建匿名卷（服务要求 `/opt/podman/data` 存在），不挂当前 checkout、
 Home、Podman socket 或已有数据。`--privileged` 仅用于这个 rootless 测试容器。
 
@@ -57,10 +62,10 @@ target="$name"
 
 ## 2. Validate Usability
 
-按 [Validation Checklist](references/validation.md) 检查实际启动的每个容器：
+从 [Validation Checklist](references/validation.md) 选择与改动和验证目标相关的检查。
 
-1. **检查完整 s6 图**：对照镜像中已编译的 `default` 和传递依赖，逐个核对 oneshot 是否成功、
-   longrun 是否持续运行且达到自己的 readiness；不能只看容器是 running 或服务被列为 active。
+1. 验证完整 `default` 启动时，对照镜像中已编译的 s6 图和传递依赖，逐个核对 oneshot 是否成功，
+   longrun 是否持续运行且达到自己的 readiness。
 2. **验证实际能力**：复用测试容器内 [doctor-workspace](references/validation.md#doctor-baseline)
    已覆盖的只读环境检查；没有可用依赖时直接做最小探针。以 `x` 验证工作区写入和 HTTP 读回，
    再按服务清单补齐 doctor 未覆盖的验收和受影响服务的行为测试。浏览器和字体改动按
